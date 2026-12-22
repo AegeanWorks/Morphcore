@@ -1,0 +1,390 @@
+//! L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
+
+use crate::prng::SplitMix64;
+use crate::scaler::OnlineScaler;
+use crate::{
+    ALPHA_FLOOR_YOUNG, D, FANIN, MAX_EDGES, MAX_NODES, PROBE_RING_CAP, RING_CAP, SKILL_BANK_CAP,
+};
+
+/// Number of paired linear backbone nodes covering all `D = 8` raw features (`4 × 2 = 8`).
+pub const BACKBONE_NODES: usize = D / FANIN;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BasisId {
+    Linear = 0,
+    Abs = 1,
+    TanhLut = 2,
+    Product = 3,
+    Threshold = 4,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PortRef {
+    Raw(u8) = 0,
+    Node(u8) = 1,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MotifPort {
+    Raw(u8) = 0,
+    Local(u8) = 1,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub struct Node {
+    // HOT fields (first cache lines: routing, depth, utility, centroid)
+    pub active: bool,
+    pub depth: u8,
+    pub basis: BasisId,
+    pub is_backbone: bool,
+    pub ports: [PortRef; FANIN],
+    pub gen: u16,
+    pub age: u32,
+    pub active_age: u32,
+    pub last_active_tick: u32,
+    pub centroid: [f32; D],
+    pub err_ema: f64,
+    pub baseline_err_ema: f64,
+    pub utility: f64,
+    pub hist_probe_score: f32,
+    pub resistance: f32,
+    // COLD fields (Autostep parameters & traces)
+    pub w: [f32; FANIN + 1],
+    pub alpha: [f64; FANIN + 1],
+    pub h: [f64; FANIN + 1],
+    pub v: [f64; FANIN + 1],
+    pub surprise_ema: f64,
+}
+
+impl Node {
+    pub const fn empty() -> Self {
+        Self {
+            active: false,
+            depth: 0,
+            basis: BasisId::Linear,
+            is_backbone: false,
+            ports: [PortRef::Raw(0); FANIN],
+            gen: 0,
+            age: 0,
+            active_age: 0,
+            last_active_tick: 0,
+            centroid: [0.0; D],
+            err_ema: 0.0,
+            baseline_err_ema: 0.0,
+            utility: 0.0,
+            hist_probe_score: 0.0,
+            resistance: 1.0,
+            w: [0.0; FANIN + 1],
+            alpha: [ALPHA_FLOOR_YOUNG; FANIN + 1],
+            h: [0.0; FANIN + 1],
+            v: [0.0; FANIN + 1],
+            surprise_ema: 0.0,
+        }
+    }
+
+    #[inline]
+    pub fn dist2(&self, x: &[f32; D]) -> f64 {
+        let mut s = 0.0f64;
+        for i in 0..D {
+            let d = (self.centroid[i] - x[i]) as f64;
+            s += d * d;
+        }
+        s
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub struct Edge {
+    pub active: bool,
+    pub dst: u8,
+    pub src: u8,
+    pub src_gen: u16,
+    pub gate: f32,
+    pub err_ema: f64,
+}
+
+impl Edge {
+    pub const fn empty() -> Self {
+        Self {
+            active: false,
+            dst: 0,
+            src: 0,
+            src_gen: 0,
+            gate: 1.0,
+            err_ema: 0.0,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub struct MotifNode {
+    pub basis: BasisId,
+    pub ports: [MotifPort; FANIN],
+    pub w: [f32; FANIN + 1],
+    pub alpha_init: f32,
+}
+
+impl MotifNode {
+    pub const fn empty() -> Self {
+        Self {
+            basis: BasisId::Linear,
+            ports: [MotifPort::Raw(0); FANIN],
+            w: [0.0; FANIN + 1],
+            alpha_init: ALPHA_FLOOR_YOUNG as f32,
+        }
+    }
+}
+
+/// Self-contained 1-2 node motif (zero raw slot indices; immune to recycling aliasing).
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub struct SkillMotif {
+    pub active: bool,
+    pub node_count: u8,
+    pub edge_count: u8,
+    pub internal_edge: (u8, u8),
+    pub nodes: [MotifNode; 2],
+    pub centroid: [f32; D],
+    pub probe_score: f32,
+    pub created_tick: u32,
+}
+
+impl SkillMotif {
+    pub const fn empty() -> Self {
+        Self {
+            active: false,
+            node_count: 0,
+            edge_count: 0,
+            internal_edge: (0, 0),
+            nodes: [MotifNode::empty(); 2],
+            centroid: [0.0; D],
+            probe_score: 0.0,
+            created_tick: 0,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub struct RingSample {
+    pub x: [f32; D],
+    pub y: f32,
+}
+
+impl RingSample {
+    pub const fn empty() -> Self {
+        Self {
+            x: [0.0; D],
+            y: 0.0,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[repr(C)]
+pub struct Graph {
+    pub nodes: [Node; MAX_NODES],
+    pub node_count: u8,
+    pub free_nodes: [u8; MAX_NODES],
+    pub free_node_count: u8,
+    pub edges: [Edge; MAX_EDGES],
+    pub edge_count: u16,
+    pub free_edges: [u16; MAX_EDGES],
+    pub free_edge_count: u16,
+    pub skills: [SkillMotif; SKILL_BANK_CAP],
+    pub skill_count: u8,
+    pub ring: [RingSample; RING_CAP],
+    pub ring_head: u8,
+    pub ring_len: u8,
+    pub probe_ring: [RingSample; PROBE_RING_CAP],
+    pub probe_len: u8,
+    pub scaler: OnlineScaler,
+    pub centroid_seeded: u8,
+    pub cooldown: u32,
+    pub tick: u32,
+    pub committed_mutations: u32,
+    pub global_surprise: f64,
+    pub global_err_ema: f64,
+    pub global_err_var: f64,
+    pub cusum: f64,
+    pub rng: SplitMix64,
+}
+
+// Compile-time L1-cache guarantee (<= 24,576 bytes).
+const _: () = assert!(core::mem::size_of::<Graph>() <= 24_576);
+
+impl Graph {
+    /// Deterministic cold-start bootstrap with `BACKBONE_NODES = 4` paired depth-0
+    /// linear nodes covering all `D = 8` raw input features.
+    pub fn new(seed: u64) -> Self {
+        let mut g = Self {
+            nodes: [Node::empty(); MAX_NODES],
+            node_count: BACKBONE_NODES as u8,
+            free_nodes: [0u8; MAX_NODES],
+            free_node_count: (MAX_NODES - BACKBONE_NODES) as u8,
+            edges: [Edge::empty(); MAX_EDGES],
+            edge_count: 0,
+            free_edges: [0u16; MAX_EDGES],
+            free_edge_count: MAX_EDGES as u16,
+            skills: [SkillMotif::empty(); SKILL_BANK_CAP],
+            skill_count: 0,
+            ring: [RingSample::empty(); RING_CAP],
+            ring_head: 0,
+            ring_len: 0,
+            probe_ring: [RingSample::empty(); PROBE_RING_CAP],
+            probe_len: 0,
+            scaler: OnlineScaler::new(),
+            centroid_seeded: 0,
+            cooldown: 0,
+            tick: 0,
+            committed_mutations: 0,
+            global_surprise: 0.0,
+            global_err_ema: 0.0,
+            global_err_var: 1e-3,
+            cusum: 0.0,
+            rng: SplitMix64::new(seed),
+        };
+
+        for i in 0..BACKBONE_NODES {
+            let f0 = (i * FANIN) as u8;
+            let f1 = (i * FANIN + 1) as u8;
+            let n = &mut g.nodes[i];
+            n.active = true;
+            n.depth = 0;
+            n.basis = BasisId::Linear;
+            n.is_backbone = true;
+            n.ports = [PortRef::Raw(f0), PortRef::Raw(f1)];
+            n.gen = 1;
+            n.w = [0.0, 0.0, 0.0];
+            n.alpha = [0.1, 0.1, 0.05];
+            n.baseline_err_ema = 0.25;
+            n.err_ema = 0.25;
+        }
+
+        // Fill free-node stack in descending order so pop() returns lowest index first.
+        for k in 0..(MAX_NODES - BACKBONE_NODES) {
+            g.free_nodes[k] = (MAX_NODES - 1 - k) as u8;
+        }
+        for k in 0..MAX_EDGES {
+            g.free_edges[k] = (MAX_EDGES - 1 - k) as u16;
+        }
+        g
+    }
+
+    /// Allocate a free node slot (deterministic lowest-available-index).
+    pub fn alloc_node(&mut self) -> Option<usize> {
+        if self.free_node_count == 0 {
+            return None;
+        }
+        self.free_node_count -= 1;
+        let idx = self.free_nodes[self.free_node_count as usize] as usize;
+        let next_gen = self.nodes[idx].gen.wrapping_add(1).max(1);
+        self.nodes[idx] = Node::empty();
+        self.nodes[idx].active = true;
+        self.nodes[idx].gen = next_gen;
+        self.node_count += 1;
+        Some(idx)
+    }
+
+    /// Free a non-backbone node slot and deactivate any edges referencing it.
+    pub fn free_node(&mut self, idx: usize) -> bool {
+        if idx >= MAX_NODES || !self.nodes[idx].active || self.nodes[idx].is_backbone {
+            return false;
+        }
+        self.nodes[idx].active = false;
+        self.node_count -= 1;
+        self.free_nodes[self.free_node_count as usize] = idx as u8;
+        self.free_node_count += 1;
+        // Clean up incident edges.
+        for e_idx in 0..MAX_EDGES {
+            if self.edges[e_idx].active
+                && (self.edges[e_idx].src as usize == idx || self.edges[e_idx].dst as usize == idx)
+            {
+                self.edges[e_idx].active = false;
+                self.edge_count -= 1;
+                self.free_edges[self.free_edge_count as usize] = e_idx as u16;
+                self.free_edge_count += 1;
+            }
+        }
+        true
+    }
+
+    /// Add a deduplicated, depth-checked edge `src -> dst` (`dst.depth > src.depth`).
+    pub fn add_edge_checked(&mut self, src: u8, dst: u8) -> bool {
+        let s = src as usize;
+        let d = dst as usize;
+        if s >= MAX_NODES || d >= MAX_NODES || !self.nodes[s].active || !self.nodes[d].active {
+            return false;
+        }
+        if self.nodes[d].depth <= self.nodes[s].depth || self.free_edge_count == 0 {
+            return false;
+        }
+        for e in &self.edges {
+            if e.active && e.src == src && e.dst == dst {
+                return false;
+            }
+        }
+        self.free_edge_count -= 1;
+        let e_idx = self.free_edges[self.free_edge_count as usize] as usize;
+        self.edges[e_idx] = Edge {
+            active: true,
+            dst,
+            src,
+            src_gen: self.nodes[s].gen,
+            gate: 1.0,
+            err_ema: 0.0,
+        };
+        self.edge_count += 1;
+        true
+    }
+
+    /// Push a normalized sample into `ring` (and capture early anchor samples into `probe_ring`).
+    pub fn push_ring(&mut self, x_norm: [f32; D], y_norm: f32) {
+        let sample = RingSample {
+            x: x_norm,
+            y: y_norm,
+        };
+        self.ring[self.ring_head as usize] = sample;
+        self.ring_head = ((self.ring_head as usize + 1) % RING_CAP) as u8;
+        if (self.ring_len as usize) < RING_CAP {
+            self.ring_len += 1;
+        }
+        // Capture anchor samples spaced across early stream into fixed probe_ring.
+        if (self.probe_len as usize) < PROBE_RING_CAP && (self.tick % 2 == 0) {
+            self.probe_ring[self.probe_len as usize] = sample;
+            self.probe_len += 1;
+        }
+    }
+
+    /// Deterministic structural topology hash (changes whenever nodes/bases/ports/edges change).
+    pub fn compute_topology_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mix = |acc: &mut u64, v: u64| {
+            *acc ^= v;
+            *acc = acc.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        mix(&mut h, self.node_count as u64);
+        mix(&mut h, self.edge_count as u64);
+        for (i, n) in self.nodes.iter().enumerate() {
+            if n.active {
+                mix(&mut h, i as u64);
+                mix(&mut h, n.depth as u64);
+                mix(&mut h, n.basis as u64);
+                for p in n.ports {
+                    let pv = match p {
+                        PortRef::Raw(r) => r as u64,
+                        PortRef::Node(k) => 256 + k as u64,
+                    };
+                    mix(&mut h, pv);
+                }
+            }
+        }
+        h
+    }
+}

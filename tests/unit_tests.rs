@@ -70,3 +70,82 @@ fn baseline_suite_runs_under_35ms_gate() {
         wall_ms
     );
 }
+
+#[test]
+fn m2_graph_size_under_24kb_l1_cap() {
+    use morphcore::graph::Graph;
+    let sz = core::mem::size_of::<Graph>();
+    assert!(sz <= 24_576, "Graph size {} exceeds 24576 B L1 cap", sz);
+}
+
+#[test]
+fn m2_converges_on_unscaled_stationary_stream_and_under_5us_step() {
+    use morphcore::graph::Graph;
+    let mut g = Graph::new(42);
+    let mut rng = SplitMix64::new(123);
+
+    // Unscaled inputs in [100..500] and target in [-200..600] to test OnlineScaler!
+    let mut early_se = 0.0f64;
+    let mut late_se = 0.0f64;
+    let n = 300usize;
+    let t0 = Instant::now();
+    for t in 0..n {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = 300.0 + rng.next_f32_signed() * 200.0;
+        }
+        let y = 0.6 * x[0] - 0.4 * x[1] + 0.3 * x[2] - 0.2 * x[3] + 50.0;
+        let y_hat = g.predict(&x);
+        let err = (y - y_hat) as f64;
+        if (20..60).contains(&t) {
+            early_se += err * err;
+        }
+        if t >= n - 60 {
+            late_se += err * err;
+        }
+        g.update(&x, y);
+    }
+    let elapsed_us = t0.elapsed().as_micros() as f64;
+    let us_per_sample = elapsed_us / (n as f64);
+    assert!(
+        late_se < early_se * 0.25,
+        "M2 failed to converge on unscaled stream: early_se={:.1}, late_se={:.1}",
+        early_se,
+        late_se
+    );
+    assert!(
+        us_per_sample < 5.0,
+        "M2 hot step {:.2} us/sample exceeds 5 us gate",
+        us_per_sample
+    );
+}
+
+#[test]
+fn m2_nan_and_inf_firewall_1000_samples() {
+    use morphcore::graph::Graph;
+    let mut g = Graph::new(7);
+    let mut rng = SplitMix64::new(99);
+    for t in 0..1000 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng.next_f32_signed();
+        }
+        let mut y = 0.8 * x[0] - 0.5 * x[1];
+        if t % 17 == 0 {
+            x[t % D] = f32::NAN;
+        } else if t % 23 == 0 {
+            y = f32::INFINITY;
+        } else if t % 31 == 0 {
+            x[(t + 1) % D] = f32::NEG_INFINITY;
+        }
+        g.update(&x, y);
+    }
+    for n in &g.nodes {
+        if n.active {
+            assert!(n.w.iter().all(|v| v.is_finite()), "NaN weight found");
+            assert!(n.alpha.iter().all(|v| v.is_finite()), "NaN alpha found");
+            assert!(n.utility >= 0.0 && n.utility.is_finite());
+        }
+    }
+    assert!(g.scaler.m2_y >= 0.0 && g.scaler.m2_x.iter().all(|&v| v >= 0.0));
+}

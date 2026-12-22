@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797977721.81718,
+    "lease_until": 1797977844.4078,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
     "status": "in_progress",
     "task_id": "morphcore-v1",
-    "updated_at": 1797970521.81718,
+    "updated_at": 1797970644.4078,
     "workspaces": [
       {
         "name": "morphcore",
@@ -54,6 +54,25 @@
       "task_id": "morphcore-v1",
       "timestamp": 1797970521.81718,
       "timestamp_str": "2026-12-22 23:15:21",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "[2/6] M2 complete: 5/5 gates passed (1.09s), L1 Graph<=24KB, OnlineScaler, Jacobi Autostep & NaN firewall",
+      "files_affected": [],
+      "head": "3dd34ad811dfb8ee5744278ae729468ea2ab5507",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-v1",
+      "timestamp": 1797970644.4078,
+      "timestamp_str": "2026-12-22 23:17:24",
       "workspaces": [
         {
           "name": "morphcore",

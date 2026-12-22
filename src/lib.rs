@@ -3,7 +3,11 @@
 
 pub mod baselines;
 pub mod benchmark;
+pub mod graph;
+pub mod learner;
+pub mod lut;
 pub mod prng;
+pub mod scaler;
 
 // Core geometry & arena capacity constants (L1-cache resident).
 pub const D: usize = 8;

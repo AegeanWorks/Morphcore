@@ -1,0 +1,382 @@
+//! Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
+//! bounded Autostep (`f64` traces, exact `f64::exp()`), NaN/Inf firewall, and
+//! activation-gated CBP contribution utility.
+
+use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
+use crate::lut::{tanh_lut, tanh_lut_deriv_from_val};
+use crate::{
+    is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_YOUNG, ALPHA_MIN,
+    B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT, MATURITY_TICKS, MAX_NODES, M_FLOOR,
+    MU, NU, PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
+};
+
+/// Result of a forward pass using separate scratch buffers (zero borrow aliasing).
+pub struct ForwardPass {
+    pub out: [f32; MAX_NODES],
+    pub in_vals: [[f32; FANIN]; MAX_NODES],
+    pub selected: [bool; MAX_NODES],
+    pub y_norm: f32,
+}
+
+impl Graph {
+    #[inline]
+    fn eval_node_basis(basis: BasisId, w: &[f32; FANIN + 1], v0: f32, v1: f32) -> f32 {
+        let s0 = (w[0] * v0).clamp(-B_CLAMP, B_CLAMP);
+        let s1 = (w[1] * v1).clamp(-B_CLAMP, B_CLAMP);
+        let b = w[2].clamp(-B_CLAMP, B_CLAMP);
+        let raw = match basis {
+            BasisId::Linear => s0 + s1 + b,
+            BasisId::Abs => (s0 + b).abs(),
+            BasisId::TanhLut => tanh_lut(s0 + b),
+            BasisId::Product => s0 * s1 + b,
+            BasisId::Threshold => {
+                if s0 + b >= 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+        };
+        if raw.is_finite() {
+            raw.clamp(-B_CLAMP, B_CLAMP)
+        } else {
+            0.0
+        }
+    }
+
+    #[inline]
+    fn basis_derivs(basis: BasisId, w: &[f32; FANIN + 1], v0: f32, v1: f32, a: f32) -> (f32, f32, f32) {
+        let s0 = (w[0] * v0).clamp(-B_CLAMP, B_CLAMP);
+        let s1 = (w[1] * v1).clamp(-B_CLAMP, B_CLAMP);
+        let b = w[2].clamp(-B_CLAMP, B_CLAMP);
+        match basis {
+            BasisId::Linear => (1.0, 1.0, 1.0),
+            BasisId::Abs => {
+                let z = s0 + b;
+                let sgn = if z > 0.0 {
+                    1.0
+                } else if z < 0.0 {
+                    -1.0
+                } else {
+                    0.0
+                };
+                (sgn, 0.0, sgn)
+            }
+            BasisId::TanhLut => {
+                let d = tanh_lut_deriv_from_val(a);
+                (d, 0.0, d)
+            }
+            BasisId::Product => (s1, s0, 1.0),
+            BasisId::Threshold => (0.0, 0.0, 0.0), // non-trainable split point
+        }
+    }
+
+    /// Hybrid router: always includes the `BACKBONE_NODES` linear backbone, plus up to
+    /// `K_SELECT` plastic specialist nodes chosen via top-4 centroid prefilter + lowest EMA error.
+    fn select_active(&self, x_norm: &[f32; D]) -> [bool; MAX_NODES] {
+        let mut selected = [false; MAX_NODES];
+        for i in 0..BACKBONE_NODES {
+            if self.nodes[i].active {
+                selected[i] = true;
+            }
+        }
+
+        // Prefilter top-PREFILTER_TOP non-backbone active nodes by centroid distance (lowest-idx tie-break).
+        let mut top_idx = [usize::MAX; PREFILTER_TOP];
+        let mut top_dist = [f64::INFINITY; PREFILTER_TOP];
+        let mut top_len = 0usize;
+
+        for i in BACKBONE_NODES..MAX_NODES {
+            let n = &self.nodes[i];
+            if !n.active {
+                continue;
+            }
+            let d2 = n.dist2(x_norm);
+            if top_len < PREFILTER_TOP {
+                top_idx[top_len] = i;
+                top_dist[top_len] = d2;
+                top_len += 1;
+            } else {
+                // Find worst slot in top_dist.
+                let mut worst = 0usize;
+                for j in 1..PREFILTER_TOP {
+                    if top_dist[j] > top_dist[worst] {
+                        worst = j;
+                    }
+                }
+                if d2 < top_dist[worst] {
+                    top_idx[worst] = i;
+                    top_dist[worst] = d2;
+                }
+            }
+        }
+
+        // From prefiltered candidates, pick up to K_SELECT with lowest err_ema (lowest-idx tie-break).
+        let mut chosen = 0usize;
+        while chosen < K_SELECT && chosen < top_len {
+            let mut best_slot = usize::MAX;
+            let mut best_err = f64::INFINITY;
+            let mut best_node = usize::MAX;
+            for j in 0..top_len {
+                let ni = top_idx[j];
+                if ni == usize::MAX || selected[ni] {
+                    continue;
+                }
+                let e = self.nodes[ni].err_ema;
+                if e < best_err || (e == best_err && ni < best_node) {
+                    best_err = e;
+                    best_node = ni;
+                    best_slot = j;
+                }
+            }
+            if best_slot == usize::MAX {
+                break;
+            }
+            selected[best_node] = true;
+            chosen += 1;
+        }
+        selected
+    }
+
+    /// Forward pass over depth 0 -> 1 -> 2 into separate `out[]` buffer (zero aliasing).
+    pub fn forward(&self, x_norm: &[f32; D]) -> ForwardPass {
+        let mut out = [0.0f32; MAX_NODES];
+        let mut in_vals = [[0.0f32; FANIN]; MAX_NODES];
+        let selected = self.select_active(x_norm);
+
+        // Mark dependency closure of selected nodes so depth-0/1 providers are evaluated.
+        let mut needed = selected;
+        for depth in (1u8..=2u8).rev() {
+            for i in 0..MAX_NODES {
+                if self.nodes[i].active && self.nodes[i].depth == depth && needed[i] {
+                    for p in self.nodes[i].ports {
+                        if let PortRef::Node(src) = p {
+                            let s = src as usize;
+                            if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth
+                            {
+                                needed[s] = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Depth-ordered evaluation: 0 -> 1 -> 2.
+        for depth in 0u8..=2u8 {
+            for i in 0..MAX_NODES {
+                let n = &self.nodes[i];
+                if !n.active || n.depth != depth || !needed[i] {
+                    continue;
+                }
+                let mut v = [0.0f32; FANIN];
+                for p_idx in 0..FANIN {
+                    v[p_idx] = match n.ports[p_idx] {
+                        PortRef::Raw(f) => x_norm[(f as usize).min(D - 1)],
+                        PortRef::Node(src) => {
+                            let s = src as usize;
+                            if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth
+                            {
+                                out[s]
+                            } else {
+                                0.0
+                            }
+                        }
+                    };
+                }
+                in_vals[i] = v;
+                out[i] = Self::eval_node_basis(n.basis, &n.w, v[0], v[1]);
+            }
+        }
+
+        // Additive residual sum over selected nodes (ascending node-index order).
+        let mut y_sum = 0.0f64;
+        for i in 0..MAX_NODES {
+            if selected[i] && self.nodes[i].active {
+                y_sum += out[i] as f64;
+            }
+        }
+        let y_norm = (y_sum as f32).clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0);
+
+        ForwardPass {
+            out,
+            in_vals,
+            selected,
+            y_norm,
+        }
+    }
+
+    /// Jacobi reverse-topological backward pass + bounded Autostep + NaN firewall + CBP utility.
+    pub fn backward_and_update(&mut self, fwd: &ForwardPass, y_norm: f32) {
+        let r = ((y_norm - fwd.y_norm) as f64).clamp(-8.0, 8.0);
+
+        // 1. Reverse-topological gradient accumulation (depth 2 -> 1 -> 0).
+        let mut upstream = [0.0f32; MAX_NODES];
+        let mut phi = [[0.0f32; FANIN + 1]; MAX_NODES];
+
+        for i in 0..MAX_NODES {
+            if fwd.selected[i] && self.nodes[i].active {
+                upstream[i] = 1.0;
+            }
+        }
+
+        for depth in (0u8..=2u8).rev() {
+            for i in 0..MAX_NODES {
+                let n = &self.nodes[i];
+                if !n.active || n.depth != depth || upstream[i] == 0.0 {
+                    continue;
+                }
+                let u = upstream[i];
+                let v0 = fwd.in_vals[i][0];
+                let v1 = fwd.in_vals[i][1];
+                let (ds0, ds1, db) = Self::basis_derivs(n.basis, &n.w, v0, v1, fwd.out[i]);
+                phi[i][0] = u * ds0 * v0;
+                phi[i][1] = u * ds1 * v1;
+                phi[i][2] = u * db;
+
+                // Propagate downstream to input nodes.
+                if let PortRef::Node(src) = n.ports[0] {
+                    let s = src as usize;
+                    if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                        upstream[s] += u * ds0 * n.w[0];
+                    }
+                }
+                if let PortRef::Node(src) = n.ports[1] {
+                    let s = src as usize;
+                    if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                        upstream[s] += u * ds1 * n.w[1];
+                    }
+                }
+            }
+        }
+
+        // 2. Compute global normalizer M = max(M_FLOOR, sum_{active} |h_k|) in ascending node order.
+        let mut m_sum = 0.0f64;
+        for i in 0..MAX_NODES {
+            if self.nodes[i].active && upstream[i] != 0.0 {
+                for &hk in &self.nodes[i].h {
+                    m_sum += hk.abs();
+                }
+            }
+        }
+        let m_norm = m_sum.max(M_FLOOR);
+
+        // 3. Apply Jacobi Autostep updates + NaN firewall + activation-gated CBP utility.
+        let tick = self.tick;
+        let err2 = r * r;
+        for i in 0..MAX_NODES {
+            if !self.nodes[i].active {
+                continue;
+            }
+            self.nodes[i].age = self.nodes[i].age.saturating_add(1);
+            if upstream[i] == 0.0 {
+                // Dormant node: utility frozen, no gradient update.
+                continue;
+            }
+
+            let backup_node = self.nodes[i];
+            let n = &mut self.nodes[i];
+            let young = n.age < MATURITY_TICKS;
+            let mu_eff = if young {
+                (1.0 / (n.age as f64)).max(MU)
+            } else {
+                MU
+            };
+            let resist_scale = (1.0 / (n.resistance.max(0.1) as f64)).min(1.0);
+
+            let mut phi_abs_sum = 0.0f64;
+            let mut poisoned = false;
+
+            for k in 0..(FANIN + 1) {
+                let p = phi[i][k];
+                phi_abs_sum += (p as f64).abs();
+                let g_raw = -(r as f32) * p;
+                if !g_raw.is_finite() {
+                    poisoned = true;
+                    break;
+                }
+                let g_hat = g_raw.clamp(-G_MAX, G_MAX) as f64;
+                n.h[k] = (1.0 - mu_eff) * n.h[k] + mu_eff * g_hat;
+                n.v[k] = ((1.0 - NU) * n.v[k] + NU * g_hat.abs()).clamp(V_FLOOR, V_CAP);
+                let meta = g_hat * n.h[k];
+                let e = (meta / (m_norm * n.v[k].max(V_FLOOR))).clamp(-E_CLAMP, E_CLAMP);
+                if young {
+                    n.alpha[k] = n.alpha[k].clamp(ALPHA_FLOOR_YOUNG, ALPHA_MAX_YOUNG);
+                } else {
+                    n.alpha[k] = (n.alpha[k] * e.exp()).clamp(ALPHA_MIN, ALPHA_MAX);
+                }
+                let step = n.alpha[k] * resist_scale;
+                let w_next = (n.w[k] as f64) - step * g_hat;
+                if !w_next.is_finite() || !n.alpha[k].is_finite() || !n.h[k].is_finite() {
+                    poisoned = true;
+                    break;
+                }
+                n.w[k] = (w_next as f32).clamp(-W_MAX, W_MAX);
+            }
+
+            if poisoned {
+                *n = backup_node;
+                n.alpha = [ALPHA_MIN; FANIN + 1];
+                n.h = [0.0; FANIN + 1];
+                n.v = [V_FLOOR; FANIN + 1];
+                continue;
+            }
+
+            // Activation-gated CBP contribution utility (only on active/selected ticks).
+            let c_i = (fwd.out[i].abs() as f64) * phi_abs_sum;
+            n.utility = (ETA_UTILITY * n.utility + (1.0 - ETA_UTILITY) * c_i).max(0.0);
+            n.active_age = n.active_age.saturating_add(1);
+            n.last_active_tick = tick;
+            n.err_ema = 0.9 * n.err_ema + 0.1 * err2;
+            n.baseline_err_ema = 0.98 * n.baseline_err_ema + 0.02 * err2;
+        }
+    }
+
+    /// Update cold-start centroids from the first 4 incoming normalized samples.
+    pub fn seed_centroids_if_needed(&mut self, x_norm: &[f32; D]) {
+        if (self.centroid_seeded as usize) < BACKBONE_NODES {
+            let idx = self.centroid_seeded as usize;
+            self.nodes[idx].centroid = *x_norm;
+            self.centroid_seeded += 1;
+        }
+    }
+}
+
+impl Predictor for Graph {
+    fn name(&self) -> &'static str {
+        "morphcore"
+    }
+
+    fn predict(&self, x: &[f32; D]) -> f32 {
+        let x_norm = self.scaler.normalize_x(x);
+        let fwd = self.forward(&x_norm);
+        self.scaler.unscale_y(fwd.y_norm)
+    }
+
+    fn update(&mut self, x: &[f32; D], y: f32) {
+        if !is_finite_sample(x, y) {
+            return;
+        }
+        self.tick = self.tick.saturating_add(1);
+        let x_norm = self.scaler.normalize_x(x);
+        let y_norm = self.scaler.normalize_y(y);
+
+        self.seed_centroids_if_needed(&x_norm);
+        let fwd = self.forward(&x_norm);
+        self.backward_and_update(&fwd, y_norm);
+        self.push_ring(x_norm, y_norm);
+        self.scaler.observe(x, y);
+    }
+
+    fn state_bytes(&self) -> usize {
+        core::mem::size_of::<Self>()
+    }
+
+    fn topology_hash(&self) -> u64 {
+        self.compute_topology_hash()
+    }
+
+    fn committed_mutations(&self) -> u32 {
+        self.committed_mutations
+    }
+}
