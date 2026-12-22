@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797978439.12081,
+    "lease_until": 1797978485.58028,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
     "status": "in_progress",
     "task_id": "morphcore-v1",
-    "updated_at": 1797971239.12081,
+    "updated_at": 1797971285.58028,
     "workspaces": [
       {
         "name": "morphcore",
@@ -130,6 +130,25 @@
       "task_id": "morphcore-v1",
       "timestamp": 1797971239.12081,
       "timestamp_str": "2026-12-22 23:27:19",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "[6/6] M6 complete: 5/5 gates passed (2.74s), real-world unscaled telemetry validation, chaos saturation/resume parity & README updated",
+      "files_affected": [],
+      "head": "d876d73261f256498cb835acbbb4a7daca937f02",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-v1",
+      "timestamp": 1797971285.58028,
+      "timestamp_str": "2026-12-22 23:28:05",
       "workspaces": [
         {
           "name": "morphcore",

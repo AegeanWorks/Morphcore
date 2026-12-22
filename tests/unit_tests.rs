@@ -456,3 +456,90 @@ fn m5_atomic_snapshot_save_load_parity_and_corrupt_rejection() {
     let _ = std::fs::remove_file(&snap_path);
     let _ = std::fs::remove_dir(&tmp_dir);
 }
+
+#[test]
+fn m6_real_world_style_unscaled_nonstationary_telemetry() {
+    use morphcore::graph::Graph;
+    use morphcore::stream::run_stream;
+    use std::io::Cursor;
+
+    // Realistic unscaled physical/load telemetry in [250..900] with diurnal cycle,
+    // sudden mid-stream regime shift, sensor dropout NaNs, and extreme outlier spikes.
+    let mut series = String::new();
+    for t in 0..400 {
+        if t == 111 || t == 277 {
+            series.push_str("NaN\n");
+            continue;
+        }
+        let tf = t as f32;
+        let base = if t < 200 {
+            420.0 + 90.0 * (tf * 0.22).sin() + 35.0 * (tf * 0.44).cos()
+        } else {
+            680.0 + 140.0 * (tf * 0.35).sin() - 50.0 * (tf * 0.12).cos()
+        };
+        let spike = if t == 150 { 400.0 } else { 0.0 };
+        let val = base + spike;
+        series.push_str(&format!("{val:.3}\n"));
+    }
+
+    let mut g = Graph::new(0xC0DE_0006);
+    let summary = run_stream(&mut g, Cursor::new(series.as_bytes()), 4).unwrap();
+    assert_eq!(summary.rows, 394);
+    assert_eq!(summary.skipped_bad, 2);
+    assert!(summary.mean_mse.is_finite());
+    assert!(
+        summary.elapsed_us < 20_000,
+        "M6 telemetry stream took {} us (gate < 20000 us)",
+        summary.elapsed_us
+    );
+    assert!(g.node_count <= morphcore::MAX_NODES as u8);
+}
+
+#[test]
+fn m6_chaos_capacity_saturation_extreme_scales_and_resume_parity() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::plasticity::spawn_feature;
+    use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+
+    let mut g = Graph::new(0xBAD_5EED);
+    // Saturate all 32 node slots.
+    while g.free_node_count > 0 {
+        let _ = spawn_feature(
+            &mut g,
+            BasisId::Product,
+            [PortRef::Raw(0), PortRef::Raw(1)],
+            [0.2; D],
+        );
+    }
+    assert_eq!(g.node_count as usize, morphcore::MAX_NODES);
+    assert_eq!(g.free_node_count, 0);
+
+    // Inject extreme scales (1e9 / -1e9), NaNs, and Infs under full capacity.
+    let chaos_inputs: [([f32; D], f32); 4] = [
+        ([1e9, -1e9, 1e6, -1e6, 0.0, 1.0, -1.0, 42.0], 1e8),
+        ([f32::NAN, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0], 10.0),
+        ([1.0; D], f32::NEG_INFINITY),
+        ([0.3, -0.4, 0.5, -0.2, 0.1, 0.0, -0.1, 0.2], 0.7),
+    ];
+    for (x, y) in &chaos_inputs {
+        g.update(x, *y);
+    }
+    for n in &g.nodes {
+        if n.active {
+            assert!(n.w.iter().all(|v| v.is_finite()));
+            assert!(n.alpha.iter().all(|v| v.is_finite()));
+        }
+    }
+
+    // Mid-stream snapshot & resume parity under saturated chaos state.
+    let tmp = std::env::temp_dir().join("morphcore_m6_chaos.mcrp");
+    save_snapshot_atomic(&g, &tmp).expect("save chaos snap");
+    let mut resumed = load_snapshot(&tmp).expect("load chaos snap");
+    let _ = std::fs::remove_file(&tmp);
+
+    let next_x = [0.2f32, -0.3, 0.4, -0.1, 0.5, -0.2, 0.1, 0.0];
+    assert_eq!(g.predict(&next_x), resumed.predict(&next_x));
+    g.update(&next_x, 0.5);
+    resumed.update(&next_x, 0.5);
+    assert_eq!(g.predict(&next_x), resumed.predict(&next_x));
+}

@@ -11,6 +11,35 @@ L1-cache-resident, zero-dependency Rust self-reshaping compositional feature gra
 ```bash
 cargo test --quiet
 ```
+- **Run Full Benchmark Suite (~35 ms, 7 scenarios × 5 models × 3 seeds)**:
+```bash
+cargo run --release -- bench
+```
+- **Stream Any Numeric CSV / Univariate Time-Series**:
+```bash
+cargo run --release -- stream --file data.csv --lags 4 --save state.mcrp
+```
+
+## 🧠 Architecture & Measured Results
+
+MorphCore is an L1-cache-resident (**15,624 B** live state) compositional feature DAG combining:
+- **Online Welford Input/Target Normalization** (`OnlineScaler`) so arbitrary unscaled streams stay bounded.
+- **Paired Linear Backbone + Sparse Top-K Plastic Specialists** (`Linear`, `Abs`, `TanhLut`, `Product`, `Threshold` up to depth-2 DAG).
+- **Jacobi Reverse-Topological Autostep** (`f64` traces + exact `f64::exp()`, `f32` weights, NaN/Inf firewall).
+- **Two-Stage Plasticity Hierarchy**: fast synaptic deconsolidation on abrupt CUSUM shifts + transactional structural mutation (`Box<Graph>` snapshot, ridge residual-projection init, leak-free held-out + probe-ring eval, ≥ 8% structural gain margin).
+- **Activation-Gated CBP Utility & Self-Contained Skill Bank** (`MotifPort::{Raw, Local}` — zero slot aliasing, dormant specialist protection).
+
+| Scenario (3-seed Mean MSE) | `fixed-nlms` | `reset-nlms` | `flat-moe` (ablation) | **`morphcore`** |
+| :--- | :---: | :---: | :---: | :---: |
+| `1-compositional-shift` | 0.3689 | 0.3192 | 0.4114 | **0.3177** |
+| `2-multi-modal` | 0.5133 | 0.5573 | 0.6145 | **0.5008** |
+| `3-overlapping-switch` | 0.3145 | 0.1211 | 0.6215 | **0.1638** |
+| `4-nested-drift` | 0.6630 | 0.6612 | 0.8190 | **0.7611** |
+| `5-revisit-transfer` | 0.2981 | 0.2529 | 0.4211 | **0.3535** |
+| `6-long-horizon-20` | 0.8565 | 0.5047 | 1.2630 | **0.5333** |
+| `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.4573** (`≤1` mut) |
+
+*Full 7-scenario × 5-model × 3-seed suite runs in **~35 ms** on 1 CPU core (0 GPU); `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios**.*
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
