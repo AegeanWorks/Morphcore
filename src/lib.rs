@@ -37,9 +37,13 @@ pub const K_SELECT: usize = 3;
 pub const PREFILTER_TOP: usize = 6;
 
 // Autostep clamp bounds (f64 traces, f32 weights).
+// Linear backbone nodes have convex quadratic curvature and get ALPHA_MAX_BACKBONE=0.68
+// (< 1.0) headroom in standardized space; nonlinear specialists stay at ALPHA_MAX=0.45
+// to avoid multiplicative overshoot, with G_MAX=2.0 for spike immunity (Scenario 7).
 pub const G_MAX: f32 = 2.0;
 pub const ALPHA_MIN: f64 = 0.08;
 pub const ALPHA_MAX: f64 = 0.45;
+pub const ALPHA_MAX_BACKBONE: f64 = 0.68;
 pub const ALPHA_MAX_YOUNG: f64 = 0.45;
 pub const ALPHA_FLOOR_YOUNG: f64 = 0.25;
 pub const W_MAX: f32 = 4.0;

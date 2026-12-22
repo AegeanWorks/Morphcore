@@ -953,3 +953,37 @@ fn evolver_unshadowed_depth2_reachable_when_skill_bank_populated() {
         max_depth
     );
 }
+
+#[test]
+fn backbone_autostep_headroom_beats_reset_nlms_on_revisit_and_long_horizon() {
+    use morphcore::baselines::{FixedNlmsBaseline, ResetNlmsBaseline};
+    use morphcore::benchmark::{evaluate_model, ScenarioId};
+    use morphcore::graph::Graph;
+
+    let rev_mc = evaluate_model(ScenarioId::RevisitWithTransfer, || Graph::new(0xA1F0_0001));
+    let rev_rst = evaluate_model(ScenarioId::RevisitWithTransfer, ResetNlmsBaseline::default);
+    assert!(
+        rev_mc.mean_mse < rev_rst.mean_mse,
+        "MorphCore Revisit MSE {:.4} must beat Reset-NLMS {:.4}",
+        rev_mc.mean_mse,
+        rev_rst.mean_mse
+    );
+
+    let lh_mc = evaluate_model(ScenarioId::LongHorizonPlasticity, || Graph::new(0xA1F0_0002));
+    let lh_rst = evaluate_model(ScenarioId::LongHorizonPlasticity, ResetNlmsBaseline::default);
+    assert!(
+        lh_mc.mean_mse < lh_rst.mean_mse,
+        "MorphCore Long-Horizon MSE {:.4} must beat Reset-NLMS {:.4}",
+        lh_mc.mean_mse,
+        lh_rst.mean_mse
+    );
+
+    let spk_mc = evaluate_model(ScenarioId::StationaryNoisySpikes, || Graph::new(0xA1F0_0003));
+    let spk_fix = evaluate_model(ScenarioId::StationaryNoisySpikes, FixedNlmsBaseline::default);
+    assert!(
+        spk_mc.mean_mse < spk_fix.mean_mse,
+        "MorphCore Spikes MSE {:.4} must still beat Fixed-NLMS {:.4}",
+        spk_mc.mean_mse,
+        spk_fix.mean_mse
+    );
+}

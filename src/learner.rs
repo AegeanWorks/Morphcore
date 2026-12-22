@@ -5,9 +5,9 @@
 use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
 use crate::lut::{tanh_lut, tanh_lut_deriv_from_val};
 use crate::{
-    is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_YOUNG, ALPHA_MIN,
-    B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT, MATURITY_TICKS, MAX_NODES, M_FLOOR,
-    MU, NU, PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
+    is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
+    ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
+    MATURITY_TICKS, MAX_NODES, M_FLOOR, MU, NU, PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
 };
 
 /// Result of a forward pass using separate scratch buffers (zero borrow aliasing).
@@ -330,10 +330,15 @@ impl Graph {
                     .clamp(V_FLOOR, V_CAP);
                 let meta = (-g_norm) * n.h[k];
                 let e = (MU * meta / n.v[k].max(V_FLOOR)).clamp(-E_CLAMP, E_CLAMP);
+                let alpha_cap = if n.is_backbone {
+                    ALPHA_MAX_BACKBONE
+                } else {
+                    ALPHA_MAX
+                };
                 if young {
                     n.alpha[k] = n.alpha[k].clamp(ALPHA_FLOOR_YOUNG, ALPHA_MAX_YOUNG);
                 } else {
-                    n.alpha[k] = (n.alpha[k] * e.exp()).clamp(ALPHA_MIN, ALPHA_MAX);
+                    n.alpha[k] = (n.alpha[k] * e.exp()).clamp(ALPHA_MIN, alpha_cap);
                 }
                 let step = n.alpha[k] * resist_scale;
                 let w_next = (n.w[k] as f64) - step * g_norm;
@@ -478,7 +483,7 @@ impl Predictor for Graph {
                     if n.active {
                         for k in 0..(FANIN + 1) {
                             n.w[k] *= 0.05;
-                            n.alpha[k] = ALPHA_MAX;
+                            n.alpha[k] = ALPHA_MAX_BACKBONE;
                             n.h[k] = 0.0;
                         }
                     }
