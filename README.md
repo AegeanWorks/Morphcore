@@ -6,10 +6,10 @@ L1-cache-resident, zero-dependency Rust self-reshaping compositional feature gra
 
 ## ⚡ 30-Second Cold-Start Quick Reference
 
-- **Runtime Prerequisites**: <FILL: each runtime this project needs and its minimum version>
+- **Runtime Prerequisites**: Rust >= 1.75 (Cargo, single-core CPU, zero GPU, zero external runtime crates)
 - **Canonical Regression Shield Gate**:
 ```bash
-<FILL: the command that runs the whole test suite from this project root>
+cargo test --quiet
 ```
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
@@ -37,6 +37,9 @@ morphcore/
 ├── LICENSES/                 <- REUSE license texts
 ├── REUSE.toml                <- Machine-readable SPDX metadata
 ├── README.md
+├── Cargo.toml                <- Zero-dependency Rust crate ([profile.test] opt-level = 2)
+├── src/                      <- Core library, baselines, benchmarks & CLI
+├── tests/                    <- Deterministic unit & benchmark gates
 ├── inventory.py              <- AI-compat inventory: kind|name|locator lines (ADR-315)
 ├── demo.py                   <- AI-compat scripted drive: WORLD-DELTA lines (ADR-315)
 └── .aikit/                   <- this project's memory: record, ledger, decisions
