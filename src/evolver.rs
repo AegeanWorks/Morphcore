@@ -375,12 +375,15 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         let mdl_factor = if added_nodes >= 3 { 1.11 } else { 1.0 };
         let adj_held = cand_held * mdl_factor;
 
-        // During a genuine regime shift (high CUSUM), allow the new specialist to absorb
-        // the new regime without being vetoed by old-regime probe samples; during low-surprise
-        // stretches, enforce probe_ring retention tightly.
+        // Enforce probe_ring retention for modest gains; allow high-confidence structural
+        // breakthroughs (>= 50% held-out MSE drop) to commit after a regime flip (old-regime
+        // specialists are preserved in the Skill Bank).
         let is_shift = backup.cusum >= crate::detector::CUSUM_THRESHOLD;
-        let probe_ok =
-            is_shift || base_probe <= 1e-6 || cand_probe <= base_probe * 1.15 + 0.05;
+        let strong_gain = cand_held < base_held * 0.50;
+        let probe_ok = is_shift
+            || strong_gain
+            || base_probe <= 1e-6
+            || cand_probe <= base_probe * 1.15 + 0.05;
         if adj_held.is_finite() && adj_held < best_held && probe_ok {
             best_held = adj_held;
             best_graph = Some(Box::new(*graph));

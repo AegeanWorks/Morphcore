@@ -28,7 +28,9 @@ impl Graph {
             BasisId::Linear => s0 + s1 + b,
             BasisId::Abs => (s0 + b).abs(),
             BasisId::TanhLut => tanh_lut(s0 + b),
-            BasisId::Product => s0 * s1 + b,
+            // Single signed scale `w[0] * (v0 * v1) + b` eliminates the `w[0] == w[1]`
+            // symmetric saddle point so Product nodes can smoothly flip sign across 0.
+            BasisId::Product => w[0] * (v0 * v1).clamp(-B_CLAMP, B_CLAMP) + b,
             BasisId::Threshold => {
                 if s0 + b >= 0.0 {
                     1.0
@@ -229,6 +231,25 @@ impl Graph {
                 let u = upstream[i];
                 let v0 = fwd.in_vals[i][0];
                 let v1 = fwd.in_vals[i][1];
+                if n.basis == BasisId::Product {
+                    let prod = (v0 * v1).clamp(-B_CLAMP, B_CLAMP);
+                    phi[i][0] = u * prod;
+                    phi[i][1] = 0.0;
+                    phi[i][2] = u;
+                    if let PortRef::Node(src) = n.ports[0] {
+                        let s = src as usize;
+                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                            upstream[s] += u * n.w[0] * v1;
+                        }
+                    }
+                    if let PortRef::Node(src) = n.ports[1] {
+                        let s = src as usize;
+                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                            upstream[s] += u * n.w[0] * v0;
+                        }
+                    }
+                    continue;
+                }
                 let (ds0, ds1, db) = Self::basis_derivs(n.basis, &n.w, v0, v1, fwd.out[i]);
                 phi[i][0] = u * ds0 * v0;
                 phi[i][1] = u * ds1 * v1;

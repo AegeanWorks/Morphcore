@@ -768,3 +768,34 @@ fn causal_invariance_recovers_after_spurious_intervention() {
         r.linear_post_intervention_mse
     );
 }
+
+#[test]
+fn fsm_autonomous_32bit_parity_and_stateful_tasks_beat_linear() {
+    use morphcore::fsm::{
+        run_autonomous_parity_benchmark, run_running_minmax_benchmark, run_stack_depth_benchmark,
+    };
+
+    let parity = run_autonomous_parity_benchmark(0x5EED_F511);
+    assert!(
+        parity.morphcore_metric >= 95.0 && parity.morphcore_metric > parity.linear_metric + 30.0,
+        "Autonomous 32-bit parity acc {:.1}% did not crush linear {:.1}%",
+        parity.morphcore_metric,
+        parity.linear_metric
+    );
+
+    let stack = run_stack_depth_benchmark(0x5EED_F511);
+    assert!(
+        stack.morphcore_metric < stack.linear_metric * 0.75,
+        "Stack-depth MSE {:.4} did not beat linear {:.4}",
+        stack.morphcore_metric,
+        stack.linear_metric
+    );
+
+    let minmax = run_running_minmax_benchmark(0x5EED_F511);
+    assert!(
+        minmax.morphcore_metric < minmax.linear_metric * 0.65,
+        "Running min/max flip MSE {:.4} did not beat linear {:.4}",
+        minmax.morphcore_metric,
+        minmax.linear_metric
+    );
+}

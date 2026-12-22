@@ -5,6 +5,7 @@ pub mod baselines;
 pub mod benchmark;
 pub mod detector;
 pub mod evolver;
+pub mod fsm;
 pub mod graph;
 pub mod learner;
 pub mod lut;

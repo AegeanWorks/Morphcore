@@ -9,11 +9,23 @@ L1-cache-resident, zero-dependency Rust self-reshaping compositional feature gra
 - **Runtime Prerequisites**: Rust >= 1.75 (Cargo, single-core CPU, zero GPU, zero external runtime crates)
 - **Canonical Regression Shield Gate**:
 ```bash
-cargo test --quiet
+cargo test --quiet -- --test-threads=1
 ```
-- **Run Full Benchmark Suite (~35 ms, 7 scenarios × 5 models × 3 seeds)**:
+- **Run Full Benchmark Suite (~29 ms, 7 scenarios × 5 models × 3 seeds)**:
 ```bash
 cargo run --release -- bench
+```
+- **Train Pure Logic, Math & Coding Curriculum (~53 ms, 22,000 problems)**:
+```bash
+cargo run --release -- train --suite all --rounds 4 --samples 500 --save reasoning_brain.mcrp
+```
+- **Run Physics World-Model MPC & Causal Invariance (~6 ms)**:
+```bash
+cargo run --release -- world
+```
+- **Run Stateful Algorithmic FSM Suite (Autonomous 32-bit Parity, Stack Depth, Running Min/Max)**:
+```bash
+cargo run --release -- fsm
 ```
 - **Stream Any Numeric CSV / Univariate Time-Series**:
 ```bash

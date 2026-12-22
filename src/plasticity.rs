@@ -148,10 +148,9 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
             }
         }
         BasisId::Product => {
-            let scale = (sum_act_r / sum_act2).clamp(-(W_MAX as f64), W_MAX as f64);
-            let mag = scale.abs().sqrt().clamp(0.1, W_MAX as f64) as f32;
-            n.w[0] = if scale >= 0.0 { mag } else { -mag };
-            n.w[1] = mag;
+            let scale = (sum_act_r / sum_act2).clamp(-(W_MAX as f64), W_MAX as f64) as f32;
+            n.w[0] = scale.clamp(-W_MAX, W_MAX);
+            n.w[1] = 0.0;
             n.w[2] = ((num[2] / den[2]) as f32).clamp(-W_MAX, W_MAX);
         }
         BasisId::Abs | BasisId::TanhLut => {

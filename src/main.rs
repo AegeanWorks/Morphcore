@@ -3,6 +3,7 @@ use std::io::{self, BufReader};
 use std::path::PathBuf;
 
 use morphcore::benchmark::{run_full_suite, ScenarioId};
+use morphcore::fsm::run_fsm_suite;
 use morphcore::graph::Graph;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
@@ -15,6 +16,7 @@ fn print_help() {
     println!("  morphcore bench");
     println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
     println!("  morphcore world");
+    println!("  morphcore fsm");
     println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
@@ -293,6 +295,31 @@ fn main() {
             println!(
                 "Fixed NLMS     | Post-Intervention MSE: {:.4}",
                 caus.linear_post_intervention_mse
+            );
+        }
+        "fsm" => {
+            let (reports, total_us) = run_fsm_suite(0x5EED_F511);
+            println!(
+                "{:<26} {:<12} {:>10} {:>10} {:>6} {:>7}",
+                "Stateful Algorithmic Task", "Metric", "MorphCore", "Linear", "Muts", "ms"
+            );
+            println!("{}", "-".repeat(76));
+            for r in &reports {
+                println!(
+                    "{:<26} {:<12} {:>10.4} {:>10.4} {:>6} {:>7.2}",
+                    r.name,
+                    r.metric_label,
+                    r.morphcore_metric,
+                    r.linear_metric,
+                    r.mutations,
+                    (r.elapsed_us as f64) / 1_000.0
+                );
+            }
+            println!("{}", "-".repeat(76));
+            println!(
+                "FSM suite total: {:.2} ms | state={} B",
+                (total_us as f64) / 1_000.0,
+                core::mem::size_of::<Graph>()
             );
         }
         "stream" => {
