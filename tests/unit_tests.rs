@@ -799,3 +799,54 @@ fn fsm_autonomous_32bit_parity_and_stateful_tasks_beat_linear() {
         minmax.linear_metric
     );
 }
+
+#[test]
+fn skill_bank_residual_recall_disambiguates_overlapping_centroids() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::memory::{archive_node_to_bank, recall_best_by_residual};
+    use morphcore::plasticity::spawn_feature;
+
+    let mut g = Graph::new(0xBA4C_0001);
+    // Archive two motifs with IDENTICAL centroids [0.0; D]:
+    // Motif A: Product(0, 1) with w0 = +1.0; Motif B: Product(2, 3) with w0 = +1.0.
+    let a = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Raw(0), PortRef::Raw(1)],
+        [0.0; D],
+    )
+    .unwrap();
+    g.nodes[a].w = [1.0, 0.0, 0.0];
+    assert!(archive_node_to_bank(&mut g, a, 0.9));
+    assert!(g.free_node(a));
+
+    let b = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Raw(2), PortRef::Raw(3)],
+        [0.0; D],
+    )
+    .unwrap();
+    g.nodes[b].w = [1.0, 0.0, 0.0];
+    assert!(archive_node_to_bank(&mut g, b, 0.9));
+    assert!(g.free_node(b));
+
+    // Fill ring with Regime B samples (`y = x2 * x3`) centered at [0.0; D].
+    let mut rng = SplitMix64::new(555);
+    for t in 0..40 {
+        g.tick = t + 1;
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng.next_f32_signed();
+        }
+        let y = x[2] * x[3];
+        g.push_ring(x, y);
+    }
+
+    let recalled = recall_best_by_residual(&mut g, &[0.0; D]).expect("recall motif");
+    assert_eq!(
+        g.nodes[recalled].ports,
+        [PortRef::Raw(2), PortRef::Raw(3)],
+        "Residual-guided recall must pick Regime B Product(2,3) over same-centroid Product(0,1)"
+    );
+}

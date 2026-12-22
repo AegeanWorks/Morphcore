@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1797973631.56739,
-    "completed_head": "d7a02d1ec324c5e4d163daccabc7187656596d79",
-    "completed_tree": "3e528c09f664c68ae0ed3b7eaf2cb9bdafdae85c",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797980815.03177,
+    "lease_until": 1797981047.32599,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
-    "status": "completed",
-    "task_id": "morphcore-fsm-v1",
-    "updated_at": 1797973615.03177,
+    "status": "in_progress",
+    "task_id": "morphcore-selective-recall-v1",
+    "updated_at": 1797973847.32599,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,44 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "[3/6] M3 complete: 5/5 gates passed, CUSUM surprise detector, plasticity operators, ridge init & dormant protection",
-      "files_affected": [],
-      "head": "1659ba24ed1d9999539e423211ecb41e578912c3",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-v1",
-      "timestamp": 1797970721.61207,
-      "timestamp_str": "2026-12-22 23:18:41",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "[4/6] M4 complete: 5/5 gates passed (4.57s), Skill Bank zero-aliasing, identical rollback, 20-shift plasticity retention, full suite <100ms",
-      "files_affected": [],
-      "head": "f203ac8f795c58e21ded816b54e949ae3d80156e",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-v1",
-      "timestamp": 1797971175.26424,
-      "timestamp_str": "2026-12-22 23:26:15",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -447,6 +406,50 @@
       "task_id": "morphcore-fsm-v1",
       "timestamp": 1797973631.56739,
       "timestamp_str": "2026-12-23 00:07:11"
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "description": "[1/2] Fix two verified bottlenecks: (a) residual-guided Skill Bank recall in src/memory.rs (replaces centroid-only lookup that fails on overlapping-x revisits in Scenario 5), and (b) selective per-weight backbone deconsolidation in src/learner.rs (preserves stationary weights on Scenario 4 nested drift). [2/2] Run Before vs After benchmarks across bench/world/fsm/train, verify 5/5 AIKit gates, analyze and commit.",
+      "files_affected": [],
+      "head": "f4b91ca77753e9b608fe5ad8cdf19dd44244b6d7",
+      "impact_assessment": {
+        "benefits": "Improves revisit transfer and nested-drift retention with 0 extra Graph bytes and sub-microsecond overhead.",
+        "mitigation": "Verify all 24 existing tests + Before vs After comparison across all 4 suites; revert any piece that causes regressions.",
+        "risks": "contract: recall_best_from_bank signature internal to crate; dependency: none; concurrency: none; state: Graph size_of=15624B unchanged.",
+        "why": "Pre-implementation audit identified 4-nested-drift (0.7612 vs 0.6612) and 5-revisit-transfer (0.3430 vs 0.2529) as the two largest remaining gaps, caused by global backbone damping and centroid-only Skill Bank recall."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "4b9ae33c693c8fdc8cf7bd1e096f0cbbc0f3c2c3a18c56414f2afffeeb729c56",
+      "status": "in_progress",
+      "task_id": "morphcore-selective-recall-v1",
+      "timestamp": 1797973715.94702,
+      "timestamp_str": "2026-12-23 00:08:35",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "Added residual-guided Skill Bank recall (recall_best_by_residual) + unit test; A/B-tested and reverted selective w*h<0 backbone damping; 5/5 gates, 25/25 tests pass",
+      "files_affected": [],
+      "head": "f4b91ca77753e9b608fe5ad8cdf19dd44244b6d7",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-selective-recall-v1",
+      "timestamp": 1797973847.32599,
+      "timestamp_str": "2026-12-23 00:10:47",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
     }
   ],
   "version": 1

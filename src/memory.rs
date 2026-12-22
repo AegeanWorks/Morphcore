@@ -199,3 +199,151 @@ pub fn recall_best_from_bank(graph: &mut Graph, centroid: &[f32; D]) -> Option<u
 
     Some(allocated[(motif.node_count as usize) - 1])
 }
+
+/// Evaluate a `SkillMotif`'s output on one normalized input vector `x` without mutating `graph`.
+fn eval_motif_output(motif: &SkillMotif, x: &[f32; D]) -> f32 {
+    use crate::graph::BasisId;
+    use crate::lut::tanh_lut;
+    use crate::B_CLAMP;
+
+    let mut local_out = [0.0f32; 2];
+    for k in 0..(motif.node_count as usize).min(2) {
+        let mn = motif.nodes[k];
+        let mut v = [0.0f32; FANIN];
+        for p_idx in 0..FANIN {
+            v[p_idx] = match mn.ports[p_idx] {
+                MotifPort::Raw(f) => x[(f as usize).min(D - 1)],
+                MotifPort::Local(l) => local_out[(l as usize).min(k)],
+            };
+        }
+        let s0 = (mn.w[0] * v[0]).clamp(-B_CLAMP, B_CLAMP);
+        let s1 = (mn.w[1] * v[1]).clamp(-B_CLAMP, B_CLAMP);
+        let b = mn.w[2].clamp(-B_CLAMP, B_CLAMP);
+        let raw = match mn.basis {
+            BasisId::Linear => s0 + s1 + b,
+            BasisId::Abs => (s0 + b).abs(),
+            BasisId::TanhLut => tanh_lut(s0 + b),
+            BasisId::Product => mn.w[0] * (v[0] * v[1]).clamp(-B_CLAMP, B_CLAMP) + b,
+            BasisId::Threshold => {
+                if s0 + b >= 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+        };
+        local_out[k] = if raw.is_finite() {
+            raw.clamp(-B_CLAMP, B_CLAMP)
+        } else {
+            0.0
+        };
+    }
+    local_out[(motif.node_count as usize).saturating_sub(1).min(1)]
+}
+
+/// Recall the archived `SkillMotif` that best reduces the current unexplained residual
+/// over `ring`'s train slice (handles overlapping-x regime revisits where centroid distance
+/// alone cannot distinguish regimes). Falls back to centroid recall if `ring` is too short.
+pub fn recall_best_by_residual(graph: &mut Graph, centroid: &[f32; D]) -> Option<usize> {
+    use crate::plasticity::ring_sample_at;
+    use crate::SHADOW_WINDOW;
+
+    if graph.skill_count == 0 {
+        return None;
+    }
+    let len = graph.ring_len as usize;
+    if len <= SHADOW_WINDOW {
+        return recall_best_from_bank(graph, centroid);
+    }
+    let train_len = len - SHADOW_WINDOW;
+    let start = train_len.saturating_sub(16);
+
+    // Precompute current graph residuals on the train slice once.
+    let mut xs = [[0.0f32; D]; 16];
+    let mut rs = [0.0f64; 16];
+    let mut n_s = 0usize;
+    let mut base_se = 0.0f64;
+    for k in start..train_len {
+        let s = graph.ring[ring_sample_at(graph, k)];
+        let fwd = graph.forward(&s.x);
+        let r = (s.y - fwd.y_norm) as f64;
+        if n_s < 16 {
+            xs[n_s] = s.x;
+            rs[n_s] = r;
+            base_se += r * r;
+            n_s += 1;
+        }
+    }
+
+    let mut best_slot: Option<(usize, f64)> = None;
+    for (i, m) in graph.skills.iter().enumerate() {
+        if !m.active || m.node_count == 0 || (graph.free_node_count as usize) < m.node_count as usize
+        {
+            continue;
+        }
+        let mut se = 0.0f64;
+        for k in 0..n_s {
+            let mo = eval_motif_output(m, &xs[k]) as f64;
+            let e = rs[k] - mo;
+            se += e * e;
+        }
+        if se < base_se {
+            match best_slot {
+                None => best_slot = Some((i, se)),
+                Some((_, bse)) if se < bse => best_slot = Some((i, se)),
+                _ => {}
+            }
+        }
+    }
+
+    let (slot, _) = match best_slot {
+        Some(v) => v,
+        None => return recall_best_from_bank(graph, centroid),
+    };
+    let motif = graph.skills[slot];
+
+    let mut allocated = [0usize; 2];
+    for k in 0..(motif.node_count as usize) {
+        allocated[k] = graph.alloc_node()?;
+    }
+
+    for k in 0..(motif.node_count as usize) {
+        let mn = motif.nodes[k];
+        let mut ports = [PortRef::Raw(0); FANIN];
+        let mut depth = 0u8;
+        for p_idx in 0..FANIN {
+            ports[p_idx] = match mn.ports[p_idx] {
+                MotifPort::Raw(f) => PortRef::Raw(f.min((D - 1) as u8)),
+                MotifPort::Local(l) => {
+                    let src = allocated[(l as usize).min(k)];
+                    depth = (graph.nodes[src].depth + 1).min(2);
+                    PortRef::Node(src as u8)
+                }
+            };
+        }
+        let dst = allocated[k];
+        let n = &mut graph.nodes[dst];
+        n.depth = depth;
+        n.basis = mn.basis;
+        n.is_backbone = false;
+        n.ports = ports;
+        n.centroid = *centroid;
+        n.w = mn.w;
+        let a = (mn.alpha_init as f64).clamp(ALPHA_MIN, ALPHA_MAX);
+        n.alpha = [a; FANIN + 1];
+        n.h = [0.0; FANIN + 1];
+        n.v = [0.0; FANIN + 1];
+        n.err_ema = graph.global_err_ema.max(0.05) * 0.6;
+        n.baseline_err_ema = n.err_ema;
+        n.last_active_tick = graph.tick;
+        n.hist_probe_score = motif.probe_score;
+
+        for p in ports {
+            if let PortRef::Node(src) = p {
+                let _ = graph.add_edge_checked(src, dst as u8);
+            }
+        }
+    }
+
+    Some(allocated[(motif.node_count as usize) - 1])
+}

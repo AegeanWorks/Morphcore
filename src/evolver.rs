@@ -4,7 +4,7 @@
 //! -> commit (>=1% gain over re-scored no-op) or field-wise identical rollback.
 
 use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
-use crate::memory::{archive_node_to_bank, recall_best_from_bank};
+use crate::memory::{archive_node_to_bank, recall_best_by_residual};
 use crate::plasticity::{recycle_low_utility, ring_sample_at, spawn_feature, split_region};
 use crate::{
     D, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN, MUTATION_WARMUP_TICKS, SHADOW_WINDOW,
@@ -318,7 +318,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 // `Product(p0,p1) -> Threshold -> Product(thresh, target)` when product split wins,
                 // else `TanhLut`.
                 if graph.skill_count > 0 && make_room_if_full(graph) {
-                    recall_best_from_bank(graph, &err_centroid).is_some()
+                    recall_best_by_residual(graph, &err_centroid).is_some()
                 } else if ra.use_prod_split && (graph.free_node_count as usize) >= 3 {
                     if let Some(p_idx) = spawn_feature(
                         graph,
