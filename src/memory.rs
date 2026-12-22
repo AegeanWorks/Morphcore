@@ -1,7 +1,7 @@
 //! Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
 //! episodic Skill Bank (`MotifPort::{Raw, Local}` — zero raw slot aliasing).
 
-use crate::graph::{Graph, MotifNode, MotifPort, PortRef, SkillMotif, BACKBONE_NODES};
+use crate::graph::{BasisId, Graph, MotifNode, MotifPort, PortRef, SkillMotif, BACKBONE_NODES};
 use crate::{ALPHA_MAX, ALPHA_MIN, D, FANIN, MATURITY_TICKS, MAX_NODES, SKILL_BANK_CAP};
 
 /// Update Tier 2 deconsolidatable plasticity resistance for mature non-backbone nodes.
@@ -20,6 +20,28 @@ pub fn update_consolidation(graph: &mut Graph) {
             n.resistance = (n.resistance + 0.02).min(4.0);
         }
     }
+}
+
+#[inline]
+fn same_motif_ports(basis: BasisId, a: [MotifPort; FANIN], b: [MotifPort; FANIN]) -> bool {
+    if a == b {
+        return true;
+    }
+    matches!(basis, BasisId::Product | BasisId::Linear) && a[0] == b[1] && a[1] == b[0]
+}
+
+fn same_motif_structure(a: &SkillMotif, b: &SkillMotif) -> bool {
+    if a.node_count != b.node_count || a.edge_count != b.edge_count {
+        return false;
+    }
+    for i in 0..(a.node_count as usize).min(2) {
+        if a.nodes[i].basis != b.nodes[i].basis
+            || !same_motif_ports(a.nodes[i].basis, a.nodes[i].ports, b.nodes[i].ports)
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// Archive an active non-backbone node (and its optional depth-0 parent) into the
@@ -96,6 +118,16 @@ pub fn archive_node_to_bank(graph: &mut Graph, idx: usize, probe_score: f32) -> 
             w: n.w,
             alpha_init: (n.alpha[0] as f32).clamp(ALPHA_MIN as f32, ALPHA_MAX as f32),
         };
+    }
+
+    // Deduplicate by canonical structure so repeated archiving of the same motif
+    // never floods the 16-slot Skill Bank and evicts genuinely diverse skills.
+    for existing in graph.skills.iter_mut() {
+        if existing.active && same_motif_structure(existing, &motif) {
+            motif.probe_score = existing.probe_score.max(motif.probe_score);
+            *existing = motif;
+            return true;
+        }
     }
 
     // Insert into an empty bank slot or replace lowest probe_score slot.

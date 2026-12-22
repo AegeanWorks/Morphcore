@@ -68,6 +68,7 @@ fn warmup_train_slice(graph: &mut Graph) {
 
 struct ResidualAnalysis {
     prod_pair: (u8, u8),
+    cross_pair: (u8, u8),
     feat_pair: (u8, u8),
     split_feat: u8,
     cond_target_feat: u8,
@@ -120,15 +121,22 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
         }
     }
 
-    // Best product pair including self-products `x_i^2` (lowest-index tie-break).
+    // Best product pair including self-products `x_i^2` (for Candidate 0) AND best
+    // distinct cross-pair `i < j` (for Depth-2 sign-product gating, never shadowed by `x_i^2`).
     let mut best_pair = (0u8, 1u8);
     let mut best_p_val = -1.0f64;
+    let mut best_cross_pair = (0u8, 1u8);
+    let mut best_cross_val = -1.0f64;
     for i in 0..D {
         for j in i..D {
             let v = prod_corr[i][j].abs();
             if v > best_p_val {
                 best_p_val = v;
                 best_pair = (i as u8, j as u8);
+            }
+            if j > i && v > best_cross_val {
+                best_cross_val = v;
+                best_cross_pair = (i as u8, j as u8);
             }
         }
     }
@@ -169,7 +177,7 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
 
     let mut best_prod_score = -1.0f64;
     let mut best_prod_target = f0;
-    let (p0, p1) = (best_pair.0 as usize, best_pair.1 as usize);
+    let (p0, p1) = (best_cross_pair.0 as usize, best_cross_pair.1 as usize);
     if p0 != p1 {
         let target_cands = [f0 as usize, f1 as usize];
         for &t in &target_cands {
@@ -199,6 +207,7 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
 
     ResidualAnalysis {
         prod_pair: best_pair,
+        cross_pair: best_cross_pair,
         feat_pair: (f0, f1),
         split_feat: 0,
         cond_target_feat,
@@ -266,7 +275,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     // mutations only commit for genuine nonlinear/compositional gains (not 1% noise).
     let mut best_held = base_held * 0.92;
 
-    for cand_idx in 0..4u8 {
+    for cand_idx in 0..5u8 {
         *graph = *backup;
         let applied = match cand_idx {
             0 => {
@@ -313,17 +322,24 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     false
                 }
             }
-            _ => {
-                // Candidate 3: Skill Bank recall if populated, else Depth-2 nonlinear gate
-                // `Product(p0,p1) -> Threshold -> Product(thresh, target)` when product split wins,
-                // else `TanhLut`.
+            3 => {
+                // Candidate 3: Residual-guided Skill Bank recall (when populated).
                 if graph.skill_count > 0 && make_room_if_full(graph) {
                     recall_best_by_residual(graph, &err_centroid).is_some()
-                } else if ra.use_prod_split && (graph.free_node_count as usize) >= 3 {
+                } else {
+                    false
+                }
+            }
+            _ => {
+                // Candidate 4: Un-shadowed Depth-2 nonlinear gate
+                // `Product(p0,p1) -> Threshold -> Product(thresh, target)` whenever
+                // `ra.use_prod_split` fires (even after Skill Bank populates); fall back
+                // to `TanhLut` only while Skill Bank is empty to avoid TanhLut churn.
+                if ra.use_prod_split && (graph.free_node_count as usize) >= 3 {
                     if let Some(p_idx) = spawn_feature(
                         graph,
                         BasisId::Product,
-                        [PortRef::Raw(prod_pair.0), PortRef::Raw(prod_pair.1)],
+                        [PortRef::Raw(ra.cross_pair.0), PortRef::Raw(ra.cross_pair.1)],
                         err_centroid,
                     ) {
                         graph.nodes[p_idx].w = [1.0, 1.0, 0.0];
@@ -349,7 +365,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     } else {
                         false
                     }
-                } else {
+                } else if graph.skill_count == 0 {
                     make_room_if_full(graph)
                         && spawn_feature(
                             graph,
@@ -358,6 +374,8 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                             err_centroid,
                         )
                         .is_some()
+                } else {
+                    false
                 }
             }
         };

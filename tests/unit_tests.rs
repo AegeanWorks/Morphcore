@@ -850,3 +850,106 @@ fn skill_bank_residual_recall_disambiguates_overlapping_centroids() {
         "Residual-guided recall must pick Regime B Product(2,3) over same-centroid Product(0,1)"
     );
 }
+
+#[test]
+fn skill_bank_deduplicates_canonical_motifs_and_preserves_diversity() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::memory::archive_node_to_bank;
+    use morphcore::plasticity::spawn_feature;
+
+    let mut g = Graph::new(0xDED0_0001);
+    let a = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Raw(0), PortRef::Raw(1)],
+        [0.0; D],
+    )
+    .unwrap();
+    assert!(archive_node_to_bank(&mut g, a, 0.8));
+    assert!(g.free_node(a));
+
+    // Commutative duplicate Product(1, 0) and repeated archives must refresh in place.
+    for _ in 0..10 {
+        let dup = spawn_feature(
+            &mut g,
+            BasisId::Product,
+            [PortRef::Raw(1), PortRef::Raw(0)],
+            [0.1; D],
+        )
+        .unwrap();
+        assert!(archive_node_to_bank(&mut g, dup, 0.85));
+        assert!(g.free_node(dup));
+    }
+
+    // Distinct motif must occupy slot 2, leaving total skill_count == 2.
+    let abs_n = spawn_feature(
+        &mut g,
+        BasisId::Abs,
+        [PortRef::Raw(2), PortRef::Raw(2)],
+        [0.0; D],
+    )
+    .unwrap();
+    assert!(archive_node_to_bank(&mut g, abs_n, 0.7));
+    assert!(g.free_node(abs_n));
+
+    assert_eq!(
+        g.skill_count, 2,
+        "Canonical deduplication must keep exactly 2 distinct skills, not flood the bank"
+    );
+}
+
+#[test]
+fn evolver_unshadowed_depth2_reachable_when_skill_bank_populated() {
+    use morphcore::evolver::try_mutate;
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::memory::archive_node_to_bank;
+    use morphcore::plasticity::spawn_feature;
+
+    let mut g = Graph::new(0xD2_54AD);
+    // Populate Skill Bank with an unrelated motif so skill_count > 0.
+    let dummy = spawn_feature(
+        &mut g,
+        BasisId::Abs,
+        [PortRef::Raw(6), PortRef::Raw(6)],
+        [0.0; D],
+    )
+    .unwrap();
+    assert!(archive_node_to_bank(&mut g, dummy, 0.5));
+    assert!(g.free_node(dummy));
+    assert!(g.skill_count > 0);
+
+    // Feed a Depth-2 product-gated regime (`p_idx + th_idx + 2.5 * th_idx * x2`):
+    // `y = x0*x1 + if x0*x1 >= 0 { 1.0 + 2.5*x2 } else { 0.0 }`.
+    let mut rng = SplitMix64::new(9001);
+    for t in 0..64 {
+        g.tick = t + 1;
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng.next_f32_signed();
+        }
+        let y = x[0] * x[1]
+            + if x[0] * x[1] >= 0.0 {
+                1.0 + 2.5 * x[2]
+            } else {
+                0.0
+            };
+        g.push_ring(x, y);
+    }
+
+    assert!(
+        try_mutate(&mut g),
+        "Evolver must still commit structural mutation even with Skill Bank populated"
+    );
+    let max_depth = g
+        .nodes
+        .iter()
+        .filter(|n| n.active)
+        .map(|n| n.depth)
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_depth >= 1,
+        "Un-shadowed Candidate 4 must allow compositional depth >= 1 when skill_count > 0 (got depth={})",
+        max_depth
+    );
+}
