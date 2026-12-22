@@ -3,9 +3,11 @@
 
 pub mod baselines;
 pub mod benchmark;
+pub mod detector;
 pub mod graph;
 pub mod learner;
 pub mod lut;
+pub mod plasticity;
 pub mod prng;
 pub mod scaler;
 

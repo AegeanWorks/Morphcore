@@ -149,3 +149,107 @@ fn m2_nan_and_inf_firewall_1000_samples() {
     }
     assert!(g.scaler.m2_y >= 0.0 && g.scaler.m2_x.iter().all(|&v| v >= 0.0));
 }
+
+#[test]
+fn m3_arena_free_list_reuse_and_acyclicity() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::plasticity::{add_edge_op, spawn_feature};
+
+    let mut g = Graph::new(11);
+    let n1 = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Raw(0), PortRef::Raw(1)],
+        [0.5; D],
+    )
+    .expect("spawn n1");
+    let gen1 = g.nodes[n1].gen;
+
+    // Depth-1 node depending on depth-0 n1 succeeds.
+    let n2 = spawn_feature(
+        &mut g,
+        BasisId::Linear,
+        [PortRef::Node(n1 as u8), PortRef::Raw(2)],
+        [0.5; D],
+    )
+    .expect("spawn n2");
+    assert_eq!(g.nodes[n2].depth, 1);
+
+    // Duplicate edge rejected; reverse (higher -> lower) edge rejected.
+    assert!(!add_edge_op(&mut g, n1 as u8, n2 as u8));
+    assert!(!add_edge_op(&mut g, n2 as u8, n1 as u8));
+
+    // Free n2 and re-alloc reuses slot with incremented generation.
+    assert!(g.free_node(n2));
+    let n2_reused = g.alloc_node().expect("reuse slot");
+    assert_eq!(n2_reused, n2);
+    assert!(g.nodes[n2_reused].gen > gen1);
+}
+
+#[test]
+fn m3_dormant_specialist_protected_and_dead_node_recycled() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::plasticity::{recycle_low_utility, spawn_feature};
+
+    let mut g = Graph::new(22);
+    // Spawn a specialist with high utility (dormant for 600 ticks -> MUST survive).
+    let good = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Raw(0), PortRef::Raw(1)],
+        [2.0; D],
+    )
+    .unwrap();
+    g.nodes[good].age = 600;
+    g.nodes[good].active_age = 100;
+    g.nodes[good].utility = 0.5;
+    g.nodes[good].last_active_tick = 10;
+
+    // Spawn a genuinely dead node (mature, low utility, dormant 600 ticks, low probe).
+    let dead = spawn_feature(
+        &mut g,
+        BasisId::Abs,
+        [PortRef::Raw(2), PortRef::Raw(2)],
+        [-2.0; D],
+    )
+    .unwrap();
+    g.nodes[dead].age = 600;
+    g.nodes[dead].active_age = 100;
+    g.nodes[dead].utility = 1e-5;
+    g.nodes[dead].hist_probe_score = 0.0;
+    g.nodes[dead].last_active_tick = 10;
+    g.tick = 600;
+
+    let reclaimed = recycle_low_utility(&mut g);
+    assert_eq!(reclaimed, Some(dead));
+    assert!(!g.nodes[dead].active);
+    assert!(g.nodes[good].active, "dormant high-utility specialist must survive");
+}
+
+#[test]
+fn m3_surprise_detector_ignores_single_spike_fires_on_sustained_shift() {
+    use morphcore::detector::observe_surprise;
+    use morphcore::graph::Graph;
+
+    let mut g = Graph::new(33);
+    // Warm up stationary low error & fill ring >= 32.
+    for t in 0..40 {
+        g.tick = t + 1;
+        g.push_ring([0.1; D], 0.1);
+        let _ = observe_surprise(&mut g, 0.02);
+    }
+    // Single huge outlier spike must NOT fire.
+    g.tick += 1;
+    assert!(!observe_surprise(&mut g, 36.0), "single spike falsely fired");
+
+    // Sustained shift over several ticks MUST fire.
+    let mut fired = false;
+    for _ in 0..8 {
+        g.tick += 1;
+        if observe_surprise(&mut g, 2.5) {
+            fired = true;
+            break;
+        }
+    }
+    assert!(fired, "sustained shift failed to trigger surprise detector");
+}
