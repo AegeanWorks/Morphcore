@@ -1,14 +1,117 @@
+use std::fs::File;
+use std::io::{self, BufReader};
+use std::path::PathBuf;
+
 use morphcore::benchmark::{run_full_suite, ScenarioId};
+use morphcore::graph::Graph;
+use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+use morphcore::stream::run_stream;
+
+fn print_help() {
+    println!("morphcore - L1-cache-resident self-reshaping continual predictor");
+    println!("Usage:");
+    println!("  morphcore bench");
+    println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
+    println!("  morphcore --help");
+}
+
+fn run_stream_cli(args: &[String]) -> i32 {
+    let mut file_path: Option<PathBuf> = None;
+    let mut load_path: Option<PathBuf> = None;
+    let mut save_path: Option<PathBuf> = None;
+    let mut lags: usize = 0;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--file" if i + 1 < args.len() => {
+                file_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--load" if i + 1 < args.len() => {
+                load_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--save" if i + 1 < args.len() => {
+                save_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--lags" if i + 1 < args.len() => {
+                match args[i + 1].parse::<usize>() {
+                    Ok(v) if (1..=8).contains(&v) => lags = v,
+                    _ => {
+                        eprintln!("Invalid --lags value.\nWhy: lags must be an integer in 1..=8.\nFix: pass e.g. --lags 4.");
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
+            other => {
+                eprintln!("Unknown stream option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                return 2;
+            }
+        }
+    }
+
+    let mut graph = match load_path {
+        Some(ref p) => match load_snapshot(p) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        },
+        None => Box::new(Graph::new(0x5EED_0001)),
+    };
+
+    let summary = match file_path {
+        Some(ref p) => match File::open(p) {
+            Ok(f) => run_stream(&mut graph, BufReader::new(f), lags),
+            Err(e) => {
+                eprintln!("Failed to open stream file: {e}\nWhy: file could not be read.\nFix: check path '{}'.", p.display());
+                return 1;
+            }
+        },
+        None => {
+            let stdin = io::stdin();
+            run_stream(&mut graph, stdin.lock(), lags)
+        }
+    };
+
+    match summary {
+        Ok(s) => {
+            if let Some(ref p) = save_path {
+                if let Err(e) = save_snapshot_atomic(&graph, p) {
+                    eprintln!("{e}");
+                    return 1;
+                }
+            }
+            println!(
+                "rows={} skipped={} mse={:.5} nodes={} mutations={} skills={} elapsed={:.2}ms state={}B",
+                s.rows,
+                s.skipped_bad,
+                s.mean_mse,
+                s.final_nodes,
+                s.committed_mutations,
+                s.skill_count,
+                (s.elapsed_us as f64) / 1_000.0,
+                core::mem::size_of::<Graph>()
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("Stream read failed: {e}\nWhy: I/O error while reading input.\nFix: verify input stream.");
+            1
+        }
+    }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("bench");
 
     match cmd {
-        "--help" | "-h" | "help" => {
-            println!("morphcore - L1-cache-resident self-reshaping continual predictor");
-            println!("Usage: morphcore [bench|--help]");
-        }
+        "--help" | "-h" | "help" => print_help(),
         "bench" => {
             let (results, total_us) = run_full_suite();
             println!(
@@ -37,8 +140,14 @@ fn main() {
                 (total_us as f64) / 1_000.0
             );
         }
+        "stream" => {
+            let code = run_stream_cli(&args[2..]);
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
         other => {
-            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench' and '--help'.\nFix: run 'morphcore bench' or 'morphcore --help'.");
+            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
             std::process::exit(2);
         }
     }

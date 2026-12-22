@@ -12,6 +12,8 @@ pub mod memory;
 pub mod plasticity;
 pub mod prng;
 pub mod scaler;
+pub mod snapshot;
+pub mod stream;
 
 // Core geometry & arena capacity constants (L1-cache resident).
 pub const D: usize = 8;

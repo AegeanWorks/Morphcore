@@ -382,3 +382,77 @@ fn m4_full_suite_under_100ms_and_beats_ablation() {
         beat_fixed_nlms
     );
 }
+
+#[test]
+fn m5_stream_runner_csv_lags_and_corrupt_rows() {
+    use morphcore::graph::Graph;
+    use morphcore::stream::run_stream;
+    use std::io::Cursor;
+
+    // 1. Tabular CSV with comment & corrupt rows.
+    let mut csv = String::from("# header comment\nbad,row,here\n");
+    for t in 0..200 {
+        let a = ((t as f32) * 0.1).sin();
+        let b = ((t as f32) * 0.07).cos();
+        let y = 0.9 * a - 0.6 * b;
+        csv.push_str(&format!("{a:.4},{b:.4},0.1,-0.2,0.0,0.3,-0.1,0.2,{y:.4}\n"));
+    }
+    let mut g = Graph::new(77);
+    let summary = run_stream(&mut g, Cursor::new(csv.as_bytes()), 0).unwrap();
+    assert_eq!(summary.rows, 200);
+    assert_eq!(summary.skipped_bad, 1);
+    assert!(summary.mean_mse.is_finite());
+
+    // 2. Univariate lag-window mode (--lags 4) on a non-stationary oscillating series.
+    let mut series = String::new();
+    for t in 0..200 {
+        let freq = if t < 100 { 0.25 } else { 0.55 };
+        let val = 50.0 + 12.0 * ((t as f32) * freq).sin();
+        series.push_str(&format!("{val:.4}\n"));
+    }
+    let mut g2 = Graph::new(88);
+    let s2 = run_stream(&mut g2, Cursor::new(series.as_bytes()), 4).unwrap();
+    assert_eq!(s2.rows, 196);
+    assert!(s2.mean_mse.is_finite());
+}
+
+#[test]
+fn m5_atomic_snapshot_save_load_parity_and_corrupt_rejection() {
+    use morphcore::graph::Graph;
+    use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+
+    let tmp_dir = std::env::temp_dir().join("morphcore_m5_snap_test");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let snap_path = tmp_dir.join("state.mcrp");
+
+    let mut g = Graph::new(99);
+    for t in 0..64 {
+        let x = [
+            (t as f32 * 0.1).sin(),
+            (t as f32 * 0.2).cos(),
+            0.3,
+            -0.2,
+            0.1,
+            -0.4,
+            0.5,
+            0.0,
+        ];
+        g.update(&x, 0.8 * x[0] - 0.5 * x[1]);
+    }
+
+    save_snapshot_atomic(&g, &snap_path).expect("save snapshot");
+    let loaded = load_snapshot(&snap_path).expect("load snapshot");
+    let probe = [0.4f32, -0.3, 0.2, 0.1, -0.5, 0.2, 0.0, 0.1];
+    assert_eq!(g.predict(&probe), loaded.predict(&probe));
+    assert_eq!(g.topology_hash(), loaded.topology_hash());
+
+    // Corrupt a byte and verify checksum rejects it cleanly.
+    let mut raw = std::fs::read(&snap_path).unwrap();
+    let last = raw.len() - 1;
+    raw[last] ^= 0xFF;
+    std::fs::write(&snap_path, &raw).unwrap();
+    assert!(load_snapshot(&snap_path).is_err());
+
+    let _ = std::fs::remove_file(&snap_path);
+    let _ = std::fs::remove_dir(&tmp_dir);
+}
