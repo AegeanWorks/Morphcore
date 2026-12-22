@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use morphcore::benchmark::{run_full_suite, ScenarioId};
 use morphcore::graph::Graph;
+use morphcore::reasoning::train_reasoning_curriculum;
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::run_stream;
 
@@ -11,8 +12,107 @@ fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
     println!("  morphcore bench");
+    println!("  morphcore train [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
     println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
+}
+
+fn run_train_cli(args: &[String]) -> i32 {
+    let mut rounds: usize = 5;
+    let mut samples: usize = 400;
+    let mut load_path: Option<PathBuf> = None;
+    let mut save_path: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--rounds" if i + 1 < args.len() => {
+                match args[i + 1].parse::<usize>() {
+                    Ok(v) if v >= 1 => rounds = v,
+                    _ => {
+                        eprintln!("Invalid --rounds value.\nWhy: must be >= 1.\nFix: pass e.g. --rounds 5.");
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
+            "--samples" if i + 1 < args.len() => {
+                match args[i + 1].parse::<usize>() {
+                    Ok(v) if v >= 32 => samples = v,
+                    _ => {
+                        eprintln!("Invalid --samples value.\nWhy: must be >= 32.\nFix: pass e.g. --samples 400.");
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
+            "--load" if i + 1 < args.len() => {
+                load_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--save" if i + 1 < args.len() => {
+                save_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            other => {
+                eprintln!("Unknown train option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                return 2;
+            }
+        }
+    }
+
+    let mut graph = match load_path {
+        Some(ref p) => match load_snapshot(p) {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        },
+        None => Box::new(Graph::new(0x5EED_0001)),
+    };
+
+    let summary = train_reasoning_curriculum(&mut graph, rounds, samples, 256);
+
+    println!(
+        "{:<5} {:<22} {:>9} {:>7} {:>9} {:>7} {:>5} {:>5} {:>6} {:>7}",
+        "Rnd", "Reasoning Task", "MC_MSE", "MC_Acc", "Lin_MSE", "LinAcc", "Node", "Muts", "Skill", "ms"
+    );
+    println!("{}", "-".repeat(94));
+    for r in &summary.reports {
+        println!(
+            "{:<5} {:<22} {:>9.4} {:>6.1}% {:>9.4} {:>6.1}% {:>5} {:>5} {:>6} {:>7.2}",
+            r.round,
+            r.task.name(),
+            r.unseen_mse,
+            r.unseen_sign_acc,
+            r.nlms_mse,
+            r.nlms_sign_acc,
+            r.nodes,
+            r.mutations,
+            r.skills,
+            (r.elapsed_us as f64) / 1_000.0
+        );
+    }
+    println!("{}", "-".repeat(94));
+    println!(
+        "Trained {} reasoning problems in {:.2} ms | state={} B | final nodes={} | mutations={} | skills={}",
+        summary.total_samples,
+        (summary.total_elapsed_us as f64) / 1_000.0,
+        core::mem::size_of::<Graph>(),
+        graph.node_count,
+        graph.committed_mutations,
+        graph.skill_count
+    );
+
+    if let Some(ref p) = save_path {
+        if let Err(e) = save_snapshot_atomic(&graph, p) {
+            eprintln!("{e}");
+            return 1;
+        }
+        println!("Saved trained reasoning brain -> {}", p.display());
+    }
+    0
 }
 
 fn run_stream_cli(args: &[String]) -> i32 {
@@ -139,6 +239,12 @@ fn main() {
                 "Full suite total: {:.2} ms (7 scenarios x 5 models x 3 seeds)",
                 (total_us as f64) / 1_000.0
             );
+        }
+        "train" => {
+            let code = run_train_cli(&args[2..]);
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         "stream" => {
             let code = run_stream_cli(&args[2..]);

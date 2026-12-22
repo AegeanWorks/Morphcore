@@ -543,3 +543,39 @@ fn m6_chaos_capacity_saturation_extreme_scales_and_resume_parity() {
     resumed.update(&next_x, 0.5);
     assert_eq!(g.predict(&next_x), resumed.predict(&next_x));
 }
+
+#[test]
+fn reasoning_curriculum_beats_linear_baseline_on_unseen_xor_and_relational() {
+    use morphcore::graph::Graph;
+    use morphcore::reasoning::{train_reasoning_curriculum, ReasoningTask};
+
+    let mut g = Graph::new(0x5EED_0001);
+    let summary = train_reasoning_curriculum(&mut g, 2, 400, 128);
+    assert!(summary.total_elapsed_us < 200_000);
+
+    // Check Round 2 unseen generalization on nonlinear XOR/Parity & Relational Ordering.
+    let xor = summary
+        .reports
+        .iter()
+        .find(|r| r.round == 2 && r.task == ReasoningTask::BooleanXorParity)
+        .unwrap();
+    let rel = summary
+        .reports
+        .iter()
+        .find(|r| r.round == 2 && r.task == ReasoningTask::RelationalOrdering)
+        .unwrap();
+
+    assert!(
+        xor.unseen_mse < xor.nlms_mse * 0.25 && xor.unseen_sign_acc >= 90.0,
+        "MorphCore XOR unseen MSE {:.4} ({:.1}%) did not crush linear baseline {:.4}",
+        xor.unseen_mse,
+        xor.unseen_sign_acc,
+        xor.nlms_mse
+    );
+    assert!(
+        rel.unseen_mse < rel.nlms_mse * 0.65,
+        "MorphCore Relational Ordering unseen MSE {:.4} did not beat linear baseline {:.4}",
+        rel.unseen_mse,
+        rel.nlms_mse
+    );
+}

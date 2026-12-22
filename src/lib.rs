@@ -11,6 +11,7 @@ pub mod lut;
 pub mod memory;
 pub mod plasticity;
 pub mod prng;
+pub mod reasoning;
 pub mod scaler;
 pub mod snapshot;
 pub mod stream;
