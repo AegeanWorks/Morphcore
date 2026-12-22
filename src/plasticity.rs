@@ -79,6 +79,7 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
         return;
     }
     let train_len = len - SHADOW_WINDOW;
+    let start = train_len.saturating_sub(16);
     let basis = graph.nodes[idx].basis;
     let ports = graph.nodes[idx].ports;
 
@@ -89,7 +90,7 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
     let mut sum_act_r = 0.0f64;
     let mut sum_act2 = RIDGE_LAMBDA as f64;
 
-    for k in 0..train_len {
+    for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
         let fwd = graph.forward(&s.x);
         let r = (s.y - fwd.y_norm) as f64;

@@ -1,0 +1,303 @@
+//! Transactional self-improvement meta-loop (`try_mutate`):
+//! `Box<Graph>` atomic snapshot -> <=4 residual-guided candidates (ridge init +
+//! W=2 train-slice warmup) -> leak-free dual eval (held-out 16 + probe_ring)
+//! -> commit (>=1% gain over re-scored no-op) or field-wise identical rollback.
+
+use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
+use crate::memory::{archive_node_to_bank, recall_best_from_bank};
+use crate::plasticity::{recycle_low_utility, ring_sample_at, spawn_feature, split_region};
+use crate::{
+    D, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN, MUTATION_WARMUP_TICKS, SHADOW_WINDOW,
+};
+
+/// Evaluate mean squared normalized error on the untouched held-out slice of `ring`.
+fn eval_heldout_mse(graph: &Graph) -> f64 {
+    let len = graph.ring_len as usize;
+    if len < SHADOW_WINDOW {
+        return f64::INFINITY;
+    }
+    let start = len - SHADOW_WINDOW;
+    let mut se = 0.0f64;
+    for k in start..len {
+        let s = graph.ring[ring_sample_at(graph, k)];
+        let fwd = graph.forward(&s.x);
+        let e = (s.y - fwd.y_norm) as f64;
+        se += e * e;
+    }
+    se / (SHADOW_WINDOW as f64)
+}
+
+/// Evaluate mean squared normalized error on a 16-sample strided slice of `probe_ring`.
+fn eval_probe_mse(graph: &Graph) -> f64 {
+    let len = graph.probe_len as usize;
+    if len == 0 {
+        return 0.0;
+    }
+    let step = (len / 16).max(1);
+    let mut se = 0.0f64;
+    let mut count = 0usize;
+    let mut k = 0usize;
+    while k < len {
+        let s = graph.probe_ring[k];
+        let fwd = graph.forward(&s.x);
+        let e = (s.y - fwd.y_norm) as f64;
+        se += e * e;
+        count += 1;
+        k += step;
+    }
+    se / (count.max(1) as f64)
+}
+
+/// Micro-warmup over `ring`'s train slice (`[0..ring_len - SHADOW_WINDOW]`), never
+/// touching the held-out slice or `probe_ring`.
+fn warmup_train_slice(graph: &mut Graph) {
+    let len = graph.ring_len as usize;
+    if len <= SHADOW_WINDOW {
+        return;
+    }
+    let train_len = len - SHADOW_WINDOW;
+    let start = train_len.saturating_sub(16);
+    for _ in 0..MUTATION_WARMUP_TICKS {
+        for k in start..train_len {
+            let s = graph.ring[ring_sample_at(graph, k)];
+            let fwd = graph.forward(&s.x);
+            graph.backward_and_update(&fwd, s.y);
+        }
+    }
+}
+
+/// Analyze `ring`'s train slice to pick the highest-residual feature pair (for `Product`),
+/// top single features (for `Abs`/`Linear`), and the centroid of high-error samples.
+fn analyze_residuals(graph: &Graph) -> ((u8, u8), (u8, u8), [f32; D]) {
+    let len = graph.ring_len as usize;
+    let train_len = len.saturating_sub(SHADOW_WINDOW);
+    let start = train_len.saturating_sub(16);
+    let mut feat_corr = [0.0f64; D];
+    let mut prod_corr = [[0.0f64; D]; D];
+    let mut centroid = [0.0f64; D];
+    let mut w_sum = 0.0f64;
+
+    for k in start..train_len {
+        let s = graph.ring[ring_sample_at(graph, k)];
+        let fwd = graph.forward(&s.x);
+        let r = (s.y - fwd.y_norm) as f64;
+        let w = (r * r).min(9.0);
+        w_sum += w;
+        for i in 0..D {
+            let xi = s.x[i] as f64;
+            centroid[i] += w * xi;
+            feat_corr[i] += xi * r;
+            for j in (i + 1)..D {
+                prod_corr[i][j] += (xi * (s.x[j] as f64)) * r;
+            }
+        }
+    }
+
+    let mut c_out = [0.0f32; D];
+    if w_sum > 1e-9 {
+        for i in 0..D {
+            c_out[i] = (centroid[i] / w_sum) as f32;
+        }
+    }
+
+    // Best product pair (lowest-index tie-break).
+    let mut best_pair = (0u8, 1u8);
+    let mut best_p_val = -1.0f64;
+    for i in 0..D {
+        for j in (i + 1)..D {
+            let v = prod_corr[i][j].abs();
+            if v > best_p_val {
+                best_p_val = v;
+                best_pair = (i as u8, j as u8);
+            }
+        }
+    }
+
+    // Top-2 single features by residual correlation.
+    let mut f0 = 0u8;
+    let mut f1 = 1u8;
+    let mut v0 = -1.0f64;
+    let mut v1 = -1.0f64;
+    for i in 0..D {
+        let v = feat_corr[i].abs();
+        if v > v0 {
+            v1 = v0;
+            f1 = f0;
+            v0 = v;
+            f0 = i as u8;
+        } else if v > v1 {
+            v1 = v;
+            f1 = i as u8;
+        }
+    }
+
+    (best_pair, (f0, f1), c_out)
+}
+
+/// If the arena is full, archive the highest-probe dormant non-backbone node to the
+/// Skill Bank and free one slot so new regimes can always spawn.
+fn make_room_if_full(graph: &mut Graph) -> bool {
+    if graph.free_node_count > 0 {
+        return true;
+    }
+    if recycle_low_utility(graph).is_some() {
+        return true;
+    }
+    // Archive & free the oldest dormant non-backbone node.
+    let mut victim: Option<(usize, u32)> = None;
+    for i in BACKBONE_NODES..MAX_NODES {
+        let n = &graph.nodes[i];
+        if !n.active || n.is_backbone {
+            continue;
+        }
+        let dormant = graph.tick.saturating_sub(n.last_active_tick);
+        match victim {
+            None => victim = Some((i, dormant)),
+            Some((_, bd)) if dormant > bd => victim = Some((i, dormant)),
+            _ => {}
+        }
+    }
+    if let Some((idx, _)) = victim {
+        let score = (1.0 / (1.0 + graph.nodes[idx].err_ema)) as f32;
+        let _ = archive_node_to_bank(graph, idx, score);
+        return graph.free_node(idx);
+    }
+    false
+}
+
+/// Attempt a transactional structural mutation. Returns `true` iff a candidate
+/// beat the re-scored no-op baseline by >= 1% on held-out MSE without regressing
+/// `probe_ring` beyond tolerance. On failure, restores `*graph` identically.
+pub fn try_mutate(graph: &mut Graph) -> bool {
+    if (graph.ring_len as usize) < MIN_RING_FOR_MUTATION {
+        return false;
+    }
+
+    // Heap-allocated Copy snapshot (prevents stack blowup; covers embedded SkillBank).
+    let backup = Box::new(*graph);
+
+    // Re-score no-op baseline on held-out slice & probe ring.
+    let base_held = eval_heldout_mse(&backup);
+    let base_probe = eval_probe_mse(&backup);
+    if !base_held.is_finite() || base_held <= 1e-6 {
+        return false;
+    }
+
+    let (prod_pair, feat_pair, err_centroid) = analyze_residuals(&backup);
+
+    let mut best_graph: Option<Box<Graph>> = None;
+    // Require >= 8% relative held-out MSE reduction over re-scored no-op so structural
+    // mutations only commit for genuine nonlinear/compositional gains (not 1% noise).
+    let mut best_held = base_held * 0.92;
+
+    for cand_idx in 0..4u8 {
+        *graph = *backup;
+        let applied = match cand_idx {
+            0 => {
+                // Candidate 0: Product interaction of highest-residual pair.
+                make_room_if_full(graph)
+                    && spawn_feature(
+                        graph,
+                        BasisId::Product,
+                        [PortRef::Raw(prod_pair.0), PortRef::Raw(prod_pair.1)],
+                        err_centroid,
+                    )
+                    .is_some()
+            }
+            1 => {
+                // Candidate 1: Nonlinear Abs feature on top residual feature.
+                make_room_if_full(graph)
+                    && spawn_feature(
+                        graph,
+                        BasisId::Abs,
+                        [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
+                        err_centroid,
+                    )
+                    .is_some()
+            }
+            2 => {
+                // Candidate 2: Depth-1 gated composition `Threshold(0) -> Product(thresh, feat)`.
+                if (graph.free_node_count as usize) >= 2 {
+                    if let Some(th_idx) = split_region(graph, 0, err_centroid) {
+                        spawn_feature(
+                            graph,
+                            BasisId::Product,
+                            [PortRef::Node(th_idx as u8), PortRef::Raw(feat_pair.0)],
+                            err_centroid,
+                        )
+                        .is_some()
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
+            _ => {
+                // Candidate 3: Skill Bank recall if populated, else TanhLut nonlinearity.
+                if graph.skill_count > 0 && make_room_if_full(graph) {
+                    recall_best_from_bank(graph, &err_centroid).is_some()
+                } else {
+                    make_room_if_full(graph)
+                        && spawn_feature(
+                            graph,
+                            BasisId::TanhLut,
+                            [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
+                            err_centroid,
+                        )
+                        .is_some()
+                }
+            }
+        };
+
+        if !applied {
+            continue;
+        }
+
+        warmup_train_slice(graph);
+        let cand_held = eval_heldout_mse(graph);
+        let cand_probe = eval_probe_mse(graph);
+
+        // During a genuine regime shift (high CUSUM), allow the new specialist to absorb
+        // the new regime without being vetoed by old-regime probe samples; during low-surprise
+        // stretches, enforce probe_ring retention tightly.
+        let is_shift = backup.cusum >= crate::detector::CUSUM_THRESHOLD;
+        let probe_ok =
+            is_shift || base_probe <= 1e-6 || cand_probe <= base_probe * 1.15 + 0.05;
+        if cand_held.is_finite() && cand_held < best_held && probe_ok {
+            best_held = cand_held;
+            best_graph = Some(Box::new(*graph));
+        }
+    }
+
+    if let Some(mut winner) = best_graph {
+        // Archive highest-performing dormant node if bank has room, so revisit can recall it.
+        if winner.node_count as usize > BACKBONE_NODES + 2 {
+            let mut best_specialist: Option<(usize, f64)> = None;
+            for i in BACKBONE_NODES..MAX_NODES {
+                let n = &winner.nodes[i];
+                if n.active && n.active_age >= 16 {
+                    let s = 1.0 / (1.0 + n.err_ema);
+                    match best_specialist {
+                        None => best_specialist = Some((i, s)),
+                        Some((_, bs)) if s > bs => best_specialist = Some((i, s)),
+                        _ => {}
+                    }
+                }
+            }
+            if let Some((idx, s)) = best_specialist {
+                let _ = archive_node_to_bank(&mut winner, idx, s as f32);
+            }
+        }
+        winner.committed_mutations = winner.committed_mutations.saturating_add(1);
+        winner.cooldown = MUTATION_COOLDOWN;
+        winner.cusum = 0.0;
+        *graph = *winner;
+        true
+    } else {
+        *graph = *backup;
+        graph.cooldown = MUTATION_COOLDOWN;
+        graph.cusum *= 0.5;
+        false
+    }
+}

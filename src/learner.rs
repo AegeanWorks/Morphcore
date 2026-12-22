@@ -250,16 +250,22 @@ impl Graph {
             }
         }
 
-        // 2. Compute global normalizer M = max(M_FLOOR, sum_{active} |h_k|) in ascending node order.
-        let mut m_sum = 0.0f64;
+        // 2. Normalized NLMS + Autostep energy denominator: norm2 = 1.0 + sum_{active}(phi_j^2).
+        //    Guarantees sum(alpha_j * phi_j^2 / norm2) < ALPHA_MAX < 1.0 (zero overshoot, no alpha collapse).
+        let mut energy = 1.0f64;
         for i in 0..MAX_NODES {
             if self.nodes[i].active && upstream[i] != 0.0 {
-                for &hk in &self.nodes[i].h {
-                    m_sum += hk.abs();
+                let is_non_zero_backbone = self.nodes[i].is_backbone && i > 0;
+                for k in 0..(FANIN + 1) {
+                    if is_non_zero_backbone && k == FANIN {
+                        continue;
+                    }
+                    let pk = phi[i][k] as f64;
+                    energy += pk * pk;
                 }
             }
         }
-        let m_norm = m_sum.max(M_FLOOR);
+        let inv_energy = 1.0 / energy.max(M_FLOOR);
 
         // 3. Apply Jacobi Autostep updates + NaN firewall + activation-gated CBP utility.
         let tick = self.tick;
@@ -276,37 +282,43 @@ impl Graph {
 
             let backup_node = self.nodes[i];
             let n = &mut self.nodes[i];
+            let is_non_zero_backbone = n.is_backbone && i > 0;
             let young = n.age < MATURITY_TICKS;
-            let mu_eff = if young {
-                (1.0 / (n.age as f64)).max(MU)
-            } else {
-                MU
-            };
             let resist_scale = (1.0 / (n.resistance.max(0.1) as f64)).min(1.0);
 
             let mut phi_abs_sum = 0.0f64;
             let mut poisoned = false;
 
             for k in 0..(FANIN + 1) {
-                let p = phi[i][k];
-                phi_abs_sum += (p as f64).abs();
-                let g_raw = -(r as f32) * p;
+                if is_non_zero_backbone && k == FANIN {
+                    n.w[k] = 0.0;
+                    continue;
+                }
+                let p = phi[i][k] as f64;
+                phi_abs_sum += p.abs();
+                let g_raw = -r * p;
                 if !g_raw.is_finite() {
                     poisoned = true;
                     break;
                 }
-                let g_hat = g_raw.clamp(-G_MAX, G_MAX) as f64;
-                n.h[k] = (1.0 - mu_eff) * n.h[k] + mu_eff * g_hat;
-                n.v[k] = ((1.0 - NU) * n.v[k] + NU * g_hat.abs()).clamp(V_FLOOR, V_CAP);
-                let meta = g_hat * n.h[k];
-                let e = (meta / (m_norm * n.v[k].max(V_FLOOR))).clamp(-E_CLAMP, E_CLAMP);
+                let g_hat = g_raw.clamp(-(G_MAX as f64), G_MAX as f64);
+                let g_norm = g_hat * inv_energy;
+                // Meta-gradient alignment trace: grows alpha on consistently drifting weights,
+                // shrinks alpha on noisy/stationary weights.
+                n.v[k] = ((1.0 - NU) * n.v[k] + NU * (g_norm * n.h[k]).abs())
+                    .clamp(V_FLOOR, V_CAP);
+                let meta = (-g_norm) * n.h[k];
+                let e = (MU * meta / n.v[k].max(V_FLOOR)).clamp(-E_CLAMP, E_CLAMP);
                 if young {
                     n.alpha[k] = n.alpha[k].clamp(ALPHA_FLOOR_YOUNG, ALPHA_MAX_YOUNG);
                 } else {
                     n.alpha[k] = (n.alpha[k] * e.exp()).clamp(ALPHA_MIN, ALPHA_MAX);
                 }
                 let step = n.alpha[k] * resist_scale;
-                let w_next = (n.w[k] as f64) - step * g_hat;
+                let w_next = (n.w[k] as f64) - step * g_norm;
+                // Eligibility trace update (Mahmood & Sutton 2012):
+                n.h[k] = (n.h[k] * (1.0 - step * p * p * inv_energy).max(0.0) - step * g_norm)
+                    .clamp(-4.0, 4.0);
                 if !w_next.is_finite() || !n.alpha[k].is_finite() || !n.h[k].is_finite() {
                     poisoned = true;
                     break;
@@ -363,9 +375,47 @@ impl Predictor for Graph {
 
         self.seed_centroids_if_needed(&x_norm);
         let fwd = self.forward(&x_norm);
+        let err = (y_norm - fwd.y_norm) as f64;
         self.backward_and_update(&fwd, y_norm);
         self.push_ring(x_norm, y_norm);
         self.scaler.observe(x, y);
+
+        crate::memory::update_consolidation(self);
+        if crate::detector::observe_surprise(self, err * err) {
+            // Two-stage plasticity hierarchy:
+            // Stage 1 (Fast Synaptic Deconsolidation): on an abrupt CUSUM shift, archive
+            // high-value specialists to the Skill Bank, clear stale specialist interference,
+            // and re-open backbone plasticity; give Autostep a short settling window (12 ticks)
+            // before invoking structural search so pure linear shifts adapt at sub-us speed.
+            if self.cusum >= crate::detector::CUSUM_THRESHOLD {
+                for i in BACKBONE_NODES..MAX_NODES {
+                    if self.nodes[i].active && self.nodes[i].err_ema > 0.30 {
+                        let score = (1.0 / (1.0 + self.nodes[i].baseline_err_ema)) as f32;
+                        let _ = crate::memory::archive_node_to_bank(self, i, score);
+                        let _ = self.free_node(i);
+                    }
+                }
+                for i in 0..BACKBONE_NODES {
+                    let n = &mut self.nodes[i];
+                    if n.active {
+                        for k in 0..(FANIN + 1) {
+                            n.w[k] *= 0.05;
+                            n.alpha[k] = ALPHA_MAX;
+                            n.h[k] = 0.0;
+                        }
+                    }
+                }
+                self.cusum = 0.0;
+                self.global_err_ema = 0.25;
+                self.global_err_var = 0.15;
+                self.global_surprise = 0.25;
+                self.cooldown = 12;
+            } else {
+                // Stage 2 (Structural Plasticity): synaptic Autostep alone could not reduce
+                // persistent unexplained error -> spawn/compose/recall structural features.
+                let _ = crate::evolver::try_mutate(self);
+            }
+        }
     }
 
     fn state_bytes(&self) -> usize {

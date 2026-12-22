@@ -234,6 +234,24 @@ where
     }
 }
 
+/// Run all 4 baselines + MorphCore across all 7 scenarios and return results + total elapsed microseconds.
+pub fn run_full_suite() -> (Vec<ModelScenarioResult>, u64) {
+    use crate::baselines::{
+        FixedNlmsBaseline, FlatMoeBaseline, NoOpMeanBaseline, ResetNlmsBaseline,
+    };
+    use crate::graph::Graph;
+    let t0 = Instant::now();
+    let mut results = Vec::with_capacity(SCENARIO_COUNT * 5);
+    for &scenario in &ScenarioId::ALL {
+        results.push(evaluate_model(scenario, NoOpMeanBaseline::default));
+        results.push(evaluate_model(scenario, FixedNlmsBaseline::default));
+        results.push(evaluate_model(scenario, ResetNlmsBaseline::default));
+        results.push(evaluate_model(scenario, FlatMoeBaseline::default));
+        results.push(evaluate_model(scenario, || Graph::new(0x5EED_0001)));
+    }
+    (results, t0.elapsed().as_micros() as u64)
+}
+
 /// Run the 4 baselines across all 7 scenarios and return results + total elapsed microseconds.
 pub fn run_baselines_suite() -> (Vec<ModelScenarioResult>, u64) {
     use crate::baselines::{

@@ -253,3 +253,132 @@ fn m3_surprise_detector_ignores_single_spike_fires_on_sustained_shift() {
     }
     assert!(fired, "sustained shift failed to trigger surprise detector");
 }
+
+#[test]
+fn m4_skill_bank_archive_and_recall_zero_aliasing() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::memory::{archive_node_to_bank, recall_best_from_bank};
+    use morphcore::plasticity::spawn_feature;
+
+    let mut g = Graph::new(44);
+    let slot = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Raw(0), PortRef::Raw(1)],
+        [0.4; D],
+    )
+    .unwrap();
+    g.nodes[slot].w = [0.9, 0.8, 0.1];
+    assert!(archive_node_to_bank(&mut g, slot, 0.9));
+    assert_eq!(g.skill_count, 1);
+
+    // Free the old slot and overwrite it with a totally different Abs feature.
+    assert!(g.free_node(slot));
+    let reused = spawn_feature(
+        &mut g,
+        BasisId::Abs,
+        [PortRef::Raw(5), PortRef::Raw(6)],
+        [-0.9; D],
+    )
+    .unwrap();
+    assert_eq!(reused, slot);
+
+    // Recall from Skill Bank must allocate a NEW slot with original Product(0,1) intact.
+    let recalled = recall_best_from_bank(&mut g, &[0.4; D]).expect("recall motif");
+    assert_ne!(recalled, reused);
+    assert_eq!(g.nodes[recalled].basis, BasisId::Product);
+    assert_eq!(
+        g.nodes[recalled].ports,
+        [PortRef::Raw(0), PortRef::Raw(1)]
+    );
+    assert!(g.predict(&[0.5; D]).is_finite());
+}
+
+#[test]
+fn m4_rollback_preserves_graph_and_skill_bank_on_no_gain() {
+    use morphcore::evolver::try_mutate;
+    use morphcore::graph::Graph;
+
+    let mut g = Graph::new(55);
+    // Feed perfectly zero-error samples so no mutation can beat 0.0 MSE by 8%.
+    for t in 0..40 {
+        g.tick = t + 1;
+        g.push_ring([0.0; D], 0.0);
+    }
+    let before_nodes = g.nodes;
+    let before_edges = g.edges;
+    let before_skills = g.skills;
+    let committed = try_mutate(&mut g);
+    assert!(!committed);
+    assert_eq!(g.nodes, before_nodes);
+    assert_eq!(g.edges, before_edges);
+    assert_eq!(g.skills, before_skills);
+}
+
+#[test]
+fn m4_full_suite_under_100ms_and_beats_ablation() {
+    use morphcore::benchmark::run_full_suite;
+
+    let (results, total_us) = run_full_suite();
+    assert!(
+        total_us < 100_000,
+        "M4 full suite took {} us (gate < 100000 us)",
+        total_us
+    );
+
+    let mut beat_flat_moe = 0usize;
+    let mut beat_fixed_nlms = 0usize;
+    for &sc in &ScenarioId::ALL {
+        let mc = results
+            .iter()
+            .find(|r| r.scenario == sc && r.model_name == "morphcore")
+            .unwrap();
+        let moe = results
+            .iter()
+            .find(|r| r.scenario == sc && r.model_name == "flat-moe")
+            .unwrap();
+        let nlms = results
+            .iter()
+            .find(|r| r.scenario == sc && r.model_name == "fixed-nlms")
+            .unwrap();
+
+        if mc.mean_mse < moe.mean_mse {
+            beat_flat_moe += 1;
+        }
+        if sc != ScenarioId::StationaryNoisySpikes && mc.mean_mse < nlms.mean_mse {
+            beat_fixed_nlms += 1;
+        }
+        if sc == ScenarioId::StationaryNoisySpikes {
+            assert!(
+                mc.mean_mutations <= 1.0,
+                "Scenario 7 false-positive mutations {} > 1.0",
+                mc.mean_mutations
+            );
+            assert!(
+                mc.mean_mse <= nlms.mean_mse * 1.02,
+                "Scenario 7 MSE {} regressed >2% vs fixed-nlms {}",
+                mc.mean_mse,
+                nlms.mean_mse
+            );
+        }
+        if sc == ScenarioId::LongHorizonPlasticity {
+            // Shift #20 must not suffer catastrophic loss of plasticity vs Shift #1.
+            assert!(
+                mc.last_phase_mse <= mc.first_phase_mse * 1.5,
+                "Scenario 6 plasticity loss: first={:.4}, last={:.4}",
+                mc.first_phase_mse,
+                mc.last_phase_mse
+            );
+        }
+    }
+    assert!(
+        beat_flat_moe >= 6,
+        "morphcore beat flat-moe ablation on only {}/7 scenarios (need >=6)",
+        beat_flat_moe
+    );
+    assert!(
+        beat_fixed_nlms >= 4,
+        "morphcore beat fixed-nlms on only {}/6 non-stationary scenarios (need >=4)",
+        beat_fixed_nlms
+    );
+}
