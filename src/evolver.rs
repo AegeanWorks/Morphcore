@@ -87,7 +87,7 @@ fn analyze_residuals(graph: &Graph) -> ((u8, u8), (u8, u8), [f32; D]) {
             let xi = s.x[i] as f64;
             centroid[i] += w * xi;
             feat_corr[i] += xi * r;
-            for j in (i + 1)..D {
+            for j in i..D {
                 prod_corr[i][j] += (xi * (s.x[j] as f64)) * r;
             }
         }
@@ -100,11 +100,11 @@ fn analyze_residuals(graph: &Graph) -> ((u8, u8), (u8, u8), [f32; D]) {
         }
     }
 
-    // Best product pair (lowest-index tie-break).
+    // Best product pair including self-products `x_i^2` (lowest-index tie-break).
     let mut best_pair = (0u8, 1u8);
     let mut best_p_val = -1.0f64;
     for i in 0..D {
-        for j in (i + 1)..D {
+        for j in i..D {
             let v = prod_corr[i][j].abs();
             if v > best_p_val {
                 best_p_val = v;

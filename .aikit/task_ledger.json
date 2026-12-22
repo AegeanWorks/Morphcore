@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1797971645.94718,
-    "completed_head": "b6294bb74e561ae01d40c59816888800806bb561",
-    "completed_tree": "7defc50233284cd6fba04de0760a9e7fb8fd5fe0",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797978844.60509,
+    "lease_until": 1797979144.52646,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
-    "status": "completed",
-    "task_id": "morphcore-reasoning-v1",
-    "updated_at": 1797971644.60509,
+    "status": "in_progress",
+    "task_id": "morphcore-math-code-v1",
+    "updated_at": 1797971944.52646,
     "workspaces": [
       {
         "name": "morphcore",
@@ -246,6 +243,50 @@
       "task_id": "morphcore-reasoning-v1",
       "timestamp": 1797971645.94718,
       "timestamp_str": "2026-12-22 23:34:05"
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "description": "[1/2] Add 6 pure math and coding algorithmic reasoning tasks (polynomials, Euclidean norm, modular parity, branch-clamp, bitwise ALU, loop invariants), quadratic self-product search (j in i..D), and scale-independent unexplained-variance trigger. [2/2] Run full training, verify 5/5 AIKit gates and commit.",
+      "files_affected": [],
+      "head": "be55172f8d6a15182f5faec56ff50eb99881a536",
+      "impact_assessment": {
+        "benefits": "Tests genuine algorithmic, mathematical, and control-flow generalization on unseen inputs in milliseconds on 1 CPU core.",
+        "mitigation": "Preserve all M1-M6 gates, add math/coding unseen-generalization tests, verify Scenario 7 false-positive bound.",
+        "risks": "contract: ReasoningTask enum and CLI --suite flag; dependency: none; concurrency: none; state: L1 size_of<=24KB unchanged.",
+        "why": "User requested adding pure math and coding reasoning tests to MorphCore."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "e2c6d3fff49335fb206756607487a1e5fb90aaec64769c9a1691b9643940296e",
+      "status": "in_progress",
+      "task_id": "morphcore-math-code-v1",
+      "timestamp": 1797971724.85571,
+      "timestamp_str": "2026-12-22 23:35:24",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "[2/2] Added 6 math & coding reasoning tasks + quadratic self-products: 5/5 AIKit gates (19/19 tests), saved reasoning_brain.mcrp",
+      "files_affected": [],
+      "head": "be55172f8d6a15182f5faec56ff50eb99881a536",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-math-code-v1",
+      "timestamp": 1797971944.52646,
+      "timestamp_str": "2026-12-22 23:39:04",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
     }
   ],
   "version": 1

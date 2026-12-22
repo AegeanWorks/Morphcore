@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use morphcore::benchmark::{run_full_suite, ScenarioId};
 use morphcore::graph::Graph;
-use morphcore::reasoning::train_reasoning_curriculum;
+use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::run_stream;
 
@@ -12,20 +12,34 @@ fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
     println!("  morphcore bench");
-    println!("  morphcore train [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
+    println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
     println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
 
 fn run_train_cli(args: &[String]) -> i32 {
-    let mut rounds: usize = 5;
-    let mut samples: usize = 400;
+    let mut suite = TaskSuite::All;
+    let mut rounds: usize = 4;
+    let mut samples: usize = 500;
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--suite" if i + 1 < args.len() => {
+                suite = match args[i + 1].as_str() {
+                    "all" => TaskSuite::All,
+                    "logic" => TaskSuite::Logic,
+                    "math" => TaskSuite::Math,
+                    "code" => TaskSuite::Code,
+                    other => {
+                        eprintln!("Unknown --suite '{other}'.\nWhy: must be all, logic, math, or code.\nFix: pass e.g. --suite math.");
+                        return 2;
+                    }
+                };
+                i += 2;
+            }
             "--rounds" if i + 1 < args.len() => {
                 match args[i + 1].parse::<usize>() {
                     Ok(v) if v >= 1 => rounds = v,
@@ -72,17 +86,18 @@ fn run_train_cli(args: &[String]) -> i32 {
         None => Box::new(Graph::new(0x5EED_0001)),
     };
 
-    let summary = train_reasoning_curriculum(&mut graph, rounds, samples, 256);
+    let summary = train_reasoning_curriculum(&mut graph, suite, rounds, samples, 256);
 
     println!(
-        "{:<5} {:<22} {:>9} {:>7} {:>9} {:>7} {:>5} {:>5} {:>6} {:>7}",
-        "Rnd", "Reasoning Task", "MC_MSE", "MC_Acc", "Lin_MSE", "LinAcc", "Node", "Muts", "Skill", "ms"
+        "{:<4} {:<6} {:<22} {:>9} {:>7} {:>9} {:>7} {:>4} {:>5} {:>5} {:>6}",
+        "Rnd", "Cat", "Task", "MC_MSE", "MC_Acc", "Lin_MSE", "LinAcc", "Nod", "Muts", "Skl", "ms"
     );
-    println!("{}", "-".repeat(94));
+    println!("{}", "-".repeat(98));
     for r in &summary.reports {
         println!(
-            "{:<5} {:<22} {:>9.4} {:>6.1}% {:>9.4} {:>6.1}% {:>5} {:>5} {:>6} {:>7.2}",
+            "{:<4} {:<6} {:<22} {:>9.4} {:>6.1}% {:>9.4} {:>6.1}% {:>4} {:>5} {:>5} {:>6.2}",
             r.round,
+            r.task.category(),
             r.task.name(),
             r.unseen_mse,
             r.unseen_sign_acc,
@@ -94,7 +109,7 @@ fn run_train_cli(args: &[String]) -> i32 {
             (r.elapsed_us as f64) / 1_000.0
         );
     }
-    println!("{}", "-".repeat(94));
+    println!("{}", "-".repeat(98));
     println!(
         "Trained {} reasoning problems in {:.2} ms | state={} B | final nodes={} | mutations={} | skills={}",
         summary.total_samples,

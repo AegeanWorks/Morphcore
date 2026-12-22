@@ -547,10 +547,10 @@ fn m6_chaos_capacity_saturation_extreme_scales_and_resume_parity() {
 #[test]
 fn reasoning_curriculum_beats_linear_baseline_on_unseen_xor_and_relational() {
     use morphcore::graph::Graph;
-    use morphcore::reasoning::{train_reasoning_curriculum, ReasoningTask};
+    use morphcore::reasoning::{train_reasoning_curriculum, ReasoningTask, TaskSuite};
 
     let mut g = Graph::new(0x5EED_0001);
-    let summary = train_reasoning_curriculum(&mut g, 2, 400, 128);
+    let summary = train_reasoning_curriculum(&mut g, TaskSuite::Logic, 2, 400, 128);
     assert!(summary.total_elapsed_us < 200_000);
 
     // Check Round 2 unseen generalization on nonlinear XOR/Parity & Relational Ordering.
@@ -577,5 +577,51 @@ fn reasoning_curriculum_beats_linear_baseline_on_unseen_xor_and_relational() {
         "MorphCore Relational Ordering unseen MSE {:.4} did not beat linear baseline {:.4}",
         rel.unseen_mse,
         rel.nlms_mse
+    );
+}
+
+#[test]
+fn math_and_coding_suites_beat_linear_on_unseen_problems() {
+    use morphcore::graph::Graph;
+    use morphcore::reasoning::{train_reasoning_curriculum, ReasoningTask, TaskSuite};
+
+    let mut g_math = Graph::new(0x5EED_0002);
+    let math = train_reasoning_curriculum(&mut g_math, TaskSuite::Math, 2, 500, 128);
+    let poly = math
+        .reports
+        .iter()
+        .find(|r| r.round == 2 && r.task == ReasoningTask::MathPolynomialEval)
+        .unwrap();
+    assert!(
+        poly.unseen_mse < poly.nlms_mse * 0.75,
+        "Math polynomial MSE {:.4} did not beat linear {:.4}",
+        poly.unseen_mse,
+        poly.nlms_mse
+    );
+
+    let mut g_code = Graph::new(0x5EED_0003);
+    let code = train_reasoning_curriculum(&mut g_code, TaskSuite::Code, 2, 400, 128);
+    let alu = code
+        .reports
+        .iter()
+        .find(|r| r.round == 2 && r.task == ReasoningTask::CodeBitwiseAlu)
+        .unwrap();
+    let loop_inv = code
+        .reports
+        .iter()
+        .find(|r| r.round == 2 && r.task == ReasoningTask::CodeLoopInvariant)
+        .unwrap();
+    assert!(
+        alu.unseen_mse < alu.nlms_mse * 0.5 && alu.unseen_sign_acc >= 85.0,
+        "Code bitwise ALU MSE {:.4} ({:.1}%) did not crush linear {:.4}",
+        alu.unseen_mse,
+        alu.unseen_sign_acc,
+        alu.nlms_mse
+    );
+    assert!(
+        loop_inv.unseen_mse < loop_inv.nlms_mse * 0.90,
+        "Code loop invariant MSE {:.4} did not beat linear {:.4}",
+        loop_inv.unseen_mse,
+        loop_inv.nlms_mse
     );
 }
