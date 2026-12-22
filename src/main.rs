@@ -7,12 +7,14 @@ use morphcore::graph::Graph;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::run_stream;
+use morphcore::world::{run_causal_invariance_benchmark, run_physics_flip_benchmark};
 
 fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
     println!("  morphcore bench");
     println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
+    println!("  morphcore world");
     println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
@@ -260,6 +262,38 @@ fn main() {
             if code != 0 {
                 std::process::exit(code);
             }
+        }
+        "world" => {
+            let phys = run_physics_flip_benchmark(0x5EED_CAFE);
+            let caus = run_causal_invariance_benchmark(0x5EED_CAFE);
+            println!("=== Shifting-Physics Gravity & Actuator-Flip MPC Control ===");
+            println!(
+                "MorphCore MPC  | Phase1 MSE: {:.4} | Post-Flip MSE: {:.4} | Muts: {} | State: {} B | Time: {:.2} ms",
+                phys.morphcore_phase1_mse,
+                phys.morphcore_postflip_mse,
+                phys.morphcore_mutations,
+                phys.state_bytes,
+                (phys.elapsed_us as f64) / 1_000.0
+            );
+            println!(
+                "Linear MPC     | Post-Flip MSE: {:.4}",
+                phys.linear_mpc_postflip_mse
+            );
+            println!(
+                "Zero-Action    | Post-Flip MSE: {:.4}",
+                phys.zero_action_postflip_mse
+            );
+            println!("\n=== Multi-Environment Causal Invariance (Spurious Intervention) ===");
+            println!(
+                "MorphCore      | Post-Intervention MSE: {:.4} | Muts: {} | Time: {:.2} ms",
+                caus.morphcore_post_intervention_mse,
+                caus.morphcore_mutations,
+                (caus.elapsed_us as f64) / 1_000.0
+            );
+            println!(
+                "Fixed NLMS     | Post-Intervention MSE: {:.4}",
+                caus.linear_post_intervention_mse
+            );
         }
         "stream" => {
             let code = run_stream_cli(&args[2..]);

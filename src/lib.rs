@@ -15,6 +15,7 @@ pub mod reasoning;
 pub mod scaler;
 pub mod snapshot;
 pub mod stream;
+pub mod world;
 
 // Core geometry & arena capacity constants (L1-cache resident).
 pub const D: usize = 8;

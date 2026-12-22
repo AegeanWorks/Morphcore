@@ -731,3 +731,40 @@ fn epistemic_uncertainty_risk_coverage_gate() {
         mse_kept
     );
 }
+
+#[test]
+fn world_model_adapts_to_gravity_and_actuator_flip_under_25ms() {
+    use morphcore::world::run_physics_flip_benchmark;
+
+    let r = run_physics_flip_benchmark(0x5EED_CAFE);
+    assert!(
+        r.elapsed_us < 25_000,
+        "Physics MPC benchmark took {} us (gate < 25000 us)",
+        r.elapsed_us
+    );
+    assert!(
+        r.morphcore_postflip_mse < r.zero_action_postflip_mse * 0.25,
+        "MorphCore post-flip MSE {:.4} did not beat zero-action {:.4}",
+        r.morphcore_postflip_mse,
+        r.zero_action_postflip_mse
+    );
+    assert!(
+        r.morphcore_postflip_mse < r.linear_mpc_postflip_mse,
+        "MorphCore post-flip MSE {:.4} did not beat linear MPC {:.4}",
+        r.morphcore_postflip_mse,
+        r.linear_mpc_postflip_mse
+    );
+}
+
+#[test]
+fn causal_invariance_recovers_after_spurious_intervention() {
+    use morphcore::world::run_causal_invariance_benchmark;
+
+    let r = run_causal_invariance_benchmark(0x5EED_CAFE);
+    assert!(
+        r.morphcore_post_intervention_mse < r.linear_post_intervention_mse * 0.75,
+        "MorphCore post-intervention MSE {:.4} did not beat linear {:.4}",
+        r.morphcore_post_intervention_mse,
+        r.linear_post_intervention_mse
+    );
+}
