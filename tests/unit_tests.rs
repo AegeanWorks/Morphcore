@@ -625,3 +625,109 @@ fn math_and_coding_suites_beat_linear_on_unseen_problems() {
         loop_inv.nlms_mse
     );
 }
+
+#[test]
+fn depth2_conditional_chain_evaluates_and_trains_cleanly() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::plasticity::spawn_feature;
+
+    let mut g = Graph::new(0xD2_0001);
+    let p_idx = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Raw(0), PortRef::Raw(1)],
+        [0.0; D],
+    )
+    .expect("depth-0 product");
+    let th_idx = spawn_feature(
+        &mut g,
+        BasisId::Threshold,
+        [PortRef::Node(p_idx as u8), PortRef::Node(p_idx as u8)],
+        [0.0; D],
+    )
+    .expect("depth-1 threshold");
+    let gate_idx = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Node(th_idx as u8), PortRef::Raw(2)],
+        [0.0; D],
+    )
+    .expect("depth-2 gated product");
+
+    assert_eq!(g.nodes[p_idx].depth, 0);
+    assert_eq!(g.nodes[th_idx].depth, 1);
+    assert_eq!(g.nodes[gate_idx].depth, 2);
+
+    let x = [0.8, 0.7, 0.9, -0.2, 0.1, 0.0, -0.3, 0.4];
+    let (y_hat, unc) = g.predict_with_uncertainty(&x);
+    assert!(y_hat.is_finite() && unc.is_finite() && unc >= 0.0);
+    g.update(&x, 1.0);
+    assert!(g.nodes[gate_idx].w.iter().all(|v| v.is_finite()));
+}
+
+#[test]
+fn epistemic_uncertainty_risk_coverage_gate() {
+    use morphcore::graph::Graph;
+
+    let mut g = Graph::new(0x00D_CAFE);
+    let mut rng = SplitMix64::new(2026);
+    // Train strictly on in-distribution x in [-1, 1].
+    for _ in 0..300 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng.next_f32_signed();
+        }
+        let y = 0.9 * x[0] - 0.7 * x[1] + 0.5 * x[2];
+        g.update(&x, y);
+    }
+
+    // Evaluate on 120 in-distribution + 40 OOD samples (x in [2.5, 4.0], broken rule).
+    let mut all_scored: Vec<(f32, f64)> = Vec::with_capacity(160);
+    let mut id_unc_sum = 0.0f64;
+    let mut ood_unc_sum = 0.0f64;
+
+    for _ in 0..120 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng.next_f32_signed();
+        }
+        let y = 0.9 * x[0] - 0.7 * x[1] + 0.5 * x[2];
+        let (y_hat, unc) = g.predict_with_uncertainty(&x);
+        let e2 = ((y - y_hat) as f64).powi(2);
+        id_unc_sum += unc as f64;
+        all_scored.push((unc, e2));
+    }
+    for _ in 0..40 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = 2.5 + rng.next_f32_unit() * 1.5;
+        }
+        // Broken OOD rule
+        let y = -2.0 * x[0] + 1.5 * x[3];
+        let (y_hat, unc) = g.predict_with_uncertainty(&x);
+        let e2 = ((y - y_hat) as f64).powi(2);
+        ood_unc_sum += unc as f64;
+        all_scored.push((unc, e2));
+    }
+
+    let id_unc = id_unc_sum / 120.0;
+    let ood_unc = ood_unc_sum / 40.0;
+    assert!(
+        ood_unc > id_unc * 1.5,
+        "OOD uncertainty {:.3} not >1.5x ID uncertainty {:.3}",
+        ood_unc,
+        id_unc
+    );
+
+    // Risk-Coverage gate: abstaining on top 25% highest uncertainty cuts MSE by >= 30%.
+    let mse_full: f64 = all_scored.iter().map(|(_, e)| *e).sum::<f64>() / (all_scored.len() as f64);
+    all_scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let keep = 120usize;
+    let mse_kept: f64 = all_scored[..keep].iter().map(|(_, e)| *e).sum::<f64>() / (keep as f64);
+    assert!(
+        mse_kept < mse_full * 0.70,
+        "Risk-Coverage abstention failed: full={:.4}, kept(75%)={:.4}",
+        mse_full,
+        mse_kept
+    );
+}

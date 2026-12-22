@@ -11,7 +11,7 @@
   "schema": 1,
   "scratch_paths": [],
   "test_budget_ms": null,
-  "test_command": "cargo test --quiet",
+  "test_command": "cargo test --quiet -- --test-threads=1",
   "topics": [
     "aikit",
     "aikit-integrated",

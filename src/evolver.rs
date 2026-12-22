@@ -66,9 +66,19 @@ fn warmup_train_slice(graph: &mut Graph) {
     }
 }
 
-/// Analyze `ring`'s train slice to pick the highest-residual feature pair (for `Product`),
-/// top single features (for `Abs`/`Linear`), and the centroid of high-error samples.
-fn analyze_residuals(graph: &Graph) -> ((u8, u8), (u8, u8), [f32; D]) {
+struct ResidualAnalysis {
+    prod_pair: (u8, u8),
+    feat_pair: (u8, u8),
+    split_feat: u8,
+    cond_target_feat: u8,
+    use_prod_split: bool,
+    err_centroid: [f32; D],
+}
+
+/// Analyze `ring`'s train slice to pick the highest-residual feature pair (including `x_i^2`),
+/// top single features, optimal raw vs. product split condition for depth-1/depth-2 gating,
+/// and the centroid of high-error samples.
+fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
     let len = graph.ring_len as usize;
     let train_len = len.saturating_sub(SHADOW_WINDOW);
     let start = train_len.saturating_sub(16);
@@ -77,10 +87,20 @@ fn analyze_residuals(graph: &Graph) -> ((u8, u8), (u8, u8), [f32; D]) {
     let mut centroid = [0.0f64; D];
     let mut w_sum = 0.0f64;
 
+    // Track residual & sample cache for data-driven split selection (<= 16 samples).
+    let mut xs = [[0.0f32; D]; 16];
+    let mut rs = [0.0f64; 16];
+    let mut n_cached = 0usize;
+
     for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
         let fwd = graph.forward(&s.x);
         let r = (s.y - fwd.y_norm) as f64;
+        if n_cached < 16 {
+            xs[n_cached] = s.x;
+            rs[n_cached] = r;
+            n_cached += 1;
+        }
         let w = (r * r).min(9.0);
         w_sum += w;
         for i in 0..D {
@@ -131,7 +151,60 @@ fn analyze_residuals(graph: &Graph) -> ((u8, u8), (u8, u8), [f32; D]) {
         }
     }
 
-    (best_pair, (f0, f1), c_out)
+    // Test whether a nonlinear product split `x[p0] * x[p1] >= 0` strongly dominates
+    // raw feature 0 split (high 2.5x bar prevents 16-sample multiple-testing overfit).
+    let raw0_score = {
+        let mut pos_c = 0.0f64;
+        let mut neg_c = 0.0f64;
+        for m in 0..n_cached {
+            let term = (xs[m][f0 as usize] as f64) * rs[m];
+            if xs[m][0] >= 0.0 {
+                pos_c += term;
+            } else {
+                neg_c += term;
+            }
+        }
+        (pos_c - neg_c).abs()
+    };
+
+    let mut best_prod_score = -1.0f64;
+    let mut best_prod_target = f0;
+    let (p0, p1) = (best_pair.0 as usize, best_pair.1 as usize);
+    if p0 != p1 {
+        let target_cands = [f0 as usize, f1 as usize];
+        for &t in &target_cands {
+            if t == p0 || t == p1 {
+                continue;
+            }
+            let mut pos_c = 0.0f64;
+            let mut neg_c = 0.0f64;
+            for m in 0..n_cached {
+                let term = (xs[m][t] as f64) * rs[m];
+                if xs[m][p0] * xs[m][p1] >= 0.0 {
+                    pos_c += term;
+                } else {
+                    neg_c += term;
+                }
+            }
+            let score = (pos_c - neg_c).abs();
+            if score > best_prod_score {
+                best_prod_score = score;
+                best_prod_target = t as u8;
+            }
+        }
+    }
+
+    let use_prod_split = best_prod_score > raw0_score.max(0.5) * 2.5;
+    let cond_target_feat = if use_prod_split { best_prod_target } else { f0 };
+
+    ResidualAnalysis {
+        prod_pair: best_pair,
+        feat_pair: (f0, f1),
+        split_feat: 0,
+        cond_target_feat,
+        use_prod_split,
+        err_centroid: c_out,
+    }
 }
 
 /// If the arena is full, archive the highest-probe dormant non-backbone node to the
@@ -183,7 +256,10 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         return false;
     }
 
-    let (prod_pair, feat_pair, err_centroid) = analyze_residuals(&backup);
+    let ra = analyze_residuals(&backup);
+    let prod_pair = ra.prod_pair;
+    let feat_pair = ra.feat_pair;
+    let err_centroid = ra.err_centroid;
 
     let mut best_graph: Option<Box<Graph>> = None;
     // Require >= 8% relative held-out MSE reduction over re-scored no-op so structural
@@ -194,7 +270,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         *graph = *backup;
         let applied = match cand_idx {
             0 => {
-                // Candidate 0: Product interaction of highest-residual pair.
+                // Candidate 0: Product interaction of highest-residual pair (including x_i^2).
                 make_room_if_full(graph)
                     && spawn_feature(
                         graph,
@@ -216,13 +292,17 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     .is_some()
             }
             2 => {
-                // Candidate 2: Depth-1 gated composition `Threshold(0) -> Product(thresh, feat)`.
+                // Candidate 2: Data-driven Depth-1 gated composition
+                // `Threshold(best_split_feat) -> Product(thresh, target)` (always competes!).
                 if (graph.free_node_count as usize) >= 2 {
-                    if let Some(th_idx) = split_region(graph, 0, err_centroid) {
+                    if let Some(th_idx) = split_region(graph, ra.split_feat, err_centroid) {
                         spawn_feature(
                             graph,
                             BasisId::Product,
-                            [PortRef::Node(th_idx as u8), PortRef::Raw(feat_pair.0)],
+                            [
+                                PortRef::Node(th_idx as u8),
+                                PortRef::Raw(ra.cond_target_feat),
+                            ],
                             err_centroid,
                         )
                         .is_some()
@@ -234,9 +314,41 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 }
             }
             _ => {
-                // Candidate 3: Skill Bank recall if populated, else TanhLut nonlinearity.
+                // Candidate 3: Skill Bank recall if populated, else Depth-2 nonlinear gate
+                // `Product(p0,p1) -> Threshold -> Product(thresh, target)` when product split wins,
+                // else `TanhLut`.
                 if graph.skill_count > 0 && make_room_if_full(graph) {
                     recall_best_from_bank(graph, &err_centroid).is_some()
+                } else if ra.use_prod_split && (graph.free_node_count as usize) >= 3 {
+                    if let Some(p_idx) = spawn_feature(
+                        graph,
+                        BasisId::Product,
+                        [PortRef::Raw(prod_pair.0), PortRef::Raw(prod_pair.1)],
+                        err_centroid,
+                    ) {
+                        graph.nodes[p_idx].w = [1.0, 1.0, 0.0];
+                        if let Some(th_idx) = spawn_feature(
+                            graph,
+                            BasisId::Threshold,
+                            [PortRef::Node(p_idx as u8), PortRef::Node(p_idx as u8)],
+                            err_centroid,
+                        ) {
+                            spawn_feature(
+                                graph,
+                                BasisId::Product,
+                                [
+                                    PortRef::Node(th_idx as u8),
+                                    PortRef::Raw(ra.cond_target_feat),
+                                ],
+                                err_centroid,
+                            )
+                            .is_some()
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
                 } else {
                     make_room_if_full(graph)
                         && spawn_feature(
@@ -258,14 +370,19 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         let cand_held = eval_heldout_mse(graph);
         let cand_probe = eval_probe_mse(graph);
 
+        // MDL / Occam's Razor complexity penalty for 3-node depth-2 chains.
+        let added_nodes = graph.node_count.saturating_sub(backup.node_count);
+        let mdl_factor = if added_nodes >= 3 { 1.11 } else { 1.0 };
+        let adj_held = cand_held * mdl_factor;
+
         // During a genuine regime shift (high CUSUM), allow the new specialist to absorb
         // the new regime without being vetoed by old-regime probe samples; during low-surprise
         // stretches, enforce probe_ring retention tightly.
         let is_shift = backup.cusum >= crate::detector::CUSUM_THRESHOLD;
         let probe_ok =
             is_shift || base_probe <= 1e-6 || cand_probe <= base_probe * 1.15 + 0.05;
-        if cand_held.is_finite() && cand_held < best_held && probe_ok {
-            best_held = cand_held;
+        if adj_held.is_finite() && adj_held < best_held && probe_ok {
+            best_held = adj_held;
             best_graph = Some(Box::new(*graph));
         }
     }

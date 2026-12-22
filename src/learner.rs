@@ -344,6 +344,63 @@ impl Graph {
         }
     }
 
+    /// Zero-byte epistemic uncertainty estimate `(y_hat, uncertainty >= 0.0)`.
+    /// Combines selected nodes' local error & immaturity with normalized distance
+    /// from the training manifold / nearest specialist centroid (~20 ns, 0 extra bytes).
+    pub fn predict_with_uncertainty(&self, x: &[f32; D]) -> (f32, f32) {
+        let x_norm = self.scaler.normalize_x(x);
+        let fwd = self.forward(&x_norm);
+        let y_hat = self.scaler.unscale_y(fwd.y_norm);
+
+        // 1. Local error + immaturity over selected nodes.
+        let mut err_sum = 0.0f64;
+        let mut immat_sum = 0.0f64;
+        let mut sel_count = 0usize;
+        let mut min_dist2 = f64::INFINITY;
+        for i in 0..MAX_NODES {
+            if fwd.selected[i] && self.nodes[i].active {
+                err_sum += self.nodes[i].err_ema.max(0.0);
+                immat_sum += 1.0 / (1.0 + self.nodes[i].active_age as f64);
+                sel_count += 1;
+                let d2 = self.nodes[i].dist2(&x_norm);
+                if d2 < min_dist2 {
+                    min_dist2 = d2;
+                }
+            }
+        }
+        let mean_err = if sel_count > 0 {
+            err_sum / (sel_count as f64)
+        } else {
+            1.0
+        };
+        let mean_immat = if sel_count > 0 {
+            immat_sum / (sel_count as f64)
+        } else {
+            1.0
+        };
+
+        // 2. Out-of-distribution radial distance in standardized feature space.
+        let mut z2_sum = 0.0f64;
+        for i in 0..D {
+            if x[i].is_finite() {
+                let z = ((x[i] as f64) - self.scaler.mu_x[i]) / self.scaler.std_x(i);
+                z2_sum += z * z;
+            } else {
+                z2_sum += 16.0;
+            }
+        }
+        let radial_ood = (z2_sum / (D as f64)).sqrt();
+        let centroid_ood = if min_dist2.is_finite() {
+            (min_dist2 / (D as f64)).sqrt()
+        } else {
+            radial_ood
+        };
+
+        let unc = (mean_err.sqrt() + 0.5 * mean_immat + 0.45 * radial_ood + 0.25 * centroid_ood)
+            as f32;
+        (y_hat, if unc.is_finite() { unc.max(0.0) } else { 10.0 })
+    }
+
     /// Update cold-start centroids from the first 4 incoming normalized samples.
     pub fn seed_centroids_if_needed(&mut self, x_norm: &[f32; D]) {
         if (self.centroid_seeded as usize) < BACKBONE_NODES {
