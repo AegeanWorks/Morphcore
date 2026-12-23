@@ -8,6 +8,7 @@ use morphcore::chat::{run_chat_loop, ChatSession};
 use morphcore::fsm::run_fsm_suite;
 use morphcore::graph::Graph;
 use morphcore::inspect::{narrate_graph, FeatureSchema};
+use morphcore::llm_bridge::{parse_http_endpoint, run_llm_chat_loop, LlmVoiceBox};
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
@@ -23,7 +24,7 @@ fn print_help() {
     println!("  morphcore fsm");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--load <snap>] [--save <snap>]");
-    println!("  morphcore chat [--load <snap>] [--save <snap>] [--quiet]");
+    println!("  morphcore chat [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
     println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
@@ -327,6 +328,8 @@ fn run_serve_cli(args: &[String]) -> i32 {
 fn run_chat_cli(args: &[String]) -> i32 {
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
+    let mut llm_url: Option<String> = None;
+    let mut llm_model = "local".to_string();
     let mut quiet = false;
 
     let mut i = 0;
@@ -338,6 +341,14 @@ fn run_chat_cli(args: &[String]) -> i32 {
             }
             "--save" if i + 1 < args.len() => {
                 save_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--llm" if i + 1 < args.len() => {
+                llm_url = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--model" if i + 1 < args.len() => {
+                llm_model = args[i + 1].clone();
                 i += 2;
             }
             "--quiet" => {
@@ -365,7 +376,21 @@ fn run_chat_cli(args: &[String]) -> i32 {
     let mut session = ChatSession::new(backend);
     let stdin = io::stdin();
     let stdout = io::stdout();
-    if let Err(e) = run_chat_loop(&mut session, stdin.lock(), stdout.lock(), !quiet) {
+    let run_res = if let Some(ref url) = llm_url {
+        match parse_http_endpoint(url) {
+            Ok(ep) => {
+                let mut voice = LlmVoiceBox::new(ep, llm_model);
+                run_llm_chat_loop(&mut session, &mut voice, stdin.lock(), stdout.lock(), !quiet)
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                return 2;
+            }
+        }
+    } else {
+        run_chat_loop(&mut session, stdin.lock(), stdout.lock(), !quiet)
+    };
+    if let Err(e) = run_res {
         eprintln!("Chat I/O error: {e}\nWhy: stream interrupted.\nFix: verify terminal or stdin pipe.");
         return 1;
     }

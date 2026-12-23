@@ -11,6 +11,7 @@ pub mod fsm;
 pub mod graph;
 pub mod inspect;
 pub mod learner;
+pub mod llm_bridge;
 pub mod lut;
 pub mod memory;
 pub mod plasticity;

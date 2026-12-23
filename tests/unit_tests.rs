@@ -1211,3 +1211,75 @@ fn m3_offline_chat_conversation_bind_teach_predict_why_explain() {
         "Offline chat averaged {avg_turn_us:.1} us/turn (expected < 500 us/turn)"
     );
 }
+
+#[test]
+fn m4_llm_bridge_chunked_roundtrip_and_offline_fallback() {
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::chat::ChatSession;
+    use morphcore::llm_bridge::{decode_chunked_body, parse_http_endpoint, LlmVoiceBox};
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::Duration;
+
+    // 1. HTTPS must be rejected cleanly with Why:/Fix:.
+    let https_err = parse_http_endpoint("https://example.com/v1").unwrap_err();
+    assert!(https_err.contains("Why:") && https_err.contains("Fix:"));
+
+    // 2. Chunked body decoder check.
+    let chunked = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+    assert_eq!(decode_chunked_body(chunked).unwrap(), b"hello world");
+
+    // 3. Local loopback mock OpenAI-compatible server handling 2 requests:
+    //    Req 1 -> Content-Length reply emitting `ACTION: predict [1.0, -1.0]`
+    //    Req 2 -> Transfer-Encoding: chunked narration reply
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().unwrap();
+    let handle = thread::spawn(move || {
+        for step in 0..2 {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            if step == 0 {
+                let body = r#"{"choices":[{"message":{"content":"ACTION: predict [1.0, -1.0]"}}]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            } else {
+                let body = r#"{"choices":[{"message":{"content":"Based on MorphCore, here is the grounded estimate."}}]}"#;
+                let chunk = format!("{:x}\r\n{}\r\n0\r\n\r\n", body.len(), body);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{}",
+                    chunk
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+            let _ = stream.flush();
+        }
+    });
+
+    let ep = parse_http_endpoint(&format!("http://127.0.0.1:{}", addr.port())).unwrap();
+    let mut voice = LlmVoiceBox::new(ep, "local-test".to_string());
+    voice.timeout = Duration::from_secs(2);
+    let mut session = ChatSession::new(CpuL1Backend::new(0x114_B41D));
+
+    let (reply, quit) = voice.chat_turn(&mut session, "What do you predict for 1 and -1?");
+    assert!(!quit);
+    assert!(
+        reply.contains("Based on MorphCore") && reply.contains("[morphcore] Predicted y ="),
+        "Expected LLM narration + grounded [morphcore] footer, got: {reply}"
+    );
+    handle.join().expect("mock server thread");
+
+    // 4. Unreachable endpoint must gracefully fall back to offline zero-GPU mode.
+    let (fallback, quit2) = voice.chat_turn(&mut session, "predict [1.0, -1.0]");
+    assert!(!quit2);
+    assert!(
+        fallback.contains("[offline fallback:") && fallback.contains("Predicted y ="),
+        "Expected graceful offline fallback, got: {fallback}"
+    );
+}

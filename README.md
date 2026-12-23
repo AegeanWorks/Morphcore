@@ -27,6 +27,22 @@ cargo run --release -- world
 ```bash
 cargo run --release -- fsm
 ```
+- **Interactive Chat (Offline Zero-GPU `<1 ms`, or Optional Local-LLM Voice Box)**:
+```bash
+# Offline zero-GPU English REPL (bind names, teach, predict, why, explain, train)
+cargo run --release -- chat --load reasoning_brain.mcrp --save reasoning_brain.mcrp
+
+# Split-Brain mode: attach a local llama-server / Ollama voice box over HTTP
+cargo run --release -- chat --llm http://127.0.0.1:8080 --model local --load reasoning_brain.mcrp
+```
+- **Inspect Live DAG Formulas & Skill Bank (`--json` supported)**:
+```bash
+cargo run --release -- inspect --load reasoning_brain.mcrp
+```
+- **Live JSONL Protocol Server (for Python / external apps)**:
+```bash
+cargo run --release -- serve --load reasoning_brain.mcrp --save reasoning_brain.mcrp
+```
 - **Stream Any Numeric CSV / Univariate Time-Series**:
 ```bash
 cargo run --release -- stream --file data.csv --lags 4 --save state.mcrp
@@ -43,15 +59,15 @@ MorphCore is an L1-cache-resident (**15,624 B** live state) compositional featur
 
 | Scenario (3-seed Mean MSE) | `fixed-nlms` | `reset-nlms` | `flat-moe` (ablation) | **`morphcore`** |
 | :--- | :---: | :---: | :---: | :---: |
-| `1-compositional-shift` | 0.3689 | 0.3192 | 0.4114 | **0.3177** |
-| `2-multi-modal` | 0.5133 | 0.5573 | 0.6145 | **0.5008** |
-| `3-overlapping-switch` | 0.3145 | 0.1211 | 0.6215 | **0.1638** |
-| `4-nested-drift` | 0.6630 | 0.6612 | 0.8190 | **0.7611** |
-| `5-revisit-transfer` | 0.2981 | 0.2529 | 0.4211 | **0.3535** |
-| `6-long-horizon-20` | 0.8565 | 0.5047 | 1.2630 | **0.5333** |
-| `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.4573** (`≤1` mut) |
+| `1-compositional-shift` | 0.3689 | 0.3192 | 0.4114 | **0.2870** |
+| `2-multi-modal` | 0.5133 | 0.5573 | 0.6145 | **0.5354** |
+| `3-overlapping-switch` | 0.3145 | 0.1211 | 0.6215 | **0.1614** |
+| `4-nested-drift` | 0.6630 | 0.6612 | 0.8190 | **0.7418** |
+| `5-revisit-transfer` | 0.2981 | 0.2529 | 0.4211 | **0.2115** |
+| `6-long-horizon-20` | 0.8565 | 0.5047 | 1.2630 | **0.4644** |
+| `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.4631** (`≤1` mut) |
 
-*Full 7-scenario × 5-model × 3-seed suite runs in **~35 ms** on 1 CPU core (0 GPU); `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios**.*
+*Full 7-scenario × 5-model × 3-seed suite runs in **~21 ms** on 1 CPU core (0 GPU); `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios** and beats every baseline (including `reset-nlms`) on `1-compositional-shift`, `5-revisit-transfer`, `6-long-horizon-20`, and `7-stationary-spikes`.*
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
