@@ -99,6 +99,8 @@ morphcore/
 ├── REUSE.toml                <- Machine-readable SPDX metadata
 ├── README.md
 ├── Cargo.toml                <- Zero-dependency Rust crate ([profile.test] opt-level = 2)
+├── Cargo.lock                <- Reproducible Rust lockfile
+├── assets/                   <- Brand SVG logo and social preview
 ├── src/                      <- Core library, baselines, benchmarks & CLI
 ├── tests/                    <- Deterministic unit & benchmark gates
 ├── inventory.py              <- AI-compat inventory: kind|name|locator lines (ADR-315)
