@@ -303,12 +303,14 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     // Heap-allocated Copy snapshot (prevents stack blowup; covers embedded SkillBank).
     let backup = Box::new(*graph);
 
-    // Re-score no-op baseline on held-out slice & probe ring.
+    // Re-score no-op baseline on held-out slice; evaluate probe_ring lazily only if
+    // a candidate beats held-out MSE and needs probe retention checking.
     let base_held = eval_heldout_mse(&backup);
-    let base_probe = eval_probe_mse(&backup);
     if !base_held.is_finite() || base_held <= 1e-6 {
         return false;
     }
+    let is_shift = backup.cusum >= crate::detector::CUSUM_THRESHOLD;
+    let mut base_probe_cache: Option<f64> = None;
 
     let ra = analyze_residuals(&backup);
     let prod_pair = ra.prod_pair;
@@ -319,11 +321,16 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     // Require >= 8% relative held-out MSE reduction over re-scored no-op so structural
     // mutations only commit for genuine nonlinear/compositional gains (not 1% noise).
     let mut best_held = base_held * 0.92;
+    let mut dirty = false;
 
     for cand_idx in 0..5u8 {
-        *graph = *backup;
+        if dirty {
+            *graph = *backup;
+            dirty = false;
+        }
         let applied = match cand_idx {
             0 => {
+                dirty = true;
                 // Candidate 0: Product interaction of highest-residual pair (including x_i^2).
                 make_room_if_full(graph)
                     && spawn_feature(
@@ -335,6 +342,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     .is_some()
             }
             1 => {
+                dirty = true;
                 // Candidate 1: Nonlinear Abs feature on top residual feature.
                 make_room_if_full(graph)
                     && spawn_feature(
@@ -350,23 +358,24 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 // `Threshold(split_feat) -> Product(thresh, raw_target_feat)`.
                 // Reuse existing `Threshold(split_feat)` to avoid duplicate +1.0 offsets.
                 if let Some(th_idx) = find_raw_threshold(graph, ra.split_feat) {
-                    if !has_gated_product(graph, th_idx, ra.raw_target_feat)
-                        && make_room_if_full(graph)
-                    {
-                        spawn_feature(
-                            graph,
-                            BasisId::Product,
-                            [
-                                PortRef::Node(th_idx as u8),
-                                PortRef::Raw(ra.raw_target_feat),
-                            ],
-                            err_centroid,
-                        )
-                        .is_some()
+                    if !has_gated_product(graph, th_idx, ra.raw_target_feat) {
+                        dirty = true;
+                        make_room_if_full(graph)
+                            && spawn_feature(
+                                graph,
+                                BasisId::Product,
+                                [
+                                    PortRef::Node(th_idx as u8),
+                                    PortRef::Raw(ra.raw_target_feat),
+                                ],
+                                err_centroid,
+                            )
+                            .is_some()
                     } else {
                         false
                     }
                 } else if (graph.free_node_count as usize) >= 2 {
+                    dirty = true;
                     if let Some(th_idx) = split_region(graph, ra.split_feat, err_centroid) {
                         spawn_feature(
                             graph,
@@ -387,8 +396,10 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
             }
             3 => {
                 // Candidate 3: Residual-guided Skill Bank recall (when populated).
-                if graph.skill_count > 0 && make_room_if_full(graph) {
-                    recall_best_by_residual(graph, &err_centroid).is_some()
+                if graph.skill_count > 0 {
+                    dirty = true;
+                    make_room_if_full(graph)
+                        && recall_best_by_residual(graph, &err_centroid).is_some()
                 } else {
                     false
                 }
@@ -399,6 +410,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 // `ra.use_prod_split` fires (even after Skill Bank populates); fall back
                 // to `TanhLut` only while Skill Bank is empty to avoid TanhLut churn.
                 if ra.use_prod_split && (graph.free_node_count as usize) >= 3 {
+                    dirty = true;
                     if let Some(p_idx) = spawn_feature(
                         graph,
                         BasisId::Product,
@@ -429,6 +441,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                         false
                     }
                 } else if graph.skill_count == 0 {
+                    dirty = true;
                     make_room_if_full(graph)
                         && spawn_feature(
                             graph,
@@ -449,7 +462,6 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
 
         warmup_train_slice(graph);
         let cand_held = eval_heldout_mse(graph);
-        let cand_probe = eval_probe_mse(graph);
 
         // MDL / Occam's Razor complexity penalty scaled by added structural nodes
         // (1 node: 1.00, 2-node new split: 1.05, 3-node depth-2 chain: 1.11).
@@ -463,18 +475,26 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         };
         let adj_held = cand_held * mdl_factor;
 
-        // Enforce probe_ring retention for modest gains; allow high-confidence structural
-        // breakthroughs (>= 50% held-out MSE drop) to commit after a regime flip (old-regime
-        // specialists are preserved in the Skill Bank).
-        let is_shift = backup.cusum >= crate::detector::CUSUM_THRESHOLD;
+        // Short-circuit BEFORE evaluating 64-sample `probe_ring` if held-out MSE failed.
+        if !adj_held.is_finite() || adj_held >= best_held {
+            continue;
+        }
+
+        // Enforce probe_ring retention lazily only for modest gains when not on a CUSUM shift.
         let strong_gain = cand_held < base_held * 0.50;
-        let probe_ok = is_shift
-            || strong_gain
-            || base_probe <= 1e-6
-            || cand_probe <= base_probe * 1.15 + 0.05;
-        if adj_held.is_finite() && adj_held < best_held && probe_ok {
+        let probe_ok = if is_shift || strong_gain {
+            true
+        } else {
+            let base_probe = *base_probe_cache.get_or_insert_with(|| eval_probe_mse(&backup));
+            base_probe <= 1e-6 || eval_probe_mse(graph) <= base_probe * 1.15 + 0.05
+        };
+        if probe_ok {
             best_held = adj_held;
-            best_graph = Some(Box::new(*graph));
+            if let Some(ref mut bg) = best_graph {
+                **bg = *graph;
+            } else {
+                best_graph = Some(Box::new(*graph));
+            }
         }
     }
 
