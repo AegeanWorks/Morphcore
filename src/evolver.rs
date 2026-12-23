@@ -4,8 +4,10 @@
 //! -> commit (>=1% gain over re-scored no-op) or field-wise identical rollback.
 
 use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
-use crate::memory::{archive_node_to_bank, recall_best_by_residual};
-use crate::plasticity::{recycle_low_utility, ring_sample_at, spawn_feature, split_region};
+use crate::memory::{archive_node_to_bank, recall_best_by_residual, recall_best_by_residual_cached};
+use crate::plasticity::{
+    recycle_low_utility, ring_sample_at, spawn_feature, spawn_feature_with_residuals, split_region,
+};
 use crate::{
     D, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN, MUTATION_WARMUP_TICKS, SHADOW_WINDOW,
 };
@@ -75,6 +77,9 @@ struct ResidualAnalysis {
     prod_target_feat: u8,
     use_prod_split: bool,
     err_centroid: [f32; D],
+    xs: [[f32; D]; 16],
+    rs: [f64; 16],
+    n_cached: usize,
 }
 
 /// Find an existing active `Threshold` node anchored on `PortRef::Raw(feat)`.
@@ -258,6 +263,9 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
         prod_target_feat: best_prod_target,
         use_prod_split,
         err_centroid: c_out,
+        xs,
+        rs,
+        n_cached,
     }
 }
 
@@ -316,6 +324,9 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     let prod_pair = ra.prod_pair;
     let feat_pair = ra.feat_pair;
     let err_centroid = ra.err_centroid;
+    let cached_xs = &ra.xs[..ra.n_cached];
+    let cached_rs = &ra.rs[..ra.n_cached];
+    let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0;
 
     let mut best_graph: Option<Box<Graph>> = None;
     // Require >= 8% relative held-out MSE reduction over re-scored no-op so structural
@@ -332,26 +343,50 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
             0 => {
                 dirty = true;
                 // Candidate 0: Product interaction of highest-residual pair (including x_i^2).
-                make_room_if_full(graph)
-                    && spawn_feature(
+                if can_use_cache {
+                    spawn_feature_with_residuals(
                         graph,
                         BasisId::Product,
                         [PortRef::Raw(prod_pair.0), PortRef::Raw(prod_pair.1)],
                         err_centroid,
+                        cached_xs,
+                        cached_rs,
                     )
                     .is_some()
+                } else {
+                    make_room_if_full(graph)
+                        && spawn_feature(
+                            graph,
+                            BasisId::Product,
+                            [PortRef::Raw(prod_pair.0), PortRef::Raw(prod_pair.1)],
+                            err_centroid,
+                        )
+                        .is_some()
+                }
             }
             1 => {
                 dirty = true;
                 // Candidate 1: Nonlinear Abs feature on top residual feature.
-                make_room_if_full(graph)
-                    && spawn_feature(
+                if can_use_cache {
+                    spawn_feature_with_residuals(
                         graph,
                         BasisId::Abs,
                         [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
                         err_centroid,
+                        cached_xs,
+                        cached_rs,
                     )
                     .is_some()
+                } else {
+                    make_room_if_full(graph)
+                        && spawn_feature(
+                            graph,
+                            BasisId::Abs,
+                            [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
+                            err_centroid,
+                        )
+                        .is_some()
+                }
             }
             2 => {
                 // Candidate 2: Data-driven Depth-1 gated composition
@@ -398,8 +433,13 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 // Candidate 3: Residual-guided Skill Bank recall (when populated).
                 if graph.skill_count > 0 {
                     dirty = true;
-                    make_room_if_full(graph)
-                        && recall_best_by_residual(graph, &err_centroid).is_some()
+                    if can_use_cache {
+                        recall_best_by_residual_cached(graph, &err_centroid, cached_xs, cached_rs)
+                            .is_some()
+                    } else {
+                        make_room_if_full(graph)
+                            && recall_best_by_residual(graph, &err_centroid).is_some()
+                    }
                 } else {
                     false
                 }
@@ -442,14 +482,26 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     }
                 } else if graph.skill_count == 0 {
                     dirty = true;
-                    make_room_if_full(graph)
-                        && spawn_feature(
+                    if can_use_cache {
+                        spawn_feature_with_residuals(
                             graph,
                             BasisId::TanhLut,
                             [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
                             err_centroid,
+                            cached_xs,
+                            cached_rs,
                         )
                         .is_some()
+                    } else {
+                        make_room_if_full(graph)
+                            && spawn_feature(
+                                graph,
+                                BasisId::TanhLut,
+                                [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
+                                err_centroid,
+                            )
+                            .is_some()
+                    }
                 } else {
                     false
                 }

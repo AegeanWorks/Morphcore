@@ -71,6 +71,125 @@ pub fn spawn_feature(
     Some(idx)
 }
 
+/// Spawn a raw-port feature node using precomputed `(xs, rs)` train-slice residuals
+/// (avoids re-running 16 `forward()` passes inside `try_mutate`; 100% bit-identical
+/// when `graph` matches the backup from which `(xs, rs)` were computed).
+pub fn spawn_feature_with_residuals(
+    graph: &mut Graph,
+    basis: BasisId,
+    ports: [PortRef; FANIN],
+    centroid: [f32; D],
+    xs: &[[f32; D]],
+    rs: &[f64],
+) -> Option<usize> {
+    if !matches!(ports[0], PortRef::Raw(_)) || !matches!(ports[1], PortRef::Raw(_)) {
+        return spawn_feature(graph, basis, ports, centroid);
+    }
+    let idx = graph.alloc_node()?;
+    {
+        let n = &mut graph.nodes[idx];
+        n.depth = 0;
+        n.basis = basis;
+        n.is_backbone = false;
+        n.ports = ports;
+        n.centroid = centroid;
+        n.alpha = [ALPHA_FLOOR_YOUNG; FANIN + 1];
+        n.err_ema = graph.global_err_ema.max(0.05);
+        n.baseline_err_ema = n.err_ema;
+        n.last_active_tick = graph.tick;
+        n.w = match basis {
+            BasisId::Product => [1.0, 1.0, 0.0],
+            BasisId::Abs | BasisId::TanhLut => [1.0, 0.0, 0.0],
+            BasisId::Linear => [0.25, 0.25, 0.0],
+            BasisId::Threshold => [1.0, 0.0, 0.0],
+        };
+    }
+
+    let f0 = match ports[0] {
+        PortRef::Raw(f) => (f as usize).min(D - 1),
+        PortRef::Node(_) => 0,
+    };
+    let f1 = match ports[1] {
+        PortRef::Raw(f) => (f as usize).min(D - 1),
+        PortRef::Node(_) => 0,
+    };
+
+    let mut num = [0.0f64; FANIN + 1];
+    let mut den = [RIDGE_LAMBDA as f64; FANIN + 1];
+    let mut sum_act_r = 0.0f64;
+    let mut sum_act2 = RIDGE_LAMBDA as f64;
+    let n_samples = xs.len().min(rs.len());
+
+    for k in 0..n_samples {
+        let v0 = xs[k][f0] as f64;
+        let v1 = xs[k][f1] as f64;
+        let r = rs[k];
+        match basis {
+            BasisId::Linear => {
+                num[0] += v0 * r;
+                den[0] += v0 * v0;
+                num[1] += v1 * r;
+                den[1] += v1 * v1;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::Product => {
+                let prod = (v0 * v1).clamp(-(B_CLAMP as f64), B_CLAMP as f64);
+                sum_act_r += prod * r;
+                sum_act2 += prod * prod;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::Abs => {
+                let a = v0.abs();
+                sum_act_r += a * r;
+                sum_act2 += a * a;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::TanhLut => {
+                let t = v0.tanh();
+                sum_act_r += t * r;
+                sum_act2 += t * t;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::Threshold => {
+                num[0] += v0;
+                den[0] += 1.0;
+            }
+        }
+    }
+
+    let n = &mut graph.nodes[idx];
+    match basis {
+        BasisId::Linear => {
+            for j in 0..(FANIN + 1) {
+                n.w[j] = ((num[j] / den[j]) as f32).clamp(-W_MAX, W_MAX);
+            }
+        }
+        BasisId::Product => {
+            let scale = (sum_act_r / sum_act2).clamp(-(W_MAX as f64), W_MAX as f64) as f32;
+            n.w[0] = scale.clamp(-W_MAX, W_MAX);
+            n.w[1] = 0.0;
+            n.w[2] = ((num[2] / den[2]) as f32).clamp(-W_MAX, W_MAX);
+        }
+        BasisId::Abs | BasisId::TanhLut => {
+            let scale = (sum_act_r / sum_act2).clamp(-(W_MAX as f64), W_MAX as f64) as f32;
+            n.w[0] = scale.clamp(-W_MAX, W_MAX);
+            n.w[1] = 0.0;
+            n.w[2] = 0.0;
+        }
+        BasisId::Threshold => {
+            let mean_v0 = (num[0] / den[0]) as f32;
+            n.w[0] = 1.0;
+            n.w[1] = 0.0;
+            n.w[2] = (-mean_v0).clamp(-W_MAX, W_MAX);
+        }
+    }
+    Some(idx)
+}
+
 /// 1-step ridge projection of a newly spawned node's weights onto the current
 /// graph's unexplained residual over `ring`'s train slice (never touches held-out slice).
 pub fn ridge_init_node(graph: &mut Graph, idx: usize) {

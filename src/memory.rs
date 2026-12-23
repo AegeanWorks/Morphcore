@@ -290,11 +290,9 @@ pub fn recall_best_by_residual(graph: &mut Graph, centroid: &[f32; D]) -> Option
     let train_len = len - SHADOW_WINDOW;
     let start = train_len.saturating_sub(16);
 
-    // Precompute current graph residuals on the train slice once.
     let mut xs = [[0.0f32; D]; 16];
     let mut rs = [0.0f64; 16];
     let mut n_s = 0usize;
-    let mut base_se = 0.0f64;
     for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
         let fwd = graph.forward(&s.x);
@@ -302,9 +300,30 @@ pub fn recall_best_by_residual(graph: &mut Graph, centroid: &[f32; D]) -> Option
         if n_s < 16 {
             xs[n_s] = s.x;
             rs[n_s] = r;
-            base_se += r * r;
             n_s += 1;
         }
+    }
+    recall_best_by_residual_cached(graph, centroid, &xs[..n_s], &rs[..n_s])
+}
+
+/// Recall the archived `SkillMotif` that best reduces precomputed train-slice residuals
+/// `(xs, rs)` without re-running `forward()` (100% bit-identical to `recall_best_by_residual`).
+pub fn recall_best_by_residual_cached(
+    graph: &mut Graph,
+    centroid: &[f32; D],
+    xs: &[[f32; D]],
+    rs: &[f64],
+) -> Option<usize> {
+    if graph.skill_count == 0 {
+        return None;
+    }
+    let n_s = xs.len().min(rs.len());
+    if n_s == 0 {
+        return recall_best_from_bank(graph, centroid);
+    }
+    let mut base_se = 0.0f64;
+    for &r in &rs[..n_s] {
+        base_se += r * r;
     }
 
     let mut best_slot: Option<(usize, f64)> = None;
