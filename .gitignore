@@ -16,3 +16,5 @@ __pycache__/
 node_modules/
 /target/
 *.mcrp
+*.mcrp.schema
+.aikit/task_ledger_archive.jsonl

@@ -1,0 +1,48 @@
+{
+  "assets": {
+    "logo": {
+      "commit": "",
+      "generated_at": "2026-12-22T23:11:26",
+      "generator": "aikit",
+      "path": "assets/logo.svg",
+      "review": {
+        "method": "structural",
+        "notes": "Valid 512x512 pulse-motif SVG matching MorphCore identity",
+        "reviewed_at": "2026-12-23T11:57:39",
+        "reviewer": "agent:antigravity",
+        "score": 90,
+        "status": "approved"
+      },
+      "status": "approved"
+    },
+    "social_preview": {
+      "commit": "",
+      "generated_at": "2026-12-22T23:11:26",
+      "generator": "aikit",
+      "path": "assets/social-preview.svg",
+      "review": {
+        "method": "structural",
+        "notes": "Valid 1280x640 editorial SVG with accurate MorphCore title and description",
+        "reviewed_at": "2026-12-23T11:57:39",
+        "reviewer": "agent:antigravity",
+        "score": 90,
+        "status": "approved"
+      },
+      "status": "approved"
+    }
+  },
+  "has_ui": false,
+  "layout": "editorial",
+  "motif": "pulse",
+  "name": "morphcore",
+  "palette": [
+    "#120712",
+    "#301223",
+    "#f566f0",
+    "#f5a08e"
+  ],
+  "repo": "Morphcore",
+  "schema": 1,
+  "screenshots": [],
+  "ui_kind": "library"
+}

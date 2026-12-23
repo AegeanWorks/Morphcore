@@ -1,0 +1,150 @@
+# Codebase Map & Symbol Catalog 🗺️
+
+> **AUTO-GENERATED & VERIFIED BY `aikit update-kb`**
+> This document catalogues source modules, types, and exported functions. See Map Coverage for any stack it does not index.
+<!-- codebase-map-format: 1 -->
+
+---
+
+## 📊 Codebase Metrics
+- **Total Python Modules**: `2`
+- **Total Rust Modules**: `23`
+- **Total Python Classes**: `0`
+- **Total Python Top-Level Functions**: `1`
+- **Total Python Class Methods**: `0`
+- **Total Python Source Lines**: `28`
+- **Total Rust Types**: `43`
+- **Total Rust Public Functions**: `102`
+- **Total Rust Source Lines**: `6942`
+
+## 🧭 Map Coverage
+- **Indexed**: python (`2` module(s)), rust (`23` module(s))
+- **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
+
+---
+
+## 📦 Modules & Exported Symbols
+
+### [`demo.py`](demo.py)
+> *Headless scripted drive: prints WORLD-DELTA lines, no input, exits 0.*
+
+**Size**: `22` lines
+
+**Functions:**
+- `def _parse_seed(argv)`
+
+---
+
+### [`inventory.py`](inventory.py)
+> *Project-owned UI inventory: one `kind|name|locator` line per control.*
+
+**Size**: `6` lines
+
+---
+
+## 🦀 Rust Modules
+
+### `src/backend.rs` (68 lines)
+> Pluggable execution backend boundary (PRINCIPLE-009).
+- **Types**: `ReasoningBackend`, `CpuL1Backend`
+- **Functions**: `new`, `from_graph`
+
+### `src/baselines.rs` (324 lines)
+> Four comparison baselines sharing the `Predictor` trait:
+- **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`
+
+### `src/benchmark.rs` (269 lines)
+> Seven deterministic, anti-gaming continual-learning benchmark scenarios
+- **Types**: `ScenarioId`, `Sample`, `ModelScenarioResult`
+- **Functions**: `generate_stream`, `evaluate_model`, `run_full_suite`, `run_baselines_suite`
+
+### `src/chat.rs` (438 lines)
+> Offline zero-GPU conversational REPL (`morphcore chat`).
+- **Types**: `ChatSession`
+- **Functions**: `new`, `handle_message`, `parse_feature_vector`, `run_chat_loop`
+
+### `src/detector.rs` (62 lines)
+> Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
+- **Functions**: `observe_surprise`
+
+### `src/evolver.rs` (583 lines)
+> Transactional self-improvement meta-loop (`try_mutate`):
+- **Functions**: `try_mutate`
+
+### `src/fsm.rs` (262 lines)
+> Stateful algorithmic reasoning engine (`StateMachineLearner`) & closed-loop
+- **Types**: `StateMachineLearner`, `FsmTaskReport`
+- **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite`
+
+### `src/graph.rs` (390 lines)
+> L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
+- **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
+- **Functions**: `dist2`, `new`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `compute_topology_hash`
+
+### `src/inspect.rs` (484 lines)
+> Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
+- **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
+- **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
+
+### `src/learner.rs` (570 lines)
+> Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
+- **Types**: `ForwardPass`
+- **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `seed_centroids_if_needed`
+
+### `src/lib.rs` (90 lines)
+> MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
+- **Types**: `Predictor`
+- **Functions**: `is_finite_sample`
+
+### `src/llm_bridge.rs` (357 lines)
+> Pure-`std` HTTP/1.1 split-brain bridge to OpenAI-compatible local LLM servers
+- **Types**: `HttpEndpoint`, `LlmVoiceBox`
+- **Functions**: `parse_http_endpoint`, `decode_chunked_body`, `post_chat_completion`, `new`, `chat_turn`, `run_llm_chat_loop`
+
+### `src/lut.rs` (46 lines)
+> Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
+- **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
+
+### `src/main.rs` (543 lines)
+
+### `src/memory.rs` (400 lines)
+> Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
+- **Functions**: `update_consolidation`, `archive_node_to_bank`, `recall_best_from_bank`, `recall_best_by_residual`, `recall_best_by_residual_cached`
+
+### `src/plasticity.rs` (372 lines)
+> Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,
+- **Functions**: `ring_sample_at`, `spawn_feature`, `spawn_feature_with_residuals`, `ridge_init_node`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
+
+### `src/prng.rs` (54 lines)
+> Zero-dependency deterministic SplitMix64 PRNG.
+- **Types**: `SplitMix64`
+- **Functions**: `next_u64`, `next_f32_unit`, `next_f32_signed`, `next_normal`
+
+### `src/reasoning.rs` (330 lines)
+> Pure-reasoning, math, and coding algorithmic curriculum trainer (zero trivia, zero memorization).
+- **Types**: `TaskSuite`, `ReasoningTask`, `TaskEvalReport`, `CurriculumSummary`
+- **Functions**: `for_suite`, `sample_reasoning_problem`, `train_reasoning_curriculum`
+
+### `src/scaler.rs` (89 lines)
+> Online Welford/EMA input & target standardization (M2 contract).
+- **Types**: `OnlineScaler`
+- **Functions**: `std_x`, `std_y`, `normalize_x`, `normalize_y`, `unscale_y`, `observe`
+
+### `src/serve.rs` (649 lines)
+> Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)
+- **Types**: `JsonVal`, `ServeSession`
+- **Functions**: `get`, `as_str`, `as_f64`, `as_arr`, `as_obj`, `parse_json`, `new`, `handle_line`, `run_serve`
+
+### `src/snapshot.rs` (125 lines)
+> CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
+- **Functions**: `save_snapshot_atomic`, `load_snapshot`
+
+### `src/stream.rs` (124 lines)
+> Zero-copy streaming tabular numeric reader (`BufRead`) supporting
+- **Types**: `StreamSummary`
+- **Functions**: `run_stream`
+
+### `src/world.rs` (313 lines)
+> Multi-head `WorldModel<S>` physics dynamics engine, microsecond MPC lookahead planner,
+- **Types**: `WorldModel`, `PhysicsControlReport`, `CausalInvarianceReport`
+- **Functions**: `new`, `predict_next`, `observe_transition`, `state_bytes`, `total_mutations`, `plan_action`, `run_physics_flip_benchmark`, `run_causal_invariance_benchmark`
