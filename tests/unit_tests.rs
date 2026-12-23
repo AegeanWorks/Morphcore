@@ -1036,3 +1036,82 @@ fn evolver_reuses_existing_threshold_and_discovers_conditional_targets() {
         "Conditional split scan must discover x[3] despite zero unconditional correlation"
     );
 }
+
+#[test]
+fn m1_inspect_formulas_exact_attribution_and_backend_latency() {
+    use morphcore::backend::{CpuL1Backend, ReasoningBackend};
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::inspect::{
+        explain_prediction, format_motif_formula, format_node_formula, narrate_graph, FeatureSchema,
+    };
+    use morphcore::memory::archive_node_to_bank;
+    use morphcore::plasticity::spawn_feature;
+    use std::time::Instant;
+
+    // Graph core size must remain strictly unchanged (+0 B).
+    assert_eq!(core::mem::size_of::<Graph>(), 15_624);
+
+    let mut backend = CpuL1Backend::new(0x1459_EC70);
+    assert_eq!(backend.backend_name(), "cpu-l1");
+
+    let mut schema = FeatureSchema::default();
+    schema.bind(&["temp", "humidity", "load"], Some("power"));
+    assert_eq!(schema.resolve_feature("TEMP"), Some(0));
+    assert_eq!(schema.resolve_feature("humidity"), Some(1));
+    assert_eq!(schema.resolve_feature("x5"), Some(5));
+
+    // Train on scaled synthetic data so scaler mu_y != 0 and std_y != 1.
+    let mut rng = SplitMix64::new(4242);
+    for _ in 0..80 {
+        let mut x = [0.0f32; D];
+        x[0] = 20.0 + 10.0 * rng.next_f32_signed();
+        x[1] = 50.0 + 20.0 * rng.next_f32_signed();
+        x[2] = 5.0 + 2.0 * rng.next_f32_signed();
+        let y = 100.0 + 0.5 * x[0] - 0.3 * x[1] + 2.0 * x[2];
+        backend.update(&x, y);
+    }
+
+    // Spawn all nonlinear basis variants + depth-2 chain and archive one motif.
+    let g = backend.graph_mut();
+    let p_idx = spawn_feature(g, BasisId::Product, [PortRef::Raw(0), PortRef::Raw(1)], [0.0; D]).unwrap();
+    let a_idx = spawn_feature(g, BasisId::Abs, [PortRef::Raw(2), PortRef::Raw(2)], [0.0; D]).unwrap();
+    let t_idx = spawn_feature(g, BasisId::TanhLut, [PortRef::Raw(3), PortRef::Raw(3)], [0.0; D]).unwrap();
+    let th_idx = spawn_feature(g, BasisId::Threshold, [PortRef::Node(p_idx as u8), PortRef::Node(p_idx as u8)], [0.0; D]).unwrap();
+    let d2_idx = spawn_feature(g, BasisId::Product, [PortRef::Node(th_idx as u8), PortRef::Raw(2)], [0.0; D]).unwrap();
+    assert!(archive_node_to_bank(g, p_idx, 0.91));
+
+    let f_prod = format_node_formula(g, p_idx, &schema);
+    let f_abs = format_node_formula(g, a_idx, &schema);
+    let f_tanh = format_node_formula(g, t_idx, &schema);
+    let f_th = format_node_formula(g, th_idx, &schema);
+    let f_d2 = format_node_formula(g, d2_idx, &schema);
+    assert!(f_prod.contains("temp*humidity"), "Product formula: {f_prod}");
+    assert!(f_abs.contains("|") && f_abs.contains("load"), "Abs formula: {f_abs}");
+    assert!(f_tanh.contains("tanh("), "Tanh formula: {f_tanh}");
+    assert!(f_th.contains("if (") && f_th.contains("then 1 else 0"), "Threshold formula: {f_th}");
+    assert!(f_d2.contains("load") && f_d2.contains("if ("), "Depth-2 formula: {f_d2}");
+
+    let motif_str = format_motif_formula(&g.skills[0], &schema);
+    assert!(motif_str.contains("temp*humidity"), "Motif formula: {motif_str}");
+
+    // Verify exact unscaled attribution identity: mu_y + sum(contrib_raw) == y_hat.
+    let x_probe = [25.0, 60.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let t0 = Instant::now();
+    let trace = explain_prediction(backend.graph(), &x_probe, &schema);
+    let report = narrate_graph(backend.graph(), &schema);
+    let elapsed_us = t0.elapsed().as_micros();
+
+    let reconstructed = trace.mu_y + trace.contributions.iter().map(|c| c.contrib_raw).sum::<f64>();
+    assert!(
+        (reconstructed - trace.y_hat as f64).abs() < 1e-3,
+        "Exact attribution failed: mu_y+sum={reconstructed:.6} vs y_hat={:.6}",
+        trace.y_hat
+    );
+    assert!(report.render_text().contains("power"));
+    let json = report.render_json();
+    assert!(json.starts_with("{\"ok\":true,") && json.contains("\"skills\":["));
+    assert!(
+        elapsed_us < 5_000,
+        "Inspect + explain took {elapsed_us} us (expected sub-ms)"
+    );
+}

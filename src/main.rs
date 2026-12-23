@@ -2,9 +2,11 @@ use std::fs::File;
 use std::io::{self, BufReader};
 use std::path::PathBuf;
 
+use morphcore::backend::{CpuL1Backend, ReasoningBackend};
 use morphcore::benchmark::{run_full_suite, ScenarioId};
 use morphcore::fsm::run_fsm_suite;
 use morphcore::graph::Graph;
+use morphcore::inspect::{narrate_graph, FeatureSchema};
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::run_stream;
@@ -17,6 +19,7 @@ fn print_help() {
     println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
     println!("  morphcore world");
     println!("  morphcore fsm");
+    println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
@@ -225,6 +228,49 @@ fn run_stream_cli(args: &[String]) -> i32 {
     }
 }
 
+fn run_inspect_cli(args: &[String]) -> i32 {
+    let mut load_path: Option<PathBuf> = None;
+    let mut as_json = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--load" if i + 1 < args.len() => {
+                load_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--json" => {
+                as_json = true;
+                i += 1;
+            }
+            other => {
+                eprintln!("Unknown inspect option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                return 2;
+            }
+        }
+    }
+
+    let backend = match load_path {
+        Some(ref p) => match load_snapshot(p) {
+            Ok(g) => CpuL1Backend::from_graph(g),
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        },
+        None => CpuL1Backend::new(0x5EED_0001),
+    };
+
+    let schema = FeatureSchema::default();
+    let report = narrate_graph(backend.graph(), &schema);
+    if as_json {
+        println!("{}", report.render_json());
+    } else {
+        print!("{}", report.render_text());
+    }
+    0
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("bench");
@@ -322,6 +368,12 @@ fn main() {
                 core::mem::size_of::<Graph>()
             );
         }
+        "inspect" => {
+            let code = run_inspect_cli(&args[2..]);
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
         "stream" => {
             let code = run_stream_cli(&args[2..]);
             if code != 0 {
@@ -329,7 +381,7 @@ fn main() {
             }
         }
         other => {
-            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
+            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'inspect', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
             std::process::exit(2);
         }
     }
