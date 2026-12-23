@@ -1,6 +1,10 @@
 //! Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
 //! Lives strictly outside the hot path (`+0 B` added to `Graph`).
 
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
 use crate::graph::{BasisId, Graph, MotifPort, PortRef, SkillMotif, BACKBONE_NODES};
 use crate::{D, MAX_NODES, SKILL_BANK_CAP};
 
@@ -56,6 +60,67 @@ impl FeatureSchema {
     #[inline]
     pub fn feature_name(&self, idx: usize) -> &str {
         &self.features[idx.min(D - 1)]
+    }
+
+    /// Returns true iff all feature names and target are still default `x0..x7 -> y`.
+    pub fn is_default(&self) -> bool {
+        self.target == "y"
+            && self
+                .features
+                .iter()
+                .enumerate()
+                .all(|(i, f)| f == &format!("x{i}"))
+    }
+
+    /// Sidecar path `<snap>.schema` alongside a `.mcrp` snapshot (`+0 B` in `Graph`).
+    pub fn sidecar_path(snap: &Path) -> PathBuf {
+        let mut s = snap.as_os_str().to_os_string();
+        s.push(".schema");
+        PathBuf::from(s)
+    }
+
+    /// Atomically persist custom feature/target names to `<snap>.schema` (temp + fsync + rename).
+    /// Skips writing if schema is still default.
+    pub fn save_sidecar(&self, snap: &Path) -> Result<(), String> {
+        if self.is_default() {
+            return Ok(());
+        }
+        let sidecar = Self::sidecar_path(snap);
+        let tmp = sidecar.with_extension("tmp_schema");
+        let mut body = String::new();
+        for f in &self.features {
+            body.push_str(f);
+            body.push('\n');
+        }
+        body.push_str(&self.target);
+        body.push('\n');
+        {
+            let mut f = File::create(&tmp).map_err(|e| format!("Failed creating schema temp: {e}"))?;
+            f.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
+            f.sync_all().map_err(|e| e.to_string())?;
+        }
+        if sidecar.exists() {
+            let _ = fs::remove_file(&sidecar);
+        }
+        fs::rename(&tmp, &sidecar).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("Failed finalizing schema sidecar: {e}")
+        })?;
+        Ok(())
+    }
+
+    /// Load optional `<snap>.schema` sidecar if present; falls back to `x0..x7 -> y`.
+    pub fn load_sidecar(snap: &Path) -> Self {
+        let sidecar = Self::sidecar_path(snap);
+        let Ok(text) = fs::read_to_string(&sidecar) else {
+            return Self::default_indexed();
+        };
+        let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let mut schema = Self::default_indexed();
+        if lines.len() >= D {
+            schema.bind(&lines[..D], lines.get(D).copied());
+        }
+        schema
     }
 }
 

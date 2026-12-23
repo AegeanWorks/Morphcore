@@ -266,7 +266,10 @@ fn run_inspect_cli(args: &[String]) -> i32 {
         None => CpuL1Backend::new(0x5EED_0001),
     };
 
-    let schema = FeatureSchema::default();
+    let schema = load_path
+        .as_ref()
+        .map(|p| FeatureSchema::load_sidecar(p))
+        .unwrap_or_default();
     let report = narrate_graph(backend.graph(), &schema);
     if as_json {
         println!("{}", report.render_json());
@@ -310,6 +313,9 @@ fn run_serve_cli(args: &[String]) -> i32 {
     };
 
     let mut session = ServeSession::new(backend);
+    if let Some(ref p) = load_path {
+        session.schema = FeatureSchema::load_sidecar(p);
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     if let Err(e) = run_serve(&mut session, stdin.lock(), stdout.lock()) {
@@ -321,6 +327,7 @@ fn run_serve_cli(args: &[String]) -> i32 {
             eprintln!("{e}");
             return 1;
         }
+        let _ = session.schema.save_sidecar(p);
     }
     0
 }
@@ -374,6 +381,9 @@ fn run_chat_cli(args: &[String]) -> i32 {
     };
 
     let mut session = ChatSession::new(backend);
+    if let Some(ref p) = load_path {
+        session.schema = FeatureSchema::load_sidecar(p);
+    }
     let stdin = io::stdin();
     let stdout = io::stdout();
     let run_res = if let Some(ref url) = llm_url {
@@ -399,6 +409,7 @@ fn run_chat_cli(args: &[String]) -> i32 {
             eprintln!("{e}");
             return 1;
         }
+        let _ = session.schema.save_sidecar(p);
     }
     0
 }

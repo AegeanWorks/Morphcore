@@ -82,6 +82,10 @@ impl Graph {
                 selected[i] = true;
             }
         }
+        // Fast path: when only backbone nodes exist, skip scanning 28 inactive slots.
+        if (self.node_count as usize) <= BACKBONE_NODES {
+            return selected;
+        }
 
         // Prefilter top-PREFILTER_TOP non-backbone active nodes by centroid distance (lowest-idx tie-break).
         let mut top_idx = [usize::MAX; PREFILTER_TOP];
@@ -144,19 +148,62 @@ impl Graph {
     pub fn forward(&self, x_norm: &[f32; D]) -> ForwardPass {
         let mut out = [0.0f32; MAX_NODES];
         let mut in_vals = [[0.0f32; FANIN]; MAX_NODES];
-        let selected = self.select_active(x_norm);
+        let mut selected = [false; MAX_NODES];
+
+        // Bit-identical backbone-only fast path (skips 28 inactive slots + depth 1/2 loops).
+        if (self.node_count as usize) <= BACKBONE_NODES {
+            let mut y_sum = 0.0f64;
+            for i in 0..BACKBONE_NODES {
+                let n = &self.nodes[i];
+                if !n.active {
+                    continue;
+                }
+                selected[i] = true;
+                let v0 = match n.ports[0] {
+                    PortRef::Raw(f) => x_norm[(f as usize).min(D - 1)],
+                    PortRef::Node(_) => 0.0,
+                };
+                let v1 = match n.ports[1] {
+                    PortRef::Raw(f) => x_norm[(f as usize).min(D - 1)],
+                    PortRef::Node(_) => 0.0,
+                };
+                in_vals[i] = [v0, v1];
+                let a = Self::eval_node_basis(n.basis, &n.w, v0, v1);
+                out[i] = a;
+                y_sum += a as f64;
+            }
+            let y_norm = (y_sum as f32).clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0);
+            return ForwardPass {
+                out,
+                in_vals,
+                selected,
+                y_norm,
+            };
+        }
+
+        selected = self.select_active(x_norm);
+        let mut max_depth = 0u8;
+        for i in BACKBONE_NODES..MAX_NODES {
+            if selected[i] && self.nodes[i].active {
+                max_depth = max_depth.max(self.nodes[i].depth);
+            }
+        }
 
         // Mark dependency closure of selected nodes so depth-0/1 providers are evaluated.
         let mut needed = selected;
-        for depth in (1u8..=2u8).rev() {
-            for i in 0..MAX_NODES {
-                if self.nodes[i].active && self.nodes[i].depth == depth && needed[i] {
-                    for p in self.nodes[i].ports {
-                        if let PortRef::Node(src) = p {
-                            let s = src as usize;
-                            if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth
-                            {
-                                needed[s] = true;
+        if max_depth > 0 {
+            for depth in (1u8..=max_depth).rev() {
+                for i in 0..MAX_NODES {
+                    if self.nodes[i].active && self.nodes[i].depth == depth && needed[i] {
+                        for p in self.nodes[i].ports {
+                            if let PortRef::Node(src) = p {
+                                let s = src as usize;
+                                if s < MAX_NODES
+                                    && self.nodes[s].active
+                                    && self.nodes[s].depth < depth
+                                {
+                                    needed[s] = true;
+                                }
                             }
                         }
                     }
@@ -164,8 +211,8 @@ impl Graph {
             }
         }
 
-        // Depth-ordered evaluation: 0 -> 1 -> 2.
-        for depth in 0u8..=2u8 {
+        // Depth-ordered evaluation: 0 -> max_depth.
+        for depth in 0u8..=max_depth {
             for i in 0..MAX_NODES {
                 let n = &self.nodes[i];
                 if !n.active || n.depth != depth || !needed[i] {
@@ -216,14 +263,22 @@ impl Graph {
         let mut upstream = [0.0f32; MAX_NODES];
         let mut phi = [[0.0f32; FANIN + 1]; MAX_NODES];
 
-        for i in 0..MAX_NODES {
+        let backbone_only = (self.node_count as usize) <= BACKBONE_NODES;
+        let active_limit = if backbone_only {
+            BACKBONE_NODES
+        } else {
+            MAX_NODES
+        };
+        let mut max_depth = 0u8;
+        for i in 0..active_limit {
             if fwd.selected[i] && self.nodes[i].active {
                 upstream[i] = 1.0;
+                max_depth = max_depth.max(self.nodes[i].depth);
             }
         }
 
-        for depth in (0u8..=2u8).rev() {
-            for i in 0..MAX_NODES {
+        for depth in (0u8..=max_depth).rev() {
+            for i in 0..active_limit {
                 let n = &self.nodes[i];
                 if !n.active || n.depth != depth || upstream[i] == 0.0 {
                     continue;
@@ -274,7 +329,7 @@ impl Graph {
         // 2. Normalized NLMS + Autostep energy denominator: norm2 = 1.0 + sum_{active}(phi_j^2).
         //    Guarantees sum(alpha_j * phi_j^2 / norm2) < ALPHA_MAX < 1.0 (zero overshoot, no alpha collapse).
         let mut energy = 1.0f64;
-        for i in 0..MAX_NODES {
+        for i in 0..active_limit {
             if self.nodes[i].active && upstream[i] != 0.0 {
                 let is_non_zero_backbone = self.nodes[i].is_backbone && i > 0;
                 for k in 0..(FANIN + 1) {
@@ -291,7 +346,7 @@ impl Graph {
         // 3. Apply Jacobi Autostep updates + NaN firewall + activation-gated CBP utility.
         let tick = self.tick;
         let err2 = r * r;
-        for i in 0..MAX_NODES {
+        for i in 0..active_limit {
             if !self.nodes[i].active {
                 continue;
             }

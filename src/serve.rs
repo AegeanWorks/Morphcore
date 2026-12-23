@@ -565,8 +565,12 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     Some(p) if !p.trim().is_empty() => p,
                     _ => return (err_json("missing 'path'", "pass {\"op\":\"save\",\"path\":\"brain.mcrp\"}"), false),
                 };
-                match save_snapshot_atomic(self.backend.graph(), Path::new(path)) {
-                    Ok(()) => (format!("{{\"ok\":true,\"saved\":\"{}\"}}", json_escape(path)), false),
+                let p = Path::new(path);
+                match save_snapshot_atomic(self.backend.graph(), p) {
+                    Ok(()) => {
+                        let _ = self.schema.save_sidecar(p);
+                        (format!("{{\"ok\":true,\"saved\":\"{}\"}}", json_escape(path)), false)
+                    }
                     Err(e) => (err_json(&e, "check directory permissions and disk space"), false),
                 }
             }
@@ -575,9 +579,11 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     Some(p) if !p.trim().is_empty() => p,
                     _ => return (err_json("missing 'path'", "pass {\"op\":\"load\",\"path\":\"brain.mcrp\"}"), false),
                 };
-                match load_snapshot(Path::new(path)) {
+                let p = Path::new(path);
+                match load_snapshot(p) {
                     Ok(g) => {
                         *self.backend.graph_mut() = *g;
+                        self.schema = FeatureSchema::load_sidecar(p);
                         (
                             format!(
                                 "{{\"ok\":true,\"loaded\":\"{}\",\"tick\":{},\"nodes\":{},\"skills\":{}}}",

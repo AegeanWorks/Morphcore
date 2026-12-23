@@ -1283,3 +1283,35 @@ fn m4_llm_bridge_chunked_roundtrip_and_offline_fallback() {
         "Expected graceful offline fallback, got: {fallback}"
     );
 }
+
+#[test]
+fn schema_sidecar_persists_across_chat_save_and_load() {
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::chat::ChatSession;
+    use morphcore::inspect::FeatureSchema;
+
+    let dir = std::env::temp_dir().join("morphcore_schema_sidecar_test");
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("brain_test.mcrp");
+    let sidecar = FeatureSchema::sidecar_path(&snap);
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_file(&sidecar);
+
+    let mut s1 = ChatSession::new(CpuL1Backend::new(0x5C4E_AA01));
+    let (r1, _) = s1.handle_message("bind temp, humidity -> power");
+    assert!(r1.contains("power"));
+    let (r2, _) = s1.handle_message(&format!("save {}", snap.display()));
+    assert!(r2.contains("Saved brain snapshot"));
+    assert!(sidecar.exists(), "Custom schema sidecar must be created on save");
+
+    let mut s2 = ChatSession::new(CpuL1Backend::new(0x5C4E_AA02));
+    let (r3, _) = s2.handle_message(&format!("load {}", snap.display()));
+    assert!(r3.contains("Loaded brain"));
+    assert_eq!(s2.schema.feature_name(0), "temp");
+    assert_eq!(s2.schema.feature_name(1), "humidity");
+    assert_eq!(s2.schema.target, "power");
+
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_file(&sidecar);
+    let _ = std::fs::remove_dir(&dir);
+}

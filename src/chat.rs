@@ -106,17 +106,23 @@ impl<B: ReasoningBackend> ChatSession<B> {
 
         if lower.starts_with("save ") {
             let path = trimmed[5..].trim();
-            return match save_snapshot_atomic(self.backend.graph(), Path::new(path)) {
-                Ok(()) => (format!("Saved brain snapshot ({} B) to '{path}'.", core::mem::size_of::<crate::graph::Graph>()), false),
+            let p = Path::new(path);
+            return match save_snapshot_atomic(self.backend.graph(), p) {
+                Ok(()) => {
+                    let _ = self.schema.save_sidecar(p);
+                    (format!("Saved brain snapshot ({} B) to '{path}'.", core::mem::size_of::<crate::graph::Graph>()), false)
+                }
                 Err(e) => (format!("Could not save '{path}': {e}"), false),
             };
         }
 
         if lower.starts_with("load ") {
             let path = trimmed[5..].trim();
-            return match load_snapshot(Path::new(path)) {
+            let p = Path::new(path);
+            return match load_snapshot(p) {
                 Ok(g) => {
                     *self.backend.graph_mut() = *g;
+                    self.schema = FeatureSchema::load_sidecar(p);
                     self.last_trace = None;
                     let g = self.backend.graph();
                     (
