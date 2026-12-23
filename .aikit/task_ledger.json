@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798011531.49591,
+    "lease_until": 1798011614.95492,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
     "status": "in_progress",
     "task_id": "morphcore-comm-layer-v1",
-    "updated_at": 1798004331.49591,
+    "updated_at": 1798004414.95492,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,25 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "[2/2] Verified 5/5 AIKit gates (24/24 tests): 100% 32-bit autonomous parity, Product saddle-point fix & probe-veto fix cut 1-compositional-shift to 0.2615 (-19.8%) and multiplicative FSM flip to 0.0342 (34.8x)",
-      "files_affected": [],
-      "head": "ca6bccb6b79e7fdf10004b8aa483f0226435fe9d",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-fsm-v1",
-      "timestamp": 1797973615.03177,
-      "timestamp_str": "2026-12-23 00:06:55",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "delivery": {
@@ -444,6 +425,25 @@
       "task_id": "morphcore-comm-layer-v1",
       "timestamp": 1798004331.49591,
       "timestamp_str": "2026-12-23 08:38:51",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "M3 complete: added offline zero-GPU conversational REPL (src/chat.rs), morphcore chat CLI, and 32nd multi-turn conversation unit test; 5/5 gates pass",
+      "files_affected": [],
+      "head": "09675a9ba837fa80f6fb520e609196e5879e078a",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-comm-layer-v1",
+      "timestamp": 1798004414.95492,
+      "timestamp_str": "2026-12-23 08:40:14",
       "workspaces": [
         {
           "name": "morphcore",

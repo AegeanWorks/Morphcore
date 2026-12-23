@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use morphcore::backend::{CpuL1Backend, ReasoningBackend};
 use morphcore::benchmark::{run_full_suite, ScenarioId};
+use morphcore::chat::{run_chat_loop, ChatSession};
 use morphcore::fsm::run_fsm_suite;
 use morphcore::graph::Graph;
 use morphcore::inspect::{narrate_graph, FeatureSchema};
@@ -22,6 +23,7 @@ fn print_help() {
     println!("  morphcore fsm");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--load <snap>] [--save <snap>]");
+    println!("  morphcore chat [--load <snap>] [--save <snap>] [--quiet]");
     println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
@@ -322,6 +324,60 @@ fn run_serve_cli(args: &[String]) -> i32 {
     0
 }
 
+fn run_chat_cli(args: &[String]) -> i32 {
+    let mut load_path: Option<PathBuf> = None;
+    let mut save_path: Option<PathBuf> = None;
+    let mut quiet = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--load" if i + 1 < args.len() => {
+                load_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--save" if i + 1 < args.len() => {
+                save_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--quiet" => {
+                quiet = true;
+                i += 1;
+            }
+            other => {
+                eprintln!("Unknown chat option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                return 2;
+            }
+        }
+    }
+
+    let backend = match load_path {
+        Some(ref p) => match load_snapshot(p) {
+            Ok(g) => CpuL1Backend::from_graph(g),
+            Err(e) => {
+                eprintln!("{e}");
+                return 1;
+            }
+        },
+        None => CpuL1Backend::new(0x5EED_0001),
+    };
+
+    let mut session = ChatSession::new(backend);
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    if let Err(e) = run_chat_loop(&mut session, stdin.lock(), stdout.lock(), !quiet) {
+        eprintln!("Chat I/O error: {e}\nWhy: stream interrupted.\nFix: verify terminal or stdin pipe.");
+        return 1;
+    }
+    if let Some(ref p) = save_path {
+        if let Err(e) = save_snapshot_atomic(session.backend.graph(), p) {
+            eprintln!("{e}");
+            return 1;
+        }
+    }
+    0
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("bench");
@@ -427,6 +483,12 @@ fn main() {
         }
         "serve" => {
             let code = run_serve_cli(&args[2..]);
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
+        "chat" => {
+            let code = run_chat_cli(&args[2..]);
             if code != 0 {
                 std::process::exit(code);
             }

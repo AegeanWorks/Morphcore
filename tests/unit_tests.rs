@@ -1170,3 +1170,44 @@ fn m2_serve_jsonl_protocol_ops_error_safety_and_speed() {
         "JSONL serve round-trip averaged {avg_us:.2} us/op (expected < 100 us/op)"
     );
 }
+
+#[test]
+fn m3_offline_chat_conversation_bind_teach_predict_why_explain() {
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::chat::{run_chat_loop, ChatSession};
+    use std::io::Cursor;
+    use std::time::Instant;
+
+    let mut session = ChatSession::new(CpuL1Backend::new(0xC4A7_0001));
+    let mut script = String::from("bind temp, humidity -> power\n");
+    // Teach 40 linear+product examples via natural English `teach`.
+    for i in 0..40 {
+        let a = if i % 2 == 0 { 1.0f32 } else { -1.0f32 };
+        let b = if (i / 2) % 2 == 0 { 1.0f32 } else { -1.0f32 };
+        let y = 0.8 * a + 0.6 * b;
+        script.push_str(&format!("teach temp={a}, humidity={b} -> {y}\n"));
+    }
+    script.push_str("predict temp=1, humidity=1\n");
+    script.push_str("why?\n");
+    script.push_str("what have you learned?\n");
+    script.push_str("quit\n");
+
+    let mut out = Vec::new();
+    let t0 = Instant::now();
+    let turns = run_chat_loop(&mut session, Cursor::new(script.as_bytes()), &mut out, false).unwrap();
+    let elapsed_us = t0.elapsed().as_micros();
+    assert_eq!(turns, 45);
+
+    let reply = String::from_utf8(out).unwrap();
+    assert!(reply.contains("Bound schema: features=[temp, humidity"));
+    assert!(reply.contains("Predicted power ="));
+    assert!(reply.contains("Last prediction: power ="));
+    assert!(reply.contains("Active Nodes (standardized z-space):"));
+    assert!(reply.contains("Goodbye!"));
+
+    let avg_turn_us = (elapsed_us as f64) / (turns as f64);
+    assert!(
+        avg_turn_us < 500.0,
+        "Offline chat averaged {avg_turn_us:.1} us/turn (expected < 500 us/turn)"
+    );
+}
