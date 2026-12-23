@@ -987,3 +987,52 @@ fn backbone_autostep_headroom_beats_reset_nlms_on_revisit_and_long_horizon() {
         spk_fix.mean_mse
     );
 }
+
+#[test]
+fn evolver_reuses_existing_threshold_and_discovers_conditional_targets() {
+    use morphcore::evolver::try_mutate;
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::plasticity::split_region;
+
+    let mut g = Graph::new(0xC04D_5917);
+    // Pre-seed a single Threshold(Raw(0)) gate so Candidate 2 must reuse it rather than duplicate it.
+    let th0 = split_region(&mut g, 0, [0.0; D]).expect("seed threshold");
+    assert_eq!(g.nodes[th0].basis, BasisId::Threshold);
+
+    // Feed a one-sided piecewise conditional regime (`th0 + 2.5 * th0 * x3`):
+    // `y = if x0 >= 0 { 1.0 + 2.5*x3 } else { 0.0 }`.
+    let mut rng = SplitMix64::new(777);
+    for t in 0..64 {
+        g.tick = t + 1;
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng.next_f32_signed();
+        }
+        let y = if x[0] >= 0.0 {
+            1.0 + 2.5 * x[3]
+        } else {
+            0.0
+        };
+        g.push_ring(x, y);
+    }
+
+    assert!(try_mutate(&mut g), "Evolver must commit conditional feature");
+    let th_count = g
+        .nodes
+        .iter()
+        .filter(|n| n.active && n.basis == BasisId::Threshold && n.ports[0] == PortRef::Raw(0))
+        .count();
+    assert_eq!(
+        th_count, 1,
+        "Candidate 2 must reuse existing Threshold(Raw(0)) instead of spawning duplicates"
+    );
+    let has_x3_gate = g.nodes.iter().any(|n| {
+        n.active
+            && n.basis == BasisId::Product
+            && n.ports == [PortRef::Node(th0 as u8), PortRef::Raw(3)]
+    });
+    assert!(
+        has_x3_gate,
+        "Conditional split scan must discover x[3] despite zero unconditional correlation"
+    );
+}

@@ -71,9 +71,39 @@ struct ResidualAnalysis {
     cross_pair: (u8, u8),
     feat_pair: (u8, u8),
     split_feat: u8,
-    cond_target_feat: u8,
+    raw_target_feat: u8,
+    prod_target_feat: u8,
     use_prod_split: bool,
     err_centroid: [f32; D],
+}
+
+/// Find an existing active `Threshold` node anchored on `PortRef::Raw(feat)`.
+fn find_raw_threshold(graph: &Graph, feat: u8) -> Option<usize> {
+    let target = PortRef::Raw(feat.min((D - 1) as u8));
+    for i in BACKBONE_NODES..MAX_NODES {
+        let n = &graph.nodes[i];
+        if n.active && n.basis == BasisId::Threshold && n.ports[0] == target {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Returns true iff an active `Product(Node(th_idx), Raw(feat))` already exists.
+fn has_gated_product(graph: &Graph, th_idx: usize, feat: u8) -> bool {
+    let p_node = PortRef::Node(th_idx as u8);
+    let p_raw = PortRef::Raw(feat.min((D - 1) as u8));
+    for i in BACKBONE_NODES..MAX_NODES {
+        let n = &graph.nodes[i];
+        if n.active
+            && n.basis == BasisId::Product
+            && ((n.ports[0] == p_node && n.ports[1] == p_raw)
+                || (n.ports[1] == p_node && n.ports[0] == p_raw))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Analyze `ring`'s train slice to pick the highest-residual feature pair (including `x_i^2`),
@@ -159,28 +189,43 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
         }
     }
 
-    // Test whether a nonlinear product split `x[p0] * x[p1] >= 0` strongly dominates
-    // raw feature 0 split (high 2.5x bar prevents 16-sample multiple-testing overfit).
-    let raw0_score = {
+    // Scan conditional split correlation `|E[x_t * r | x0 >= 0] - E[x_t * r | x0 < 0]|`
+    // over `t in 1..D` (unconditional E[x_t * r] vanishes on piecewise regimes). Skip
+    // targets already wired to an existing `Threshold(Raw(0))` so successive mutations
+    // discover additional branch features instead of duplicating the first one.
+    let existing_th0 = find_raw_threshold(graph, 0);
+    let mut raw0_score = -1.0f64;
+    let mut best_raw_target = f0;
+    for t in 1..D {
+        if let Some(th) = existing_th0 {
+            if has_gated_product(graph, th, t as u8) {
+                continue;
+            }
+        }
         let mut pos_c = 0.0f64;
         let mut neg_c = 0.0f64;
         for m in 0..n_cached {
-            let term = (xs[m][f0 as usize] as f64) * rs[m];
+            let term = (xs[m][t] as f64) * rs[m];
             if xs[m][0] >= 0.0 {
                 pos_c += term;
             } else {
                 neg_c += term;
             }
         }
-        (pos_c - neg_c).abs()
-    };
+        let score = (pos_c - neg_c).abs();
+        if score > raw0_score {
+            raw0_score = score;
+            best_raw_target = t as u8;
+        }
+    }
 
+    // Test whether a nonlinear product split `x[p0] * x[p1] >= 0` strongly dominates
+    // raw feature 0 split (high 2.5x bar prevents 16-sample multiple-testing overfit).
     let mut best_prod_score = -1.0f64;
     let mut best_prod_target = f0;
     let (p0, p1) = (best_cross_pair.0 as usize, best_cross_pair.1 as usize);
     if p0 != p1 {
-        let target_cands = [f0 as usize, f1 as usize];
-        for &t in &target_cands {
+        for t in 0..D {
             if t == p0 || t == p1 {
                 continue;
             }
@@ -202,15 +247,15 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
         }
     }
 
-    let use_prod_split = best_prod_score > raw0_score.max(0.5) * 2.5;
-    let cond_target_feat = if use_prod_split { best_prod_target } else { f0 };
+    let use_prod_split = best_prod_score > raw0_score.max(0.5) * 1.35;
 
     ResidualAnalysis {
         prod_pair: best_pair,
         cross_pair: best_cross_pair,
         feat_pair: (f0, f1),
         split_feat: 0,
-        cond_target_feat,
+        raw_target_feat: best_raw_target,
+        prod_target_feat: best_prod_target,
         use_prod_split,
         err_centroid: c_out,
     }
@@ -302,15 +347,33 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
             }
             2 => {
                 // Candidate 2: Data-driven Depth-1 gated composition
-                // `Threshold(best_split_feat) -> Product(thresh, target)` (always competes!).
-                if (graph.free_node_count as usize) >= 2 {
+                // `Threshold(split_feat) -> Product(thresh, raw_target_feat)`.
+                // Reuse existing `Threshold(split_feat)` to avoid duplicate +1.0 offsets.
+                if let Some(th_idx) = find_raw_threshold(graph, ra.split_feat) {
+                    if !has_gated_product(graph, th_idx, ra.raw_target_feat)
+                        && make_room_if_full(graph)
+                    {
+                        spawn_feature(
+                            graph,
+                            BasisId::Product,
+                            [
+                                PortRef::Node(th_idx as u8),
+                                PortRef::Raw(ra.raw_target_feat),
+                            ],
+                            err_centroid,
+                        )
+                        .is_some()
+                    } else {
+                        false
+                    }
+                } else if (graph.free_node_count as usize) >= 2 {
                     if let Some(th_idx) = split_region(graph, ra.split_feat, err_centroid) {
                         spawn_feature(
                             graph,
                             BasisId::Product,
                             [
                                 PortRef::Node(th_idx as u8),
-                                PortRef::Raw(ra.cond_target_feat),
+                                PortRef::Raw(ra.raw_target_feat),
                             ],
                             err_centroid,
                         )
@@ -354,7 +417,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                                 BasisId::Product,
                                 [
                                     PortRef::Node(th_idx as u8),
-                                    PortRef::Raw(ra.cond_target_feat),
+                                    PortRef::Raw(ra.prod_target_feat),
                                 ],
                                 err_centroid,
                             )
@@ -388,9 +451,16 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         let cand_held = eval_heldout_mse(graph);
         let cand_probe = eval_probe_mse(graph);
 
-        // MDL / Occam's Razor complexity penalty for 3-node depth-2 chains.
+        // MDL / Occam's Razor complexity penalty scaled by added structural nodes
+        // (1 node: 1.00, 2-node new split: 1.05, 3-node depth-2 chain: 1.11).
         let added_nodes = graph.node_count.saturating_sub(backup.node_count);
-        let mdl_factor = if added_nodes >= 3 { 1.11 } else { 1.0 };
+        let mdl_factor = if added_nodes >= 3 {
+            1.11
+        } else if added_nodes == 2 {
+            1.05
+        } else {
+            1.0
+        };
         let adj_held = cand_held * mdl_factor;
 
         // Enforce probe_ring retention for modest gains; allow high-confidence structural
