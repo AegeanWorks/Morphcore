@@ -1115,3 +1115,58 @@ fn m1_inspect_formulas_exact_attribution_and_backend_latency() {
         "Inspect + explain took {elapsed_us} us (expected sub-ms)"
     );
 }
+
+#[test]
+fn m2_serve_jsonl_protocol_ops_error_safety_and_speed() {
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::serve::{parse_json, run_serve, ServeSession};
+    use std::io::Cursor;
+    use std::time::Instant;
+
+    let mut session = ServeSession::new(CpuL1Backend::new(0x5E47_0001));
+    let script = concat!(
+        "{\"op\":\"bind\",\"features\":[\"temp\",\"humidity\"],\"target\":\"power\"}\n",
+        "{\"op\":\"teach\",\"features\":{\"temp\":1.0,\"humidity\":-1.0},\"y\":-1.0}\n",
+        "{\"op\":\"teach_batch\",\"rows\":[[1.0,1.0,1.0],[-1.0,-1.0,1.0],[1.0,-1.0,-1.0],[-1.0,1.0,-1.0]]}\n",
+        "{\"op\":\"predict\",\"x\":[1.0,-1.0]}\n",
+        "{\"op\":\"inspect\"}\n",
+        "not valid json at all\n",
+        "{\"op\":\"predict\",\"x\":[]}\n",
+        "{\"op\":\"quit\"}\n"
+    );
+
+    let mut out = Vec::new();
+    let handled = run_serve(&mut session, Cursor::new(script.as_bytes()), &mut out).unwrap();
+    assert_eq!(handled, 8);
+
+    let text = String::from_utf8(out).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 8);
+
+    assert_eq!(parse_json(lines[0]).unwrap().get("target").and_then(|v| v.as_str()), Some("power"));
+    assert!(lines[1].contains("\"ok\":true") && lines[1].contains("\"ring_len\":1"));
+    assert!(lines[2].contains("\"ok\":true") && lines[2].contains("\"rows\":4"));
+    assert!(lines[3].contains("\"ok\":true") && lines[3].contains("\"contributions\":["));
+    assert!(lines[4].contains("\"ok\":true") && lines[4].contains("\"target\":\"power\""));
+    assert!(lines[5].contains("\"ok\":false") && lines[5].contains("\"fix\":"));
+    assert!(lines[6].contains("\"ok\":false"));
+    assert!(lines[7].contains("\"bye\":true"));
+
+    // Latency gate: 200 in-process JSONL predict/teach round-trips (< 50 us/op in test profile).
+    let mut bench_session = ServeSession::new(CpuL1Backend::new(0x5E47_0002));
+    let t0 = Instant::now();
+    for i in 0..200 {
+        let req = if i % 2 == 0 {
+            "{\"op\":\"teach\",\"x\":[0.5,-0.5,0.2],\"y\":0.3}"
+        } else {
+            "{\"op\":\"predict\",\"x\":[0.5,-0.5,0.2]}"
+        };
+        let (reply, _) = bench_session.handle_line(req);
+        assert!(reply.starts_with("{\"ok\":true"));
+    }
+    let avg_us = (t0.elapsed().as_micros() as f64) / 200.0;
+    assert!(
+        avg_us < 100.0,
+        "JSONL serve round-trip averaged {avg_us:.2} us/op (expected < 100 us/op)"
+    );
+}

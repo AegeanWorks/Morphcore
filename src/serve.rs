@@ -1,0 +1,643 @@
+//! Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)
+//! and minimal `std`-only JSON parser (reused by `llm_bridge`).
+
+use std::io::{self, BufRead, Write};
+use std::path::Path;
+
+use crate::backend::ReasoningBackend;
+use crate::inspect::{explain_prediction, json_escape, narrate_graph, FeatureSchema};
+use crate::reasoning::{train_reasoning_curriculum, TaskSuite};
+use crate::snapshot::{load_snapshot, save_snapshot_atomic};
+use crate::{is_finite_sample, D, MIN_RING_FOR_MUTATION};
+
+/// Minimal JSON value AST (zero external crates).
+#[derive(Clone, Debug, PartialEq)]
+pub enum JsonVal {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    Arr(Vec<JsonVal>),
+    Obj(Vec<(String, JsonVal)>),
+}
+
+impl JsonVal {
+    pub fn get(&self, key: &str) -> Option<&JsonVal> {
+        if let JsonVal::Obj(entries) = self {
+            for (k, v) in entries {
+                if k == key {
+                    return Some(v);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            JsonVal::Str(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            JsonVal::Num(n) if n.is_finite() => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn as_arr(&self) -> Option<&[JsonVal]> {
+        match self {
+            JsonVal::Arr(a) => Some(a.as_slice()),
+            _ => None,
+        }
+    }
+
+    pub fn as_obj(&self) -> Option<&[(String, JsonVal)]> {
+        match self {
+            JsonVal::Obj(o) => Some(o.as_slice()),
+            _ => None,
+        }
+    }
+}
+
+struct Parser<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+    depth: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn new(s: &'a str) -> Self {
+        Self {
+            bytes: s.as_bytes(),
+            pos: 0,
+            depth: 0,
+        }
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn parse_val(&mut self) -> Result<JsonVal, String> {
+        self.skip_ws();
+        if self.depth > 32 {
+            return Err("JSON nesting depth exceeded".to_string());
+        }
+        match self.peek() {
+            Some(b'{') => self.parse_obj(),
+            Some(b'[') => self.parse_arr(),
+            Some(b'"') => self.parse_str().map(JsonVal::Str),
+            Some(b't') => self.expect_lit(b"true", JsonVal::Bool(true)),
+            Some(b'f') => self.expect_lit(b"false", JsonVal::Bool(false)),
+            Some(b'n') => self.expect_lit(b"null", JsonVal::Null),
+            Some(b'-' | b'0'..=b'9') => self.parse_num(),
+            Some(c) => Err(format!("unexpected character '{}'", c as char)),
+            None => Err("unexpected end of JSON".to_string()),
+        }
+    }
+
+    fn expect_lit(&mut self, lit: &[u8], val: JsonVal) -> Result<JsonVal, String> {
+        if self.bytes[self.pos..].starts_with(lit) {
+            self.pos += lit.len();
+            Ok(val)
+        } else {
+            Err("invalid JSON literal".to_string())
+        }
+    }
+
+    fn parse_str(&mut self) -> Result<String, String> {
+        if self.peek() != Some(b'"') {
+            return Err("expected '\"'".to_string());
+        }
+        self.pos += 1;
+        let mut out = String::new();
+        while self.pos < self.bytes.len() {
+            let b = self.bytes[self.pos];
+            self.pos += 1;
+            match b {
+                b'"' => return Ok(out),
+                b'\\' => {
+                    if self.pos >= self.bytes.len() {
+                        return Err("unterminated escape".to_string());
+                    }
+                    let esc = self.bytes[self.pos];
+                    self.pos += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            if self.pos + 4 > self.bytes.len() {
+                                return Err("short \\u escape".to_string());
+                            }
+                            let hex = core::str::from_utf8(&self.bytes[self.pos..self.pos + 4])
+                                .map_err(|_| "invalid utf8 in \\u".to_string())?;
+                            let code = u32::from_str_radix(hex, 16)
+                                .map_err(|_| "invalid hex in \\u".to_string())?;
+                            self.pos += 4;
+                            if let Some(ch) = char::from_u32(code) {
+                                out.push(ch);
+                            }
+                        }
+                        _ => out.push(esc as char),
+                    }
+                }
+                _ if b < 0x80 => out.push(b as char),
+                _ => {
+                    // Multi-byte UTF-8 sequence.
+                    let start = self.pos - 1;
+                    let rest = core::str::from_utf8(&self.bytes[start..])
+                        .map_err(|_| "invalid UTF-8 in string".to_string())?;
+                    let ch = rest.chars().next().ok_or("invalid UTF-8")?;
+                    out.push(ch);
+                    self.pos = start + ch.len_utf8();
+                }
+            }
+        }
+        Err("unterminated JSON string".to_string())
+    }
+
+    fn parse_num(&mut self) -> Result<JsonVal, String> {
+        let start = self.pos;
+        if self.peek() == Some(b'-') {
+            self.pos += 1;
+        }
+        while let Some(b) = self.peek() {
+            if b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let s = core::str::from_utf8(&self.bytes[start..self.pos])
+            .map_err(|_| "invalid number".to_string())?;
+        let v: f64 = s.parse().map_err(|_| format!("invalid number '{s}'"))?;
+        if !v.is_finite() {
+            return Err("non-finite number".to_string());
+        }
+        Ok(JsonVal::Num(v))
+    }
+
+    fn parse_arr(&mut self) -> Result<JsonVal, String> {
+        self.pos += 1;
+        self.depth += 1;
+        let mut items = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(b']') {
+            self.pos += 1;
+            self.depth -= 1;
+            return Ok(JsonVal::Arr(items));
+        }
+        loop {
+            items.push(self.parse_val()?);
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(b']') => {
+                    self.pos += 1;
+                    self.depth -= 1;
+                    return Ok(JsonVal::Arr(items));
+                }
+                _ => return Err("expected ',' or ']' in array".to_string()),
+            }
+        }
+    }
+
+    fn parse_obj(&mut self) -> Result<JsonVal, String> {
+        self.pos += 1;
+        self.depth += 1;
+        let mut entries = Vec::new();
+        self.skip_ws();
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            self.depth -= 1;
+            return Ok(JsonVal::Obj(entries));
+        }
+        loop {
+            self.skip_ws();
+            let key = self.parse_str()?;
+            self.skip_ws();
+            if self.peek() != Some(b':') {
+                return Err("expected ':' in object".to_string());
+            }
+            self.pos += 1;
+            let val = self.parse_val()?;
+            entries.push((key, val));
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(b'}') => {
+                    self.pos += 1;
+                    self.depth -= 1;
+                    return Ok(JsonVal::Obj(entries));
+                }
+                _ => return Err("expected ',' or '}' in object".to_string()),
+            }
+        }
+    }
+}
+
+/// Parse a JSON document into a `JsonVal` (zero external crates, finite-number validated).
+pub fn parse_json(s: &str) -> Result<JsonVal, String> {
+    let mut p = Parser::new(s);
+    let val = p.parse_val()?;
+    p.skip_ws();
+    if p.pos != p.bytes.len() {
+        return Err("trailing characters after JSON value".to_string());
+    }
+    Ok(val)
+}
+
+fn err_json(msg: &str, fix: &str) -> String {
+    format!(
+        "{{\"ok\":false,\"error\":\"{}\",\"fix\":\"{}\"}}",
+        json_escape(msg),
+        json_escape(fix)
+    )
+}
+
+/// Extract a `[f32; D]` vector from `"x": [...]` (auto-padded with `0.0`) or
+/// `"features": {"name": val, ...}` using `schema`.
+fn extract_x(obj: &JsonVal, schema: &FeatureSchema) -> Result<[f32; D], String> {
+    let mut x = [0.0f32; D];
+    if let Some(arr) = obj.get("x").and_then(JsonVal::as_arr) {
+        if arr.is_empty() {
+            return Err("empty feature array 'x'".to_string());
+        }
+        for (i, item) in arr.iter().take(D).enumerate() {
+            let v = item
+                .as_f64()
+                .ok_or_else(|| format!("non-numeric or non-finite element at x[{i}]"))?
+                as f32;
+            if !v.is_finite() {
+                return Err(format!("non-finite float at x[{i}]"));
+            }
+            x[i] = v;
+        }
+        return Ok(x);
+    }
+    if let Some(entries) = obj.get("features").and_then(JsonVal::as_obj) {
+        if entries.is_empty() {
+            return Err("empty 'features' map".to_string());
+        }
+        for (k, v) in entries {
+            let idx = schema
+                .resolve_feature(k)
+                .ok_or_else(|| format!("unknown feature '{k}'"))?;
+            let num = v
+                .as_f64()
+                .ok_or_else(|| format!("non-numeric value for feature '{k}'"))?
+                as f32;
+            if !num.is_finite() {
+                return Err(format!("non-finite value for feature '{k}'"));
+            }
+            x[idx] = num;
+        }
+        return Ok(x);
+    }
+    Err("missing 'x' array or 'features' object".to_string())
+}
+
+/// Stateful JSONL serving session backed by any `ReasoningBackend`.
+pub struct ServeSession<B: ReasoningBackend> {
+    pub backend: B,
+    pub schema: FeatureSchema,
+}
+
+impl<B: ReasoningBackend> ServeSession<B> {
+    pub fn new(backend: B) -> Self {
+        Self {
+            backend,
+            schema: FeatureSchema::default(),
+        }
+    }
+
+    /// Process a single JSONL request line and return `(json_reply, should_quit)`.
+    pub fn handle_line(&mut self, line: &str) -> (String, bool) {
+        let val = match parse_json(line) {
+            Ok(v) => v,
+            Err(e) => {
+                return (
+                    err_json(
+                        &format!("invalid JSON: {e}"),
+                        "send a valid JSON object like {\"op\":\"inspect\"}",
+                    ),
+                    false,
+                );
+            }
+        };
+        let op = match val.get("op").and_then(JsonVal::as_str) {
+            Some(s) => s,
+            None => {
+                return (
+                    err_json(
+                        "missing string field 'op'",
+                        "set op to predict, teach, teach_batch, bind, inspect, train, save, load, reset, or quit",
+                    ),
+                    false,
+                );
+            }
+        };
+
+        match op {
+            "predict" => {
+                let x = match extract_x(&val, &self.schema) {
+                    Ok(x) => x,
+                    Err(e) => return (err_json(&e, "pass {\"op\":\"predict\",\"x\":[1.0,-1.0]}"), false),
+                };
+                let trace = explain_prediction(self.backend.graph(), &x, &self.schema);
+                let mut out = format!(
+                    "{{\"ok\":true,\"y_hat\":{:.6},\"uncertainty\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
+                    trace.y_hat, trace.uncertainty, trace.confidence, trace.mu_y
+                );
+                for (i, c) in trace.contributions.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&format!(
+                        "{{\"node\":{},\"backbone\":{},\"contrib_raw\":{:.6},\"formula\":\"{}\"}}",
+                        c.node_idx,
+                        c.is_backbone,
+                        c.contrib_raw,
+                        json_escape(&c.formula)
+                    ));
+                }
+                out.push_str("]}");
+                (out, false)
+            }
+            "teach" => {
+                let x = match extract_x(&val, &self.schema) {
+                    Ok(x) => x,
+                    Err(e) => return (err_json(&e, "pass {\"op\":\"teach\",\"x\":[1.0,-1.0],\"y\":-1.0}"), false),
+                };
+                let y = match val.get("y").and_then(JsonVal::as_f64) {
+                    Some(v) if (v as f32).is_finite() => v as f32,
+                    _ => return (err_json("missing or non-finite 'y'", "pass finite numeric 'y'"), false),
+                };
+                if !is_finite_sample(&x, y) {
+                    return (err_json("non-finite sample", "remove NaN/Inf values"), false);
+                }
+                let muts_before = self.backend.graph().committed_mutations;
+                let skills_before = self.backend.graph().skill_count;
+                let (y_before, _) = self.backend.predict_with_uncertainty(&x);
+                let err_before = (y - y_before).abs();
+                self.backend.update(&x, y);
+                let (y_after, _) = self.backend.predict_with_uncertainty(&x);
+                let err_after = (y - y_after).abs();
+                let g = self.backend.graph();
+                let mutated = g.committed_mutations > muts_before;
+                let skill_added = g.skill_count > skills_before;
+                let event = if mutated {
+                    format!(
+                        "reshaped graph (mutations={}, active_nodes={}, skills={})",
+                        g.committed_mutations, g.node_count, g.skill_count
+                    )
+                } else if skill_added {
+                    format!("archived new skill (skills={})", g.skill_count)
+                } else if (g.ring_len as usize) < MIN_RING_FOR_MUTATION {
+                    format!(
+                        "online update (ring {}/{} until structural reshaping unlocks)",
+                        g.ring_len, MIN_RING_FOR_MUTATION
+                    )
+                } else {
+                    "online synaptic update".to_string()
+                };
+                (
+                    format!(
+                        "{{\"ok\":true,\"y_hat_before\":{:.6},\"y_hat_after\":{:.6},\"err_before\":{:.6},\"err_after\":{:.6},\"mutated\":{},\"mutations\":{},\"nodes\":{},\"skills\":{},\"ring_len\":{},\"event\":\"{}\"}}",
+                        y_before,
+                        y_after,
+                        err_before,
+                        err_after,
+                        mutated,
+                        g.committed_mutations,
+                        g.node_count,
+                        g.skill_count,
+                        g.ring_len,
+                        json_escape(&event)
+                    ),
+                    false,
+                )
+            }
+            "teach_batch" => {
+                let rows = match val.get("rows").and_then(JsonVal::as_arr) {
+                    Some(r) if !r.is_empty() => r,
+                    _ => return (err_json("missing non-empty 'rows' array", "pass \"rows\":[{\"x\":[...],\"y\":...}]"), false),
+                };
+                let muts_before = self.backend.graph().committed_mutations;
+                let mut count = 0u64;
+                let mut se_sum = 0.0f64;
+                for row in rows {
+                    let (x, y) = if let Some(arr) = row.as_arr() {
+                        if arr.len() < 2 {
+                            continue;
+                        }
+                        let mut xv = [0.0f32; D];
+                        let n_feat = (arr.len() - 1).min(D);
+                        let mut ok = true;
+                        for (i, item) in arr.iter().take(n_feat).enumerate() {
+                            match item.as_f64() {
+                                Some(v) if (v as f32).is_finite() => xv[i] = v as f32,
+                                _ => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                        let yv = match arr[arr.len() - 1].as_f64() {
+                            Some(v) if (v as f32).is_finite() => v as f32,
+                            _ => {
+                                ok = false;
+                                0.0
+                            }
+                        };
+                        if !ok {
+                            continue;
+                        }
+                        (xv, yv)
+                    } else {
+                        let xv = match extract_x(row, &self.schema) {
+                            Ok(v) => v,
+                            Err(_) => continue,
+                        };
+                        let yv = match row.get("y").and_then(JsonVal::as_f64) {
+                            Some(v) if (v as f32).is_finite() => v as f32,
+                            _ => continue,
+                        };
+                        (xv, yv)
+                    };
+                    let (yh, _) = self.backend.predict_with_uncertainty(&x);
+                    let e = (y - yh) as f64;
+                    se_sum += e * e;
+                    self.backend.update(&x, y);
+                    count += 1;
+                }
+                let mean_mse = if count > 0 { se_sum / (count as f64) } else { 0.0 };
+                let g = self.backend.graph();
+                (
+                    format!(
+                        "{{\"ok\":true,\"rows\":{},\"mean_mse\":{:.6},\"mutations_added\":{},\"mutations\":{},\"nodes\":{},\"skills\":{}}}",
+                        count,
+                        mean_mse,
+                        g.committed_mutations.saturating_sub(muts_before),
+                        g.committed_mutations,
+                        g.node_count,
+                        g.skill_count
+                    ),
+                    false,
+                )
+            }
+            "bind" => {
+                let mut names: Vec<&str> = Vec::new();
+                if let Some(arr) = val.get("features").and_then(JsonVal::as_arr) {
+                    for item in arr.iter().take(D) {
+                        if let Some(s) = item.as_str() {
+                            names.push(s);
+                        }
+                    }
+                }
+                let target = val.get("target").and_then(JsonVal::as_str);
+                self.schema.bind(&names, target);
+                let mut f_json = String::new();
+                for (i, f) in self.schema.features.iter().enumerate() {
+                    if i > 0 {
+                        f_json.push(',');
+                    }
+                    f_json.push('"');
+                    f_json.push_str(&json_escape(f));
+                    f_json.push('"');
+                }
+                (
+                    format!(
+                        "{{\"ok\":true,\"features\":[{f_json}],\"target\":\"{}\"}}",
+                        json_escape(&self.schema.target)
+                    ),
+                    false,
+                )
+            }
+            "inspect" => (narrate_graph(self.backend.graph(), &self.schema).render_json(), false),
+            "train" => {
+                let suite = match val.get("suite").and_then(JsonVal::as_str).unwrap_or("all") {
+                    "all" => TaskSuite::All,
+                    "logic" => TaskSuite::Logic,
+                    "math" => TaskSuite::Math,
+                    "code" => TaskSuite::Code,
+                    other => return (err_json(&format!("unknown suite '{other}'"), "use all, logic, math, or code"), false),
+                };
+                let rounds = val
+                    .get("rounds")
+                    .and_then(JsonVal::as_f64)
+                    .map(|v| (v as usize).clamp(1, 10))
+                    .unwrap_or(1);
+                let samples = val
+                    .get("samples")
+                    .and_then(JsonVal::as_f64)
+                    .map(|v| (v as usize).clamp(32, 2000))
+                    .unwrap_or(250);
+                let sum = train_reasoning_curriculum(self.backend.graph_mut(), suite, rounds, samples, 128);
+                let g = self.backend.graph();
+                (
+                    format!(
+                        "{{\"ok\":true,\"samples\":{},\"elapsed_ms\":{:.3},\"nodes\":{},\"mutations\":{},\"skills\":{}}}",
+                        sum.total_samples,
+                        (sum.total_elapsed_us as f64) / 1_000.0,
+                        g.node_count,
+                        g.committed_mutations,
+                        g.skill_count
+                    ),
+                    false,
+                )
+            }
+            "save" => {
+                let path = match val.get("path").and_then(JsonVal::as_str) {
+                    Some(p) if !p.trim().is_empty() => p,
+                    _ => return (err_json("missing 'path'", "pass {\"op\":\"save\",\"path\":\"brain.mcrp\"}"), false),
+                };
+                match save_snapshot_atomic(self.backend.graph(), Path::new(path)) {
+                    Ok(()) => (format!("{{\"ok\":true,\"saved\":\"{}\"}}", json_escape(path)), false),
+                    Err(e) => (err_json(&e, "check directory permissions and disk space"), false),
+                }
+            }
+            "load" => {
+                let path = match val.get("path").and_then(JsonVal::as_str) {
+                    Some(p) if !p.trim().is_empty() => p,
+                    _ => return (err_json("missing 'path'", "pass {\"op\":\"load\",\"path\":\"brain.mcrp\"}"), false),
+                };
+                match load_snapshot(Path::new(path)) {
+                    Ok(g) => {
+                        *self.backend.graph_mut() = *g;
+                        (
+                            format!(
+                                "{{\"ok\":true,\"loaded\":\"{}\",\"tick\":{},\"nodes\":{},\"skills\":{}}}",
+                                json_escape(path),
+                                self.backend.graph().tick,
+                                self.backend.graph().node_count,
+                                self.backend.graph().skill_count
+                            ),
+                            false,
+                        )
+                    }
+                    Err(e) => (err_json(&e, "verify snapshot path exists and checksum is valid"), false),
+                }
+            }
+            "reset" => {
+                let seed = val
+                    .get("seed")
+                    .and_then(JsonVal::as_f64)
+                    .map(|v| v as u64)
+                    .unwrap_or(0x5EED_0001);
+                self.backend.reset(seed);
+                (format!("{{\"ok\":true,\"reset\":true,\"seed\":{seed}}}"), false)
+            }
+            "quit" => ("{\"ok\":true,\"bye\":true}".to_string(), true),
+            other => (
+                err_json(
+                    &format!("unknown op '{other}'"),
+                    "use predict, teach, teach_batch, bind, inspect, train, save, load, reset, or quit",
+                ),
+                false,
+            ),
+        }
+    }
+}
+
+/// Run the line-delimited JSONL server loop over any `BufRead` / `Write` pair.
+pub fn run_serve<R: BufRead, W: Write, B: ReasoningBackend>(
+    session: &mut ServeSession<B>,
+    mut reader: R,
+    mut writer: W,
+) -> io::Result<u64> {
+    let mut line = String::new();
+    let mut handled = 0u64;
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let (reply, quit) = session.handle_line(trimmed);
+        writeln!(writer, "{reply}")?;
+        writer.flush()?;
+        handled += 1;
+        if quit {
+            break;
+        }
+    }
+    Ok(handled)
+}
