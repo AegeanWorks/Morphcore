@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1798016286.30918,
+    "completed_head": "2b2092dfd5be84b717a39fe03d5ae93be676d769",
+    "completed_tree": "b283c0bb25d99215f91f341856db9e516b8dee15",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1798023484.80085,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "morphcore-public-release-v1",
     "updated_at": 1798016284.80085,
     "workspaces": [
@@ -17,31 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/2] Initialize linear backbone alpha=[0.45,0.45,0.25] in src/graph.rs and shorten backbone Autostep warmup from 48 to 8 ticks in src/learner.rs so convex backbone adapts per-feature learning rates immediately, verified across all 4 suites",
-      "files_affected": [],
-      "head": "11b62cb719b40c4741ba8e4d72118a30b2a08dd4",
-      "impact_assessment": {
-        "benefits": "Faster cold-start convergence across all scenarios, immediate per-feature Autostep rate adaptation on 4-nested-drift, and earlier alpha decay on 7-stationary-spikes (+0 B state)",
-        "mitigation": "A/B verify across all 4 suites (bench, train, world, fsm) and 29+ unit tests; revert or tune if any suite regresses",
-        "risks": "Contract: none; Dependency: none; Concurrency: single-threaded; State: unchanged (15624 B); Risk of early cold-start variance on noisy streams",
-        "why": "Freezing linear backbone alpha at 0.25 for 48 ticks throttles cold-start convergence to 0.025/tick (2.7x slower than fixed-nlms) and blocks Autostep per-feature rate separation across 3 full fast-drift cycles in 4-nested-drift"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "4df097f5dfe2e35d7b3b2503ab5d9a6eb536581e1c8fa10dc226a198f9ee50e9",
-      "status": "in_progress",
-      "task_id": "morphcore-backbone-warmup-v1",
-      "timestamp": 1798003458.60572,
-      "timestamp_str": "2026-12-23 08:24:18",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -447,6 +425,23 @@
           "path": "projects/morphcore"
         }
       ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-public-release-v1' completed successfully.",
+      "head": "2b2092dfd5be84b717a39fe03d5ae93be676d769",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-public-release-v1",
+      "timestamp": 1798016286.30918,
+      "timestamp_str": "2026-12-23 11:58:06"
     }
   ],
   "version": 1
