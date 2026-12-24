@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1798146385.10345,
+    "completed_head": "4e7a4de4c34da3eb94a8eb70536c1f64d8296992",
+    "completed_tree": "d9626c3d9550556ae5ecac9cc459a464b3433141",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1798153578.04182,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "morphcore-real-world-telemetry-v1",
     "updated_at": 1798146378.04182,
     "workspaces": [
@@ -17,25 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "M2 complete: implemented fwd.selected-gated upstream_z and exact diagonal-RTRL BPTT updates for z_w/z_gate_w/z_gate_b in src/learner.rs + 36th multi-step lag test (>5x lower MSE than stateless NLMS); 5/5 gates pass",
-      "files_affected": [],
-      "head": "03654131c0b8f71b49899342fdd96727b47e3754",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-recurrent-memory-v1",
-      "timestamp": 1798126146.57319,
-      "timestamp_str": "2026-12-24 18:29:06",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -438,6 +422,23 @@
           "path": "projects/morphcore"
         }
       ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-real-world-telemetry-v1' completed successfully.",
+      "head": "4e7a4de4c34da3eb94a8eb70536c1f64d8296992",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-real-world-telemetry-v1",
+      "timestamp": 1798146385.10345,
+      "timestamp_str": "2026-12-25 00:06:25"
     }
   ],
   "version": 1
