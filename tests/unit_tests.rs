@@ -1536,3 +1536,48 @@ fn m4_pomdp_memory_suite_beats_stateless_on_all_4_tasks_under_25ms() {
         total_us
     );
 }
+
+#[test]
+fn m5_recurrent_cli_serve_chat_inspect_end_to_end() {
+    use morphcore::backend::{CpuL1Backend, ReasoningBackend};
+    use morphcore::chat::ChatSession;
+    use morphcore::inspect::{narrate_graph, FeatureSchema};
+    use morphcore::serve::{parse_json, ServeSession};
+
+    // 1. Recurrent serve session: teach -> z moves -> inspect exposes z_enabled & z -> reset_episode zeroes z while keeping weights.
+    let mut srv = ServeSession::new(CpuL1Backend::new_recurrent(0x5EED_4242));
+    let (r1, quit1) = srv.handle_line(r#"{"op":"teach","x":[1.0,-0.5,0.2],"y":0.75}"#);
+    assert!(!quit1 && r1.contains("\"ok\":true"));
+    assert!(
+        srv.backend.graph().z.iter().any(|&v| v.abs() > 1e-4),
+        "Recurrent serve teach must advance latent working memory z"
+    );
+    let tick_before = srv.backend.graph().tick;
+
+    let (insp_json, _) = srv.handle_line(r#"{"op":"inspect"}"#);
+    let parsed = parse_json(&insp_json).expect("valid inspect json");
+    assert_eq!(parsed.get("z_enabled"), Some(&morphcore::serve::JsonVal::Bool(true)));
+    let z_arr = parsed.get("z").and_then(|v| v.as_arr()).expect("z array in inspect json");
+    assert_eq!(z_arr.len(), 4);
+
+    let (re_reply, _) = srv.handle_line(r#"{"op":"reset_episode"}"#);
+    assert!(re_reply.contains("\"reset_episode\":true"));
+    assert_eq!(srv.backend.graph().z, [0.0; 4]);
+    assert_eq!(srv.backend.graph().tick, tick_before, "reset_episode must preserve learned weights/tick");
+
+    // 2. serve reset with explicit recurrent toggle.
+    let (rst_reply, _) = srv.handle_line(r#"{"op":"reset","seed":99,"recurrent":false}"#);
+    assert!(rst_reply.contains("\"z_enabled\":false"));
+    assert!(!srv.backend.graph().z_enabled);
+
+    // 3. Recurrent chat session: teach -> explain shows Working Memory (z) -> /reset-episode clears z.
+    let mut chat = ChatSession::new(CpuL1Backend::new_recurrent(0x5EED_4242));
+    let (_, _) = chat.handle_message("teach [1.0, -0.5] -> 0.8");
+    let report = narrate_graph(chat.backend.graph(), &FeatureSchema::default());
+    assert!(report.z_enabled);
+    assert!(report.render_text().contains("Working Memory (z):"));
+
+    let (ep_msg, quit2) = chat.handle_message("/reset-episode");
+    assert!(!quit2 && ep_msg.contains("z=[0, 0, 0, 0]"));
+    assert_eq!(chat.backend.graph().z, [0.0; 4]);
+}

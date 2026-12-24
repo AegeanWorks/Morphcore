@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
 - **Total Rust Types**: `44`
-- **Total Rust Public Functions**: `107`
-- **Total Rust Source Lines**: `7730`
+- **Total Rust Public Functions**: `108`
+- **Total Rust Source Lines**: `7854`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`2` module(s)), rust (`24` module(s))
@@ -44,10 +44,10 @@
 
 ## 🦀 Rust Modules
 
-### `src/backend.rs` (68 lines)
+### `src/backend.rs` (82 lines)
 > Pluggable execution backend boundary (PRINCIPLE-009).
 - **Types**: `ReasoningBackend`, `CpuL1Backend`
-- **Functions**: `new`, `from_graph`
+- **Functions**: `new`, `new_recurrent`, `from_graph`
 
 ### `src/baselines.rs` (324 lines)
 > Four comparison baselines sharing the `Predictor` trait:
@@ -58,7 +58,7 @@
 - **Types**: `ScenarioId`, `Sample`, `ModelScenarioResult`
 - **Functions**: `generate_stream`, `evaluate_model`, `run_full_suite`, `run_baselines_suite`
 
-### `src/chat.rs` (438 lines)
+### `src/chat.rs` (454 lines)
 > Offline zero-GPU conversational REPL (`morphcore chat`).
 - **Types**: `ChatSession`
 - **Functions**: `new`, `handle_message`, `parse_feature_vector`, `run_chat_loop`
@@ -81,7 +81,7 @@
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
 - **Functions**: `dist2`, `new`, `new_recurrent`, `reset_episode_state`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `compute_topology_hash`
 
-### `src/inspect.rs` (486 lines)
+### `src/inspect.rs` (501 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
@@ -105,7 +105,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (571 lines)
+### `src/main.rs` (631 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -135,7 +135,7 @@
 - **Types**: `OnlineScaler`
 - **Functions**: `std_x`, `std_y`, `normalize_x`, `normalize_y`, `unscale_y`, `observe`
 
-### `src/serve.rs` (649 lines)
+### `src/serve.rs` (668 lines)
 > Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)
 - **Types**: `JsonVal`, `ServeSession`
 - **Functions**: `get`, `as_str`, `as_f64`, `as_arr`, `as_obj`, `parse_json`, `new`, `handle_line`, `run_serve`

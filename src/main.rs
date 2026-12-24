@@ -20,14 +20,14 @@ fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
     println!("  morphcore bench");
-    println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
+    println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore world");
     println!("  morphcore fsm");
     println!("  morphcore memory");
     println!("  morphcore inspect [--load <snap>] [--json]");
-    println!("  morphcore serve [--load <snap>] [--save <snap>]");
-    println!("  morphcore chat [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
-    println!("  morphcore stream [--file <path>] [--lags <1..8>] [--load <snap>] [--save <snap>]");
+    println!("  morphcore serve [--recurrent] [--load <snap>] [--save <snap>]");
+    println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
+    println!("  morphcore stream [--file <path>] [--lags <1..8>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
 
@@ -37,6 +37,7 @@ fn run_train_cli(args: &[String]) -> i32 {
     let mut samples: usize = 500;
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
+    let mut recurrent = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -82,6 +83,10 @@ fn run_train_cli(args: &[String]) -> i32 {
                 save_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--recurrent" => {
+                recurrent = true;
+                i += 1;
+            }
             other => {
                 eprintln!("Unknown train option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
                 return 2;
@@ -91,13 +96,22 @@ fn run_train_cli(args: &[String]) -> i32 {
 
     let mut graph = match load_path {
         Some(ref p) => match load_snapshot(p) {
-            Ok(g) => g,
+            Ok(mut g) => {
+                if recurrent {
+                    g.z_enabled = true;
+                }
+                g
+            }
             Err(e) => {
                 eprintln!("{e}");
                 return 1;
             }
         },
-        None => Box::new(Graph::new(0x5EED_0001)),
+        None => Box::new(if recurrent {
+            Graph::new_recurrent(0x5EED_0001)
+        } else {
+            Graph::new(0x5EED_0001)
+        }),
     };
 
     let summary = train_reasoning_curriculum(&mut graph, suite, rounds, samples, 256);
@@ -149,6 +163,7 @@ fn run_stream_cli(args: &[String]) -> i32 {
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
     let mut lags: usize = 0;
+    let mut recurrent = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -175,6 +190,10 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 }
                 i += 2;
             }
+            "--recurrent" => {
+                recurrent = true;
+                i += 1;
+            }
             other => {
                 eprintln!("Unknown stream option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
                 return 2;
@@ -184,13 +203,22 @@ fn run_stream_cli(args: &[String]) -> i32 {
 
     let mut graph = match load_path {
         Some(ref p) => match load_snapshot(p) {
-            Ok(g) => g,
+            Ok(mut g) => {
+                if recurrent {
+                    g.z_enabled = true;
+                }
+                g
+            }
             Err(e) => {
                 eprintln!("{e}");
                 return 1;
             }
         },
-        None => Box::new(Graph::new(0x5EED_0001)),
+        None => Box::new(if recurrent {
+            Graph::new_recurrent(0x5EED_0001)
+        } else {
+            Graph::new(0x5EED_0001)
+        }),
     };
 
     let summary = match file_path {
@@ -284,6 +312,7 @@ fn run_inspect_cli(args: &[String]) -> i32 {
 fn run_serve_cli(args: &[String]) -> i32 {
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
+    let mut recurrent = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -296,6 +325,10 @@ fn run_serve_cli(args: &[String]) -> i32 {
                 save_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--recurrent" => {
+                recurrent = true;
+                i += 1;
+            }
             other => {
                 eprintln!("Unknown serve option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
                 return 2;
@@ -305,13 +338,24 @@ fn run_serve_cli(args: &[String]) -> i32 {
 
     let backend = match load_path {
         Some(ref p) => match load_snapshot(p) {
-            Ok(g) => CpuL1Backend::from_graph(g),
+            Ok(mut g) => {
+                if recurrent {
+                    g.z_enabled = true;
+                }
+                CpuL1Backend::from_graph(g)
+            }
             Err(e) => {
                 eprintln!("{e}");
                 return 1;
             }
         },
-        None => CpuL1Backend::new(0x5EED_0001),
+        None => {
+            if recurrent {
+                CpuL1Backend::new_recurrent(0x5EED_0001)
+            } else {
+                CpuL1Backend::new(0x5EED_0001)
+            }
+        }
     };
 
     let mut session = ServeSession::new(backend);
@@ -340,6 +384,7 @@ fn run_chat_cli(args: &[String]) -> i32 {
     let mut llm_url: Option<String> = None;
     let mut llm_model = "local".to_string();
     let mut quiet = false;
+    let mut recurrent = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -364,6 +409,10 @@ fn run_chat_cli(args: &[String]) -> i32 {
                 quiet = true;
                 i += 1;
             }
+            "--recurrent" => {
+                recurrent = true;
+                i += 1;
+            }
             other => {
                 eprintln!("Unknown chat option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
                 return 2;
@@ -373,13 +422,24 @@ fn run_chat_cli(args: &[String]) -> i32 {
 
     let backend = match load_path {
         Some(ref p) => match load_snapshot(p) {
-            Ok(g) => CpuL1Backend::from_graph(g),
+            Ok(mut g) => {
+                if recurrent {
+                    g.z_enabled = true;
+                }
+                CpuL1Backend::from_graph(g)
+            }
             Err(e) => {
                 eprintln!("{e}");
                 return 1;
             }
         },
-        None => CpuL1Backend::new(0x5EED_0001),
+        None => {
+            if recurrent {
+                CpuL1Backend::new_recurrent(0x5EED_0001)
+            } else {
+                CpuL1Backend::new(0x5EED_0001)
+            }
+        }
     };
 
     let mut session = ChatSession::new(backend);
@@ -564,7 +624,7 @@ fn main() {
             }
         }
         other => {
-            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'inspect', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
+            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
             std::process::exit(2);
         }
     }

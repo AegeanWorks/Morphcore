@@ -1,5 +1,5 @@
 //! Pluggable execution backend boundary (PRINCIPLE-009).
-//! Today `CpuL1Backend` runs the `15,624 B` `#[repr(C)] Copy` `Graph` directly
+//! Today `CpuL1Backend` runs the `16,592 B` `#[repr(C)] Copy` `Graph` directly
 //! inside CPU L1 cache; future batched GPU swarms/rollouts can implement
 //! `ReasoningBackend` behind `--features gpu` without touching `inspect`,
 //! `serve`, or `chat`.
@@ -15,10 +15,13 @@ pub trait ReasoningBackend {
     fn graph(&self) -> &Graph;
     fn graph_mut(&mut self) -> &mut Graph;
     fn reset(&mut self, seed: u64);
+    fn reset_episode(&mut self) {
+        self.graph_mut().reset_episode_state();
+    }
 }
 
 /// Default single-core L1-cache-resident CPU backend (`Box<Graph>` keeps the
-/// `15,624 B` state off thread stacks).
+/// `16,592 B` state off thread stacks).
 pub struct CpuL1Backend {
     graph: Box<Graph>,
 }
@@ -27,6 +30,12 @@ impl CpuL1Backend {
     pub fn new(seed: u64) -> Self {
         Self {
             graph: Box::new(Graph::new(seed)),
+        }
+    }
+
+    pub fn new_recurrent(seed: u64) -> Self {
+        Self {
+            graph: Box::new(Graph::new_recurrent(seed)),
         }
     }
 
@@ -63,6 +72,11 @@ impl ReasoningBackend for CpuL1Backend {
     }
 
     fn reset(&mut self, seed: u64) {
-        *self.graph = Graph::new(seed);
+        let recurrent = self.graph.z_enabled;
+        *self.graph = if recurrent {
+            Graph::new_recurrent(seed)
+        } else {
+            Graph::new(seed)
+        };
     }
 }

@@ -598,20 +598,39 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     Err(e) => (err_json(&e, "verify snapshot path exists and checksum is valid"), false),
                 }
             }
+            "reset_episode" => {
+                self.backend.reset_episode();
+                (
+                    format!(
+                        "{{\"ok\":true,\"reset_episode\":true,\"z_enabled\":{}}}",
+                        self.backend.graph().z_enabled
+                    ),
+                    false,
+                )
+            }
             "reset" => {
                 let seed = val
                     .get("seed")
                     .and_then(JsonVal::as_f64)
                     .map(|v| v as u64)
                     .unwrap_or(0x5EED_0001);
+                if let Some(JsonVal::Bool(rec)) = val.get("recurrent") {
+                    self.backend.graph_mut().z_enabled = *rec;
+                }
                 self.backend.reset(seed);
-                (format!("{{\"ok\":true,\"reset\":true,\"seed\":{seed}}}"), false)
+                (
+                    format!(
+                        "{{\"ok\":true,\"reset\":true,\"seed\":{seed},\"z_enabled\":{}}}",
+                        self.backend.graph().z_enabled
+                    ),
+                    false,
+                )
             }
             "quit" => ("{\"ok\":true,\"bye\":true}".to_string(), true),
             other => (
                 err_json(
                     &format!("unknown op '{other}'"),
-                    "use predict, teach, teach_batch, bind, inspect, train, save, load, reset, or quit",
+                    "use predict, teach, teach_batch, bind, inspect, train, save, load, reset, reset_episode, or quit",
                 ),
                 false,
             ),

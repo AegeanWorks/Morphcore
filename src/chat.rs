@@ -137,6 +137,22 @@ impl<B: ReasoningBackend> ChatSession<B> {
             };
         }
 
+        if matches!(
+            lower.as_str(),
+            "reset_episode" | "/reset-episode" | "reset episode" | "new episode"
+        ) {
+            self.backend.reset_episode();
+            self.last_trace = None;
+            self.last_event = Some("reset recurrent episode state".to_string());
+            return (
+                format!(
+                    "Reset recurrent episode working memory z=[0, 0, 0, 0] (weights & skills preserved, z_enabled={}).",
+                    self.backend.graph().z_enabled
+                ),
+                false,
+            );
+        }
+
         if lower.starts_with("reset") {
             let seed = extract_numbers(trimmed)
                 .first()
@@ -389,7 +405,7 @@ fn extract_numbers(text: &str) -> Vec<f32> {
 }
 
 fn chat_help_text() -> &'static str {
-    "MorphCore Offline Chat Commands (0 GPU, <1 ms):\n  bind temp, humidity -> power     Name input features & target\n  teach [1, -1, 0.5] -> -0.5       Learn 1 example online (auto-pads to 8)\n  teach temp=30, humidity=80 -> 4  Learn using bound feature names\n  teach_file data.csv              Stream a numeric CSV file online\n  predict [1, 1, 0.8]              Predict with epistemic uncertainty\n  why                              Show exact per-node drivers of last prediction\n  explain | skills                 Inspect live DAG formulas & Skill Bank\n  train logic|math|code|all        Run live reasoning curriculum\n  save <file> | load <file>        Atomic checksummed brain snapshots\n  reset | quit                     Reset brain or exit"
+    "MorphCore Offline Chat Commands (0 GPU, <1 ms):\n  bind temp, humidity -> power     Name input features & target\n  teach [1, -1, 0.5] -> -0.5       Learn 1 example online (auto-pads to 8)\n  teach temp=30, humidity=80 -> 4  Learn using bound feature names\n  teach_file data.csv              Stream a numeric CSV file online\n  predict [1, 1, 0.8]              Predict with epistemic uncertainty\n  why                              Show exact per-node drivers of last prediction\n  explain | skills                 Inspect live DAG formulas & Skill Bank\n  train logic|math|code|all        Run live reasoning curriculum\n  save <file> | load <file>        Atomic checksummed brain snapshots\n  reset_episode | reset | quit     Clear episode memory, reset brain, or exit"
 }
 
 /// Run the interactive or piped-stdin chat loop over any `BufRead` / `Write`.

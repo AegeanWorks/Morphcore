@@ -47,13 +47,13 @@ cargo run --release -- chat --llm http://127.0.0.1:8080 --model local --load rea
 ```bash
 cargo run --release -- inspect --load reasoning_brain.mcrp
 ```
-- **Live JSONL Protocol Server (for Python / external apps)**:
+- **Live JSONL Protocol Server (for Python / external apps; supports `--recurrent` & `{"op":"reset_episode"}`)**:
 ```bash
-cargo run --release -- serve --load reasoning_brain.mcrp --save reasoning_brain.mcrp
+cargo run --release -- serve --recurrent --load reasoning_brain.mcrp --save reasoning_brain.mcrp
 ```
-- **Stream Any Numeric CSV / Univariate Time-Series**:
+- **Stream Any Numeric CSV / Univariate Time-Series (`--recurrent` supported)**:
 ```bash
-cargo run --release -- stream --file data.csv --lags 4 --save state.mcrp
+cargo run --release -- stream --file data.csv --lags 4 --recurrent --save state.mcrp
 ```
 
 ## 🧠 Architecture & Measured Results
