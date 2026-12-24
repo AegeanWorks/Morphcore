@@ -48,10 +48,15 @@ impl LatentSnapshot {
     }
 }
 
+fn z_weights_unchanged(a: &Graph, b: &Graph) -> bool {
+    a.z_w == b.z_w && a.z_gate_w == b.z_gate_w && a.z_gate_b == b.z_gate_b
+}
+
 /// Evaluate mean squared normalized error on the untouched held-out slice of `ring`.
 /// When `z_enabled`, chronologically rolls `z` in-place via `step_latent_eval` (16 B
-/// save/restore, zero heap allocation, bit-identical to full roll).
-fn eval_heldout_mse(graph: &mut Graph) -> f64 {
+/// save/restore, zero heap allocation, bit-identical to full roll). If `pre_heldout_z`
+/// is provided (valid when `z` weights match `backup`), skips the `0..start` prefix roll.
+fn eval_heldout_mse(graph: &mut Graph, pre_heldout_z: Option<[f32; LATENT_DIM]>) -> f64 {
     let len = graph.ring_len as usize;
     if len < SHADOW_WINDOW {
         return f64::INFINITY;
@@ -59,10 +64,14 @@ fn eval_heldout_mse(graph: &mut Graph) -> f64 {
     let start = len - SHADOW_WINDOW;
     if graph.z_enabled {
         let saved_z = graph.z;
-        graph.z = [0.0; LATENT_DIM];
-        for k in 0..start {
-            let s = graph.ring[ring_sample_at(graph, k)];
-            graph.step_latent_eval(&s.x);
+        if let Some(z0) = pre_heldout_z {
+            graph.z = z0;
+        } else {
+            graph.z = [0.0; LATENT_DIM];
+            for k in 0..start {
+                let s = graph.ring[ring_sample_at(graph, k)];
+                graph.step_latent_eval(&s.x);
+            }
         }
         let mut se = 0.0f64;
         for k in start..len {
@@ -108,7 +117,11 @@ fn eval_probe_mse(graph: &Graph) -> f64 {
 
 /// Micro-warmup over `ring`'s train slice (`[0..ring_len - SHADOW_WINDOW]`), never
 /// touching the held-out slice or `probe_ring`.
-fn warmup_train_slice(graph: &mut Graph, pre_train_snap: Option<&LatentSnapshot>) {
+fn warmup_train_slice(
+    graph: &mut Graph,
+    backup: &Graph,
+    pre_train_snap: Option<&LatentSnapshot>,
+) {
     let len = graph.ring_len as usize;
     if len <= SHADOW_WINDOW {
         return;
@@ -118,8 +131,8 @@ fn warmup_train_slice(graph: &mut Graph, pre_train_snap: Option<&LatentSnapshot>
     if graph.z_enabled {
         let saved = LatentSnapshot::capture(graph);
         for tick_idx in 0..MUTATION_WARMUP_TICKS {
-            if tick_idx == 0 {
-                if let Some(snap) = pre_train_snap {
+            if let Some(snap) = pre_train_snap {
+                if tick_idx == 0 || z_weights_unchanged(graph, backup) {
                     snap.restore(graph);
                 } else {
                     graph.reset_episode_state();
@@ -166,7 +179,9 @@ struct ResidualAnalysis {
     lat_reg: u8,
     lat_prod_pair: (u8, u8),
     xs: [[f32; D]; 16],
+    zs: [[f32; LATENT_DIM]; 16],
     rs: [f64; 16],
+    z_at_heldout: [f32; LATENT_DIM],
     n_cached: usize,
 }
 
@@ -213,6 +228,7 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
 
     // Track residual & sample cache for data-driven split selection (<= 16 samples).
     let mut xs = [[0.0f32; D]; 16];
+    let mut zs = [[0.0f32; LATENT_DIM]; 16];
     let mut rs = [0.0f64; 16];
     let mut n_cached = 0usize;
 
@@ -237,6 +253,7 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
         let r = (s.y - fwd.y_norm) as f64;
         if n_cached < 16 {
             xs[n_cached] = s.x;
+            zs[n_cached] = z_cur;
             rs[n_cached] = r;
             n_cached += 1;
         }
@@ -260,6 +277,7 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
             }
         }
     }
+    let z_at_heldout = graph.z;
     if graph.z_enabled {
         graph.z = saved_z;
     }
@@ -402,7 +420,9 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
         lat_reg: best_lat_reg,
         lat_prod_pair: best_lat_prod,
         xs,
+        zs,
         rs,
+        z_at_heldout,
         n_cached,
     }
 }
@@ -449,18 +469,24 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     // Heap-allocated Copy snapshot (prevents stack blowup; covers embedded SkillBank).
     let backup = Box::new(*graph);
 
-    // Re-score no-op baseline on held-out slice; evaluate probe_ring lazily only if
-    // a candidate beats held-out MSE and needs probe retention checking.
-    let base_held = eval_heldout_mse(graph);
+    // Analyze train-slice residuals first so `z_at_heldout` is available for `base_held`.
+    let ra = analyze_residuals(graph);
+    let base_held = eval_heldout_mse(
+        graph,
+        if backup.z_enabled {
+            Some(ra.z_at_heldout)
+        } else {
+            None
+        },
+    );
     if !base_held.is_finite() || base_held <= 1e-6 {
         return false;
     }
     let is_shift = backup.cusum >= crate::detector::CUSUM_THRESHOLD;
     let mut base_probe_cache: Option<f64> = None;
 
-    let ra = analyze_residuals(graph);
-    // Pre-compute the exact `0..start` recurrent prefix state once for warmup tick 0
-    // across all candidates (bit-identical, eliminates 7x redundant prefix rolls).
+    // Pre-compute the exact `0..start` recurrent prefix state once for warmup ticks
+    // across all candidates (bit-identical, eliminates redundant prefix rolls).
     let pre_train_snap = if backup.z_enabled {
         let len = graph.ring_len as usize;
         let train_len = len.saturating_sub(SHADOW_WINDOW);
@@ -481,8 +507,10 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     let feat_pair = ra.feat_pair;
     let err_centroid = ra.err_centroid;
     let cached_xs = &ra.xs[..ra.n_cached];
+    let cached_zs = &ra.zs[..ra.n_cached];
     let cached_rs = &ra.rs[..ra.n_cached];
-    let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0 && !backup.z_enabled;
+    let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0;
+    let can_use_bank_cache = can_use_cache && !backup.z_enabled;
     let num_cands: u8 = if backup.z_enabled { 7 } else { 5 };
 
     let mut best_graph: Option<Box<Graph>> = None;
@@ -507,6 +535,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                         [PortRef::Raw(prod_pair.0), PortRef::Raw(prod_pair.1)],
                         err_centroid,
                         cached_xs,
+                        cached_zs,
                         cached_rs,
                     )
                     .is_some()
@@ -531,6 +560,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                         [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
                         err_centroid,
                         cached_xs,
+                        cached_zs,
                         cached_rs,
                     )
                     .is_some()
@@ -590,7 +620,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 // Candidate 3: Residual-guided Skill Bank recall (when populated).
                 if graph.skill_count > 0 {
                     dirty = true;
-                    if can_use_cache {
+                    if can_use_bank_cache {
                         recall_best_by_residual_cached(graph, &err_centroid, cached_xs, cached_rs)
                             .is_some()
                     } else {
@@ -646,6 +676,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                             [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
                             err_centroid,
                             cached_xs,
+                            cached_zs,
                             cached_rs,
                         )
                         .is_some()
@@ -668,20 +699,33 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 dirty = true;
                 let r0 = ra.lat_reg;
                 let r1 = (r0 + 1) % (LATENT_DIM as u8);
-                make_room_if_full(graph)
-                    && spawn_feature(
+                if can_use_cache {
+                    spawn_feature_with_residuals(
                         graph,
                         BasisId::Linear,
                         [PortRef::Latent(r0), PortRef::Latent(r1)],
                         err_centroid,
+                        cached_xs,
+                        cached_zs,
+                        cached_rs,
                     )
                     .is_some()
+                } else {
+                    make_room_if_full(graph)
+                        && spawn_feature(
+                            graph,
+                            BasisId::Linear,
+                            [PortRef::Latent(r0), PortRef::Latent(r1)],
+                            err_centroid,
+                        )
+                        .is_some()
+                }
             }
             _ => {
                 // Candidate 6 (recurrent only): Temporal product `Product(z_r, x_f)`.
                 dirty = true;
-                make_room_if_full(graph)
-                    && spawn_feature(
+                if can_use_cache {
+                    spawn_feature_with_residuals(
                         graph,
                         BasisId::Product,
                         [
@@ -689,8 +733,24 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                             PortRef::Raw(ra.lat_prod_pair.1),
                         ],
                         err_centroid,
+                        cached_xs,
+                        cached_zs,
+                        cached_rs,
                     )
                     .is_some()
+                } else {
+                    make_room_if_full(graph)
+                        && spawn_feature(
+                            graph,
+                            BasisId::Product,
+                            [
+                                PortRef::Latent(ra.lat_prod_pair.0),
+                                PortRef::Raw(ra.lat_prod_pair.1),
+                            ],
+                            err_centroid,
+                        )
+                        .is_some()
+                }
             }
         };
 
@@ -698,8 +758,13 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
             continue;
         }
 
-        warmup_train_slice(graph, pre_train_snap.as_ref());
-        let cand_held = eval_heldout_mse(graph);
+        warmup_train_slice(graph, &backup, pre_train_snap.as_ref());
+        let pre_held_z = if backup.z_enabled && z_weights_unchanged(graph, &backup) {
+            Some(ra.z_at_heldout)
+        } else {
+            None
+        };
+        let cand_held = eval_heldout_mse(graph, pre_held_z);
 
         // MDL / Occam's Razor complexity penalty scaled by added structural nodes
         // (1 node: 1.00, 2-node new split: 1.05, 3-node depth-2 chain: 1.11).

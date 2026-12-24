@@ -72,18 +72,19 @@ pub fn spawn_feature(
     Some(idx)
 }
 
-/// Spawn a raw-port feature node using precomputed `(xs, rs)` train-slice residuals
-/// (avoids re-running 16 `forward()` passes inside `try_mutate`; 100% bit-identical
-/// when `graph` matches the backup from which `(xs, rs)` were computed).
+/// Spawn a `Raw`/`Latent` depth-0 feature node using precomputed `(xs, zs, rs)`
+/// train-slice residuals (avoids re-running 16 `forward()` + latent prefix rolls inside
+/// `try_mutate`; 100% bit-identical when `graph` matches the backup).
 pub fn spawn_feature_with_residuals(
     graph: &mut Graph,
     basis: BasisId,
     ports: [PortRef; FANIN],
     centroid: [f32; D],
     xs: &[[f32; D]],
+    zs: &[[f32; LATENT_DIM]],
     rs: &[f64],
 ) -> Option<usize> {
-    if !matches!(ports[0], PortRef::Raw(_)) || !matches!(ports[1], PortRef::Raw(_)) {
+    if matches!(ports[0], PortRef::Node(_)) || matches!(ports[1], PortRef::Node(_)) {
         return spawn_feature(graph, basis, ports, centroid);
     }
     let idx = graph.alloc_node()?;
@@ -106,24 +107,23 @@ pub fn spawn_feature_with_residuals(
         };
     }
 
-    let f0 = match ports[0] {
-        PortRef::Raw(f) => (f as usize).min(D - 1),
-        PortRef::Node(_) | PortRef::Latent(_) => 0,
-    };
-    let f1 = match ports[1] {
-        PortRef::Raw(f) => (f as usize).min(D - 1),
-        PortRef::Node(_) | PortRef::Latent(_) => 0,
-    };
-
     let mut num = [0.0f64; FANIN + 1];
     let mut den = [RIDGE_LAMBDA as f64; FANIN + 1];
     let mut sum_act_r = 0.0f64;
     let mut sum_act2 = RIDGE_LAMBDA as f64;
-    let n_samples = xs.len().min(rs.len());
+    let n_samples = xs.len().min(rs.len()).min(zs.len());
 
     for k in 0..n_samples {
-        let v0 = xs[k][f0] as f64;
-        let v1 = xs[k][f1] as f64;
+        let v0 = match ports[0] {
+            PortRef::Raw(f) => xs[k][(f as usize).min(D - 1)] as f64,
+            PortRef::Latent(reg) => zs[k][(reg as usize).min(LATENT_DIM - 1)] as f64,
+            PortRef::Node(_) => 0.0,
+        };
+        let v1 = match ports[1] {
+            PortRef::Raw(f) => xs[k][(f as usize).min(D - 1)] as f64,
+            PortRef::Latent(reg) => zs[k][(reg as usize).min(LATENT_DIM - 1)] as f64,
+            PortRef::Node(_) => 0.0,
+        };
         let r = rs[k];
         match basis {
             BasisId::Linear => {
