@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798133269.66712,
+    "lease_until": 1798133346.57319,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
     "status": "in_progress",
     "task_id": "morphcore-recurrent-memory-v1",
-    "updated_at": 1798126069.66712,
+    "updated_at": 1798126146.57319,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,31 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/4] Build 2-Layer Split-Brain Communication System: M1 backend.rs + inspect.rs (DAG/Skill Bank formula narrator & exact attribution), M2 serve.rs (zero-dep JSONL protocol), M3 chat.rs (offline zero-GPU English REPL), M4 llm_bridge.rs (optional pure-std HTTP/1.1 local-LLM voice box + README)",
-      "files_affected": [],
-      "head": "47ea96a487cd5c2a022afcb53c1dd2636f435d11",
-      "impact_assessment": {
-        "benefits": "Direct LLM-like interaction with MorphCore's real 15.6 KB self-reshaping brain, exact raw-space attribution, and GPU-ready ReasoningBackend boundary (+0 B Graph state)",
-        "mitigation": "Verified per milestone with dedicated unit tests, latency gates, 5/5 AIKit gates, and full 4-suite Before/After benchmark regression checks",
-        "risks": "Contract: new CLI subcommands only (existing CLI untouched); Dependency: zero new crates; Concurrency: single-threaded; State: Graph layout strictly unchanged (15624 B)",
-        "why": "Enable human-readable math/English inspection, external app JSONL serving, offline zero-GPU conversational chat, and optional local-LLM voice box without adding any runtime dependencies or Graph bytes"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "775c199cc1434a5ee267d9820649242e2200906a1b6a7d84818dc496f6dd0626",
-      "status": "in_progress",
-      "task_id": "morphcore-comm-layer-v1",
-      "timestamp": 1798004106.96336,
-      "timestamp_str": "2026-12-23 08:35:06",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -436,6 +411,25 @@
       "task_id": "morphcore-recurrent-memory-v1",
       "timestamp": 1798126069.66712,
       "timestamp_str": "2026-12-24 18:27:49",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "M2 complete: implemented fwd.selected-gated upstream_z and exact diagonal-RTRL BPTT updates for z_w/z_gate_w/z_gate_b in src/learner.rs + 36th multi-step lag test (>5x lower MSE than stateless NLMS); 5/5 gates pass",
+      "files_affected": [],
+      "head": "03654131c0b8f71b49899342fdd96727b47e3754",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-recurrent-memory-v1",
+      "timestamp": 1798126146.57319,
+      "timestamp_str": "2026-12-24 18:29:06",
       "workspaces": [
         {
           "name": "morphcore",

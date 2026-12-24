@@ -1392,3 +1392,60 @@ fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
     let _ = std::fs::remove_file(&bad);
     let _ = std::fs::remove_dir(&dir);
 }
+
+#[test]
+fn m2_diagonal_rtrl_learns_multi_step_lag_dependency() {
+    use morphcore::baselines::FixedNlmsBaseline;
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::plasticity::spawn_feature;
+
+    let mut g = Graph::new_recurrent(0xA2_8977);
+    // Attach latent readout nodes for z0..z3 so diagonal-RTRL can shape recurrent dynamics.
+    let _ = spawn_feature(
+        &mut g,
+        BasisId::Linear,
+        [PortRef::Latent(0), PortRef::Latent(1)],
+        [0.0; D],
+    )
+    .unwrap();
+    let _ = spawn_feature(
+        &mut g,
+        BasisId::Linear,
+        [PortRef::Latent(2), PortRef::Latent(3)],
+        [0.0; D],
+    )
+    .unwrap();
+
+    let mut nlms = FixedNlmsBaseline::default();
+    let mut rng = SplitMix64::new(70707);
+    let mut s_prev1 = 0.0f32;
+    let mut s_prev2 = 0.0f32;
+    let mut mc_se = 0.0f64;
+    let mut lin_se = 0.0f64;
+    let mut eval_n = 0u64;
+
+    for t in 0..600 {
+        let s_cur = rng.next_f32_signed();
+        let x = [s_cur, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        // Purely historical target: strictly independent of x_t = s_cur!
+        let y = 0.9 * s_prev1 - 0.5 * s_prev2;
+        if t >= 350 {
+            let em = (y - g.predict(&x)) as f64;
+            let el = (y - nlms.predict(&x)) as f64;
+            mc_se += em * em;
+            lin_se += el * el;
+            eval_n += 1;
+        }
+        g.update(&x, y);
+        nlms.update(&x, y);
+        s_prev2 = s_prev1;
+        s_prev1 = s_cur;
+    }
+
+    let mc_mse = mc_se / (eval_n as f64);
+    let lin_mse = lin_se / (eval_n as f64);
+    assert!(
+        mc_mse < lin_mse * 0.20,
+        "Recurrent diagonal-RTRL MSE {mc_mse:.4} must crush stateless NLMS {lin_mse:.4} by >5x"
+    );
+}

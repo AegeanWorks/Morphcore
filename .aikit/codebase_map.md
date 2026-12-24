@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `28`
 - **Total Rust Types**: `43`
 - **Total Rust Public Functions**: `105`
-- **Total Rust Source Lines**: `7099`
+- **Total Rust Source Lines**: `7174`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`2` module(s)), rust (`23` module(s))
@@ -86,7 +86,7 @@
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (653 lines)
+### `src/learner.rs` (728 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `step_latent`, `seed_centroids_if_needed`

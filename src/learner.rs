@@ -265,6 +265,7 @@ impl Graph {
 
         // 1. Reverse-topological gradient accumulation (depth 2 -> 1 -> 0).
         let mut upstream = [0.0f32; MAX_NODES];
+        let mut upstream_z = [0.0f64; LATENT_DIM];
         let mut phi = [[0.0f32; FANIN + 1]; MAX_NODES];
 
         let backbone_only = (self.node_count as usize) <= BACKBONE_NODES;
@@ -295,17 +296,31 @@ impl Graph {
                     phi[i][0] = u * prod;
                     phi[i][1] = 0.0;
                     phi[i][2] = u;
-                    if let PortRef::Node(src) = n.ports[0] {
-                        let s = src as usize;
-                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
-                            upstream[s] += u * n.w[0] * v1;
+                    match n.ports[0] {
+                        PortRef::Node(src) => {
+                            let s = src as usize;
+                            if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                                upstream[s] += u * n.w[0] * v1;
+                            }
                         }
+                        PortRef::Latent(reg) => {
+                            upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                                (u * n.w[0] * v1) as f64;
+                        }
+                        PortRef::Raw(_) => {}
                     }
-                    if let PortRef::Node(src) = n.ports[1] {
-                        let s = src as usize;
-                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
-                            upstream[s] += u * n.w[0] * v0;
+                    match n.ports[1] {
+                        PortRef::Node(src) => {
+                            let s = src as usize;
+                            if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                                upstream[s] += u * n.w[0] * v0;
+                            }
                         }
+                        PortRef::Latent(reg) => {
+                            upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                                (u * n.w[0] * v0) as f64;
+                        }
+                        PortRef::Raw(_) => {}
                     }
                     continue;
                 }
@@ -314,18 +329,32 @@ impl Graph {
                 phi[i][1] = u * ds1 * v1;
                 phi[i][2] = u * db;
 
-                // Propagate downstream to input nodes.
-                if let PortRef::Node(src) = n.ports[0] {
-                    let s = src as usize;
-                    if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
-                        upstream[s] += u * ds0 * n.w[0];
+                // Propagate downstream to input nodes and recurrent latent registers.
+                match n.ports[0] {
+                    PortRef::Node(src) => {
+                        let s = src as usize;
+                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                            upstream[s] += u * ds0 * n.w[0];
+                        }
                     }
+                    PortRef::Latent(reg) => {
+                        upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                            (u * ds0 * n.w[0]) as f64;
+                    }
+                    PortRef::Raw(_) => {}
                 }
-                if let PortRef::Node(src) = n.ports[1] {
-                    let s = src as usize;
-                    if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
-                        upstream[s] += u * ds1 * n.w[1];
+                match n.ports[1] {
+                    PortRef::Node(src) => {
+                        let s = src as usize;
+                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                            upstream[s] += u * ds1 * n.w[1];
+                        }
                     }
+                    PortRef::Latent(reg) => {
+                        upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                            (u * ds1 * n.w[1]) as f64;
+                    }
+                    PortRef::Raw(_) => {}
                 }
             }
         }
@@ -426,6 +455,52 @@ impl Graph {
             n.last_active_tick = tick;
             n.err_ema = 0.9 * n.err_ema + 0.1 * err2;
             n.baseline_err_ema = 0.98 * n.baseline_err_ema + 0.02 * err2;
+        }
+
+        // 4. Diagonal-RTRL recurrent update for `z_w`, `z_gate_w`, and `z_gate_b`
+        //    (strictly gated by `self.z_enabled` -> 0 ns overhead on stateless graphs).
+        if self.z_enabled {
+            for reg in 0..LATENT_DIM {
+                let uz = upstream_z[reg];
+                if !uz.is_finite() || uz.abs() <= 1e-12 {
+                    continue;
+                }
+                let grad_z = (-r * uz).clamp(-(G_MAX as f64), G_MAX as f64);
+                let mut z_energy = 1.0f64;
+                for j in 0..LATENT_IN {
+                    let ew = self.z_elig_w[reg][j] as f64;
+                    let eg = self.z_elig_g[reg][j] as f64;
+                    z_energy += ew * ew + eg * eg;
+                }
+                let step_z = 0.25 / z_energy.max(1.0);
+                let backup_w = self.z_w[reg];
+                let backup_gw = self.z_gate_w[reg];
+                let backup_gb = self.z_gate_b[reg];
+                let mut poisoned = false;
+
+                for j in 0..LATENT_IN {
+                    let wn = (self.z_w[reg][j] as f64) - step_z * grad_z * (self.z_elig_w[reg][j] as f64);
+                    let gwn = (self.z_gate_w[reg][j] as f64)
+                        - step_z * grad_z * (self.z_elig_g[reg][j] as f64);
+                    if !wn.is_finite() || !gwn.is_finite() {
+                        poisoned = true;
+                        break;
+                    }
+                    self.z_w[reg][j] = (wn as f32).clamp(-W_MAX, W_MAX);
+                    self.z_gate_w[reg][j] = (gwn as f32).clamp(-W_MAX, W_MAX);
+                }
+                let gbn = (self.z_gate_b[reg] as f64)
+                    - step_z * grad_z * (self.z_elig_g[reg][D + LATENT_DIM] as f64);
+                if poisoned || !gbn.is_finite() {
+                    self.z_w[reg] = backup_w;
+                    self.z_gate_w[reg] = backup_gw;
+                    self.z_gate_b[reg] = backup_gb;
+                    self.z_elig_w[reg] = [0.0; LATENT_IN];
+                    self.z_elig_g[reg] = [0.0; LATENT_IN];
+                } else {
+                    self.z_gate_b[reg] = (gbn as f32).clamp(-3.0, 3.0);
+                }
+            }
         }
     }
 
