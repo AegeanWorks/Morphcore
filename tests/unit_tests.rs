@@ -1812,3 +1812,69 @@ fn p2_m4_serve_and_inspect_multi_output_end_to_end() {
     assert_eq!(srv.backend.graph().head_dim, 4);
     assert!(srv.backend.graph().z_enabled);
 }
+
+#[test]
+fn p3_m1_stream_bom_missing_policies_and_multi_head() {
+    use morphcore::graph::Graph;
+    use morphcore::stream::{run_stream, run_stream_with_policy, MissingPolicy};
+    use std::io::Cursor;
+
+    // UTF-8 BOM on first row + missing cells (NaN, empty) + invalid row.
+    let mut csv = String::from("\u{feff}1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0,9.0\n");
+    csv.push_str("bad,row,here\n");
+    csv.push_str("1.5,NaN,3.5,4.5,5.5,6.5,7.5,8.5,9.5\n");
+    csv.push_str("2.0,,4.0,5.0,6.0,7.0,8.0,9.0,10.0\n");
+
+    let mut g_skip = Graph::new(0x31);
+    let s_skip = run_stream(&mut g_skip, Cursor::new(csv.as_bytes()), 0).unwrap();
+    assert_eq!(s_skip.rows, 1, "BOM row must parse; missing rows skipped");
+    assert_eq!(s_skip.skipped_bad, 3);
+    assert_eq!(s_skip.missing_imputed, 0);
+
+    for (policy, seed) in [(MissingPolicy::Hold, 0x32), (MissingPolicy::Mean, 0x33)] {
+        let mut g = Graph::new(seed);
+        let s = run_stream_with_policy(&mut g, Cursor::new(csv.as_bytes()), 0, policy).unwrap();
+        assert_eq!(s.rows, 3, "{policy:?} must keep rows with imputed cells");
+        assert_eq!(s.skipped_bad, 1, "only malformed row skipped");
+        assert_eq!(s.missing_imputed, 2);
+        assert!(s.mean_mse.is_finite());
+    }
+
+    // Lag-window series with a NaN: Skip drops it, Hold carries the previous value forward.
+    let series = "1.0\n2.0\nNaN\n3.0\n4.0\n5.0\n6.0\n";
+    let mut g_ls = Graph::new(0x34);
+    let s_ls = run_stream(&mut g_ls, Cursor::new(series.as_bytes()), 4).unwrap();
+    assert_eq!((s_ls.rows, s_ls.skipped_bad, s_ls.missing_imputed), (2, 1, 0));
+    let mut g_lh = Graph::new(0x34);
+    let s_lh = run_stream_with_policy(
+        &mut g_lh,
+        Cursor::new(series.as_bytes()),
+        4,
+        MissingPolicy::Hold,
+    )
+    .unwrap();
+    assert_eq!((s_lh.rows, s_lh.skipped_bad, s_lh.missing_imputed), (3, 0, 1));
+    assert!(s_lh.mean_mse.is_finite());
+
+    // Multi-head tabular rows: D=8 features + K=3 targets; scalar-width rows are skipped.
+    let mut multi = String::new();
+    for t in 0..160 {
+        let tf = t as f32;
+        let a = (tf * 0.17).sin();
+        let b = (tf * 0.11).cos();
+        let c = (tf * 0.23).sin();
+        let y0 = 0.8 * a - 0.5 * b;
+        let y1 = a * b;
+        let y2 = c.abs();
+        multi.push_str(&format!(
+            "{a:.4},{b:.4},{c:.4},0.1,-0.2,0.3,0.0,0.4,{y0:.4},{y1:.4},{y2:.4}\n"
+        ));
+    }
+    multi.push_str("0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9\n");
+    let mut gm = Graph::new_multi(0x35, 3);
+    let sm = run_stream(&mut gm, Cursor::new(multi.as_bytes()), 0).unwrap();
+    assert_eq!(sm.rows, 160);
+    assert_eq!(sm.skipped_bad, 1);
+    assert!(sm.mean_mse.is_finite() && sm.mean_mse < 0.5, "multi-head MSE {}", sm.mean_mse);
+    assert!(gm.tick >= 160);
+}

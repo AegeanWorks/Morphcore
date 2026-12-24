@@ -14,23 +14,51 @@ use morphcore::pomdp::run_pomdp_suite;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
-use morphcore::stream::run_stream;
+use morphcore::stream::{run_stream_with_policy, MissingPolicy};
 use morphcore::world::{run_causal_invariance_benchmark, run_physics_flip_benchmark};
+use morphcore::MAX_HEADS;
 
 fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
     println!("  morphcore bench");
-    println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--recurrent] [--load <snap>] [--save <snap>]");
+    println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore world");
     println!("  morphcore fsm");
     println!("  morphcore memory");
     println!("  morphcore plan");
     println!("  morphcore inspect [--load <snap>] [--json]");
-    println!("  morphcore serve [--recurrent] [--load <snap>] [--save <snap>]");
-    println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
-    println!("  morphcore stream [--file <path>] [--lags <1..8>] [--recurrent] [--load <snap>] [--save <snap>]");
+    println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
+    println!("  morphcore chat [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
+    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
+}
+
+fn build_graph(seed: u64, recurrent: bool, head_dim: u8) -> Box<Graph> {
+    let k = (head_dim as usize).clamp(1, MAX_HEADS) as u8;
+    Box::new(if k > 1 {
+        if recurrent {
+            Graph::new_recurrent_multi(seed, k)
+        } else {
+            Graph::new_multi(seed, k)
+        }
+    } else if recurrent {
+        Graph::new_recurrent(seed)
+    } else {
+        Graph::new(seed)
+    })
+}
+
+fn check_loaded_head_dim(loaded: &Graph, explicit: Option<u8>) -> Result<(), String> {
+    if let Some(h) = explicit {
+        if loaded.head_dim != h {
+            return Err(format!(
+                "Snapshot head_dim={} does not match --head-dim {}.\nWhy: saved readout weights target {} output(s).\nFix: omit --head-dim or load a matching snapshot.",
+                loaded.head_dim, h, loaded.head_dim
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn run_train_cli(args: &[String]) -> i32 {
@@ -40,6 +68,7 @@ fn run_train_cli(args: &[String]) -> i32 {
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
     let mut recurrent = false;
+    let mut head_dim_opt: Option<u8> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -85,6 +114,16 @@ fn run_train_cli(args: &[String]) -> i32 {
                 save_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
+            "--head-dim" if i + 1 < args.len() => {
+                match args[i + 1].parse::<u8>() {
+                    Ok(v) if (1..=MAX_HEADS as u8).contains(&v) => head_dim_opt = Some(v),
+                    _ => {
+                        eprintln!("Invalid --head-dim value.\nWhy: must be an integer in 1..={}.\nFix: pass e.g. --head-dim 3.", MAX_HEADS);
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
             "--recurrent" => {
                 recurrent = true;
                 i += 1;
@@ -99,6 +138,10 @@ fn run_train_cli(args: &[String]) -> i32 {
     let mut graph = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
+                if let Err(e) = check_loaded_head_dim(&g, head_dim_opt) {
+                    eprintln!("{e}");
+                    return 2;
+                }
                 if recurrent {
                     g.z_enabled = true;
                 }
@@ -109,11 +152,7 @@ fn run_train_cli(args: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => Box::new(if recurrent {
-            Graph::new_recurrent(0x5EED_0001)
-        } else {
-            Graph::new(0x5EED_0001)
-        }),
+        None => build_graph(0x5EED_0001, recurrent, head_dim_opt.unwrap_or(1)),
     };
 
     let summary = train_reasoning_curriculum(&mut graph, suite, rounds, samples, 256);
@@ -166,6 +205,8 @@ fn run_stream_cli(args: &[String]) -> i32 {
     let mut save_path: Option<PathBuf> = None;
     let mut lags: usize = 0;
     let mut recurrent = false;
+    let mut head_dim_opt: Option<u8> = None;
+    let mut missing_policy = MissingPolicy::Skip;
 
     let mut i = 0;
     while i < args.len() {
@@ -192,6 +233,28 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 }
                 i += 2;
             }
+            "--missing" if i + 1 < args.len() => {
+                missing_policy = match args[i + 1].as_str() {
+                    "skip" => MissingPolicy::Skip,
+                    "hold" => MissingPolicy::Hold,
+                    "mean" => MissingPolicy::Mean,
+                    other => {
+                        eprintln!("Unknown --missing policy '{other}'.\nWhy: must be skip, hold, or mean.\nFix: pass e.g. --missing hold.");
+                        return 2;
+                    }
+                };
+                i += 2;
+            }
+            "--head-dim" if i + 1 < args.len() => {
+                match args[i + 1].parse::<u8>() {
+                    Ok(v) if (1..=MAX_HEADS as u8).contains(&v) => head_dim_opt = Some(v),
+                    _ => {
+                        eprintln!("Invalid --head-dim value.\nWhy: must be an integer in 1..={}.\nFix: pass e.g. --head-dim 3.", MAX_HEADS);
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
             "--recurrent" => {
                 recurrent = true;
                 i += 1;
@@ -206,6 +269,10 @@ fn run_stream_cli(args: &[String]) -> i32 {
     let mut graph = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
+                if let Err(e) = check_loaded_head_dim(&g, head_dim_opt) {
+                    eprintln!("{e}");
+                    return 2;
+                }
                 if recurrent {
                     g.z_enabled = true;
                 }
@@ -216,16 +283,20 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => Box::new(if recurrent {
-            Graph::new_recurrent(0x5EED_0001)
-        } else {
-            Graph::new(0x5EED_0001)
-        }),
+        None => build_graph(0x5EED_0001, recurrent, head_dim_opt.unwrap_or(1)),
     };
+
+    if lags > 0 && graph.head_dim > 1 {
+        eprintln!(
+            "--lags cannot be combined with multi-head head_dim={}.\nWhy: lag windows are univariate (head 0 only).\nFix: omit --lags or use --head-dim 1.",
+            graph.head_dim
+        );
+        return 2;
+    }
 
     let summary = match file_path {
         Some(ref p) => match File::open(p) {
-            Ok(f) => run_stream(&mut graph, BufReader::new(f), lags),
+            Ok(f) => run_stream_with_policy(&mut graph, BufReader::new(f), lags, missing_policy),
             Err(e) => {
                 eprintln!("Failed to open stream file: {e}\nWhy: file could not be read.\nFix: check path '{}'.", p.display());
                 return 1;
@@ -233,7 +304,7 @@ fn run_stream_cli(args: &[String]) -> i32 {
         },
         None => {
             let stdin = io::stdin();
-            run_stream(&mut graph, stdin.lock(), lags)
+            run_stream_with_policy(&mut graph, stdin.lock(), lags, missing_policy)
         }
     };
 
@@ -246,10 +317,12 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 }
             }
             println!(
-                "rows={} skipped={} mse={:.5} nodes={} mutations={} skills={} elapsed={:.2}ms state={}B",
+                "rows={} skipped={} imputed={} mse={:.5} heads={} nodes={} mutations={} skills={} elapsed={:.2}ms state={}B",
                 s.rows,
                 s.skipped_bad,
+                s.missing_imputed,
                 s.mean_mse,
+                graph.head_dim,
                 s.final_nodes,
                 s.committed_mutations,
                 s.skill_count,
@@ -315,6 +388,7 @@ fn run_serve_cli(args: &[String]) -> i32 {
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
     let mut recurrent = false;
+    let mut head_dim_opt: Option<u8> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -325,6 +399,16 @@ fn run_serve_cli(args: &[String]) -> i32 {
             }
             "--save" if i + 1 < args.len() => {
                 save_path = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--head-dim" if i + 1 < args.len() => {
+                match args[i + 1].parse::<u8>() {
+                    Ok(v) if (1..=MAX_HEADS as u8).contains(&v) => head_dim_opt = Some(v),
+                    _ => {
+                        eprintln!("Invalid --head-dim value.\nWhy: must be an integer in 1..={}.\nFix: pass e.g. --head-dim 3.", MAX_HEADS);
+                        return 2;
+                    }
+                }
                 i += 2;
             }
             "--recurrent" => {
@@ -341,6 +425,10 @@ fn run_serve_cli(args: &[String]) -> i32 {
     let backend = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
+                if let Err(e) = check_loaded_head_dim(&g, head_dim_opt) {
+                    eprintln!("{e}");
+                    return 2;
+                }
                 if recurrent {
                     g.z_enabled = true;
                 }
@@ -351,13 +439,11 @@ fn run_serve_cli(args: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => {
-            if recurrent {
-                CpuL1Backend::new_recurrent(0x5EED_0001)
-            } else {
-                CpuL1Backend::new(0x5EED_0001)
-            }
-        }
+        None => CpuL1Backend::from_graph(build_graph(
+            0x5EED_0001,
+            recurrent,
+            head_dim_opt.unwrap_or(1),
+        )),
     };
 
     let mut session = ServeSession::new(backend);
@@ -387,6 +473,7 @@ fn run_chat_cli(args: &[String]) -> i32 {
     let mut llm_model = "local".to_string();
     let mut quiet = false;
     let mut recurrent = false;
+    let mut head_dim_opt: Option<u8> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -407,6 +494,16 @@ fn run_chat_cli(args: &[String]) -> i32 {
                 llm_model = args[i + 1].clone();
                 i += 2;
             }
+            "--head-dim" if i + 1 < args.len() => {
+                match args[i + 1].parse::<u8>() {
+                    Ok(v) if (1..=MAX_HEADS as u8).contains(&v) => head_dim_opt = Some(v),
+                    _ => {
+                        eprintln!("Invalid --head-dim value.\nWhy: must be an integer in 1..={}.\nFix: pass e.g. --head-dim 3.", MAX_HEADS);
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
             "--quiet" => {
                 quiet = true;
                 i += 1;
@@ -425,6 +522,10 @@ fn run_chat_cli(args: &[String]) -> i32 {
     let backend = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
+                if let Err(e) = check_loaded_head_dim(&g, head_dim_opt) {
+                    eprintln!("{e}");
+                    return 2;
+                }
                 if recurrent {
                     g.z_enabled = true;
                 }
@@ -435,13 +536,11 @@ fn run_chat_cli(args: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => {
-            if recurrent {
-                CpuL1Backend::new_recurrent(0x5EED_0001)
-            } else {
-                CpuL1Backend::new(0x5EED_0001)
-            }
-        }
+        None => CpuL1Backend::from_graph(build_graph(
+            0x5EED_0001,
+            recurrent,
+            head_dim_opt.unwrap_or(1),
+        )),
     };
 
     let mut session = ChatSession::new(backend);

@@ -13,9 +13,9 @@
 - **Total Python Top-Level Functions**: `1`
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
-- **Total Rust Types**: `45`
-- **Total Rust Public Functions**: `126`
-- **Total Rust Source Lines**: `9415`
+- **Total Rust Types**: `46`
+- **Total Rust Public Functions**: `127`
+- **Total Rust Source Lines**: `9685`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`2` module(s)), rust (`25` module(s))
@@ -105,7 +105,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (659 lines)
+### `src/main.rs` (758 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -149,10 +149,10 @@
 > CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
 - **Functions**: `save_snapshot_atomic`, `load_snapshot`
 
-### `src/stream.rs` (124 lines)
+### `src/stream.rs` (295 lines)
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
-- **Types**: `StreamSummary`
-- **Functions**: `run_stream`
+- **Types**: `MissingPolicy`, `StreamSummary`
+- **Functions**: `run_stream`, `run_stream_with_policy`
 
 ### `src/world.rs` (313 lines)
 > Multi-head `WorldModel<S>` physics dynamics engine, microsecond MPC lookahead planner,

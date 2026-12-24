@@ -1,23 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1798136976.87391,
-    "completed_head": "72bf61d80f3dafe7d7f83251de18d3df9b165cf3",
-    "completed_tree": "2b9c0623ab7b96fa77919de7b2ff4a48f9fd64df",
-    "continuations": [
-      {
-        "agent": "kilo",
-        "at": 1798136971.87126,
-        "from": "antigravity:eb34c86e"
-      }
-    ],
+    "active_phase": 4,
+    "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798144171.87126,
+    "lease_until": 1798147087.51856,
     "owner": "kilo",
-    "started_by": "antigravity:eb34c86e",
-    "status": "completed",
-    "task_id": "morphcore-multi-output-planning-v1",
-    "updated_at": 1798136971.87126,
+    "started_by": "kilo",
+    "status": "in_progress",
+    "task_id": "morphcore-real-world-telemetry-v1",
+    "updated_at": 1798139887.51856,
     "workspaces": [
       {
         "name": "morphcore",
@@ -26,50 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/2] Prepare morphcore for clean public GitHub release: ignore *.mcrp.schema and task_ledger_archive.jsonl, approve & apply brand assets, set project topics, generate codebase_map.md, pass check --strict, and publish publicly",
-      "files_affected": [],
-      "head": "1175c3612e6f1a3fe8aa8be0b53268f8acd73c7a",
-      "impact_assessment": {
-        "benefits": "100% delivery-ready public GitHub repository passing aikit check --strict and zero secret/hygiene warnings",
-        "mitigation": "Verified via aikit check morphcore --strict, full 4-suite benchmarks, and aikit publish morphcore --public --dry-run before actual push",
-        "risks": "Contract: none; Dependency: none; Concurrency: single-threaded; State: Graph unchanged (15624 B)",
-        "why": "User requested public push; dry-run publish flagged unreviewed brand assets, missing codebase_map.md, default topics, and untracked local artifacts"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "54c5ea2d25d89e05b374e2478e318ace3f2b5c87d3e6549afd788a336d006ab0",
-      "status": "in_progress",
-      "task_id": "morphcore-public-release-v1",
-      "timestamp": 1798016249.07694,
-      "timestamp_str": "2026-12-23 11:57:29",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "Approved brand assets, applied README branding, recorded GitHub topics, generated codebase_map.md, updated .gitignore for schema sidecars; ready for strict check and public publish",
-      "files_affected": [],
-      "head": "1175c3612e6f1a3fe8aa8be0b53268f8acd73c7a",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-public-release-v1",
-      "timestamp": 1798016284.80085,
-      "timestamp_str": "2026-12-23 11:58:04",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "delivery": {
@@ -428,6 +375,55 @@
       "task_id": "morphcore-multi-output-planning-v1",
       "timestamp": 1798136976.87391,
       "timestamp_str": "2026-12-24 21:29:36"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/4] M1: BOM-safe missing-value-policy (skip/hold/mean) and multi-head CSV streaming plus --head-dim/--missing CLI flags. [2/4] M2: Partial-feature serve protocol (null/omitted -> online-mean imputation) and single-pass inspect/serve prediction trace. [3/4] M3: Real-world telemetry benchmark suite (morphcore telemetry) with scale-normalized linear baselines. [4/4] M4: Thin zero-dep Python client (morphcore_client.py), README sync, 5/5 strict gates.",
+      "files_affected": [],
+      "head": "ff83f928a4b7ce5aee0400975ad41c76864127ce",
+      "impact_assessment": {
+        "benefits": "Stream and serve become robust to real telemetry ingestion (missing values, BOM, partial vectors, multi-head targets); CLI exposes multi-output creation everywhere; a zero-dep Python client enables external apps; a fair scale-normalized telemetry suite validates MorphCore on realistic streams.",
+        "mitigation": "Keep run_stream default Skip policy backward compatible, impute only inside serve/extract layers before update, keep Graph layout untouched, and verify all six existing suites bit-identical plus new unit tests and strict gates per milestone.",
+        "risks": "contract: StreamSummary gains imputed/head reporting and extract_x accepts null/missing features (previously errors/raw 0.0); dependency: zero new Rust or Python deps; concurrency: single-threaded deterministic; state: Graph stays 18,728 B and existing scalar suites must keep 0.0000 MSE diff.",
+        "why": "Real-world telemetry contains UTF-8 BOM CSV headers, missing cells, partial feature maps, unscaled multi-sensor ranges, coupled outputs and lagged drift; current stream drops every row with a missing cell, ignores extra target columns, serve rejects null/partial features or treats omitted ones as raw 0.0, and no comparative real-world suite exists."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "24a82736767ed0762b8413dacb8ce7b162f90943150458e627ebce042d6675e0",
+      "status": "in_progress",
+      "task_id": "morphcore-real-world-telemetry-v1",
+      "timestamp": 1798139238.51165,
+      "timestamp_str": "2026-12-24 22:07:18",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/4] BOM-safe CSV parsing, missing-value policies (skip/hold/mean) for tabular and lag streams, multi-head CSV streaming via head_dim, and --head-dim/--missing CLI flags on train/stream/serve/chat; 44/44 tests & 5/5 gates passed.",
+      "files_affected": [
+        "src/stream.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "ff83f928a4b7ce5aee0400975ad41c76864127ce",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-real-world-telemetry-v1",
+      "timestamp": 1798139887.51856,
+      "timestamp_str": "2026-12-24 22:18:07",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
     }
   ],
   "version": 1

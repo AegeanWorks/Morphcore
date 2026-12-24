@@ -1,16 +1,29 @@
 //! Zero-copy streaming tabular numeric reader (`BufRead`) supporting
-//! CSV/whitespace rows (`D` features + `y`) and `--lags k` univariate time-series.
+//! CSV/whitespace rows (`D` features + `head_dim` targets) and `--lags k` univariate
+//! time-series, with UTF-8 BOM tolerance and configurable missing-value policies.
 
 use std::io::BufRead;
 use std::time::Instant;
 
 use crate::graph::Graph;
-use crate::{is_finite_sample, Predictor, D};
+use crate::{Predictor, D, MAX_HEADS};
+
+/// Policy for rows/cells containing missing markers (`NaN`, `NA`, `null`, `?`, empty).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum MissingPolicy {
+    /// Drop any row or lag observation with a missing value (legacy behavior).
+    Skip,
+    /// Carry forward the last valid raw value for each missing feature/cell.
+    Hold,
+    /// Replace missing values with the current online mean (`OnlineScaler::mu`).
+    Mean,
+}
 
 #[derive(Copy, Clone, Debug)]
 pub struct StreamSummary {
     pub rows: u64,
     pub skipped_bad: u64,
+    pub missing_imputed: u64,
     pub mean_mse: f64,
     pub final_nodes: u8,
     pub committed_mutations: u32,
@@ -18,22 +31,63 @@ pub struct StreamSummary {
     pub elapsed_us: u64,
 }
 
-/// Parse up to `D + 1` floats from a CSV or whitespace-delimited line without allocating a `Vec`.
-fn parse_floats_into(line: &str, buf: &mut [f32; D + 1]) -> usize {
+#[inline]
+fn is_missing_token(tok: &str) -> bool {
+    let t = tok.trim();
+    t.is_empty()
+        || t.eq_ignore_ascii_case("nan")
+        || t.eq_ignore_ascii_case("na")
+        || t.eq_ignore_ascii_case("n/a")
+        || t.eq_ignore_ascii_case("null")
+        || t == "?"
+        || t == "-"
+}
+
+#[inline]
+fn parse_cell(tok: &str) -> f32 {
+    let t = tok.trim();
+    if is_missing_token(t) {
+        return f32::NAN;
+    }
+    match t.parse::<f32>() {
+        Ok(v) if v.is_finite() => v,
+        _ => f32::NAN,
+    }
+}
+
+/// Parse a CSV or whitespace-delimited line into `buf` (missing cells as `f32::NAN`),
+/// returning the number of logical columns parsed; `0` means an invalid/unparseable row.
+fn parse_row_into(line: &str, buf: &mut [f32; D + MAX_HEADS]) -> usize {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return 0;
+    }
     let mut count = 0usize;
-    for tok in line.split(|c: char| c == ',' || c.is_ascii_whitespace()) {
-        if tok.is_empty() {
-            continue;
-        }
-        if count >= D + 1 {
-            break;
-        }
-        match tok.parse::<f32>() {
-            Ok(v) if v.is_finite() => {
-                buf[count] = v;
-                count += 1;
+    if trimmed.contains(',') {
+        for tok in trimmed.split(',') {
+            if count >= buf.len() {
+                break;
             }
-            _ => return 0,
+            let missing = is_missing_token(tok);
+            let v = parse_cell(tok);
+            if !missing && !v.is_finite() {
+                return 0;
+            }
+            buf[count] = v;
+            count += 1;
+        }
+    } else {
+        for tok in trimmed.split_ascii_whitespace() {
+            if count >= buf.len() {
+                break;
+            }
+            let missing = is_missing_token(tok);
+            let v = parse_cell(tok);
+            if !missing && !v.is_finite() {
+                return 0;
+            }
+            buf[count] = v;
+            count += 1;
         }
     }
     count
@@ -42,16 +96,37 @@ fn parse_floats_into(line: &str, buf: &mut [f32; D + 1]) -> usize {
 /// Stream a tabular numeric source online into `graph` with O(1) memory.
 /// If `lags > 0`, treats the first column as a univariate series and constructs
 /// a rolling lag feature vector `[y_{t-1}, ..., y_{t-lags}, 0...]` (clamped to `D`).
-pub fn run_stream<R: BufRead>(graph: &mut Graph, reader: R, lags: usize) -> std::io::Result<StreamSummary> {
+pub fn run_stream<R: BufRead>(
+    graph: &mut Graph,
+    reader: R,
+    lags: usize,
+) -> std::io::Result<StreamSummary> {
+    run_stream_with_policy(graph, reader, lags, MissingPolicy::Skip)
+}
+
+/// Stream with an explicit missing-value policy. When `lags == 0` and `graph.head_dim > 1`,
+/// each row is read as `D` features followed by `head_dim` targets and trained via `update_multi`.
+pub fn run_stream_with_policy<R: BufRead>(
+    graph: &mut Graph,
+    reader: R,
+    lags: usize,
+    policy: MissingPolicy,
+) -> std::io::Result<StreamSummary> {
     let t0 = Instant::now();
     let lag_k = lags.min(D);
     let mut lag_buf = [0.0f32; D];
     let mut lag_filled = 0usize;
+    let mut last_series: Option<f32> = None;
+    let mut series_sum = 0.0f64;
+    let mut series_n = 0u64;
+    let mut last_x = [0.0f32; D];
+    let mut x_seen = [false; D];
 
     let mut rows = 0u64;
     let mut skipped_bad = 0u64;
+    let mut missing_imputed = 0u64;
     let mut se_sum = 0.0f64;
-    let mut parsed = [0.0f32; D + 1];
+    let mut parsed = [0.0f32; D + MAX_HEADS];
 
     let mut line = String::new();
     let mut br = reader;
@@ -62,17 +137,50 @@ pub fn run_stream<R: BufRead>(graph: &mut Graph, reader: R, lags: usize) -> std:
             break;
         }
         let trimmed = line.trim();
+        let trimmed = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed).trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
 
-        let got = parse_floats_into(trimmed, &mut parsed);
+        let got = parse_row_into(trimmed, &mut parsed);
         if lag_k > 0 {
             if got < 1 {
                 skipped_bad += 1;
                 continue;
             }
-            let y = parsed[0];
+            let mut y = parsed[0];
+            if !y.is_finite() {
+                match policy {
+                    MissingPolicy::Skip => {
+                        skipped_bad += 1;
+                        continue;
+                    }
+                    MissingPolicy::Hold => {
+                        y = last_series.unwrap_or_else(|| {
+                            if graph.scaler.count > 0 {
+                                graph.scaler.mu_y as f32
+                            } else {
+                                0.0
+                            }
+                        });
+                        missing_imputed += 1;
+                    }
+                    MissingPolicy::Mean => {
+                        y = if series_n > 0 {
+                            (series_sum / (series_n as f64)) as f32
+                        } else if graph.scaler.count > 0 {
+                            graph.scaler.mu_y as f32
+                        } else {
+                            0.0
+                        };
+                        missing_imputed += 1;
+                    }
+                }
+            } else {
+                last_series = Some(y);
+                series_sum += y as f64;
+                series_n += 1;
+            }
             if lag_filled >= lag_k {
                 let y_hat = graph.predict(&lag_buf);
                 let err = (y - y_hat) as f64;
@@ -86,24 +194,86 @@ pub fn run_stream<R: BufRead>(graph: &mut Graph, reader: R, lags: usize) -> std:
             }
             lag_buf[0] = y;
             lag_filled = (lag_filled + 1).min(lag_k);
+            continue;
+        }
+
+        let k = (graph.head_dim as usize).clamp(1, MAX_HEADS);
+        if got < D + k {
+            skipped_bad += 1;
+            continue;
+        }
+        let mut x = [0.0f32; D];
+        let mut y_vec = [0.0f32; MAX_HEADS];
+        let mut target_missing = false;
+        for i in 0..D {
+            x[i] = parsed[i];
+        }
+        for h in 0..k {
+            y_vec[h] = parsed[D + h];
+            if !y_vec[h].is_finite() {
+                target_missing = true;
+            }
+        }
+        if target_missing {
+            skipped_bad += 1;
+            continue;
+        }
+        let mut imputed_cells = 0u64;
+        let mut skip_row = false;
+        for i in 0..D {
+            if x[i].is_finite() {
+                last_x[i] = x[i];
+                x_seen[i] = true;
+            } else {
+                match policy {
+                    MissingPolicy::Skip => {
+                        skip_row = true;
+                        break;
+                    }
+                    MissingPolicy::Hold => {
+                        x[i] = if x_seen[i] {
+                            last_x[i]
+                        } else if graph.scaler.count > 0 {
+                            graph.scaler.mu_x[i] as f32
+                        } else {
+                            0.0
+                        };
+                        imputed_cells += 1;
+                    }
+                    MissingPolicy::Mean => {
+                        x[i] = if graph.scaler.count > 0 {
+                            graph.scaler.mu_x[i] as f32
+                        } else {
+                            0.0
+                        };
+                        imputed_cells += 1;
+                    }
+                }
+            }
+        }
+        if skip_row {
+            skipped_bad += 1;
+            continue;
+        }
+        missing_imputed += imputed_cells;
+
+        if k > 1 {
+            let y_hat = graph.predict_multi(&x);
+            let mut mse = 0.0f64;
+            for h in 0..k {
+                let e = (y_vec[h] - y_hat[h]) as f64;
+                mse += e * e;
+            }
+            se_sum += mse / (k as f64);
+            graph.update_multi(&x, &y_vec);
         } else {
-            if got < D + 1 {
-                skipped_bad += 1;
-                continue;
-            }
-            let mut x = [0.0f32; D];
-            x.copy_from_slice(&parsed[..D]);
-            let y = parsed[D];
-            if !is_finite_sample(&x, y) {
-                skipped_bad += 1;
-                continue;
-            }
+            let y = y_vec[0];
             let y_hat = graph.predict(&x);
             let err = (y - y_hat) as f64;
             se_sum += err * err;
             graph.update(&x, y);
-            rows += 1;
         }
+        rows += 1;
     }
 
     let mean_mse = if rows > 0 {
@@ -115,6 +285,7 @@ pub fn run_stream<R: BufRead>(graph: &mut Graph, reader: R, lags: usize) -> std:
     Ok(StreamSummary {
         rows,
         skipped_bad,
+        missing_imputed,
         mean_mse,
         final_nodes: graph.node_count,
         committed_mutations: graph.committed_mutations,
