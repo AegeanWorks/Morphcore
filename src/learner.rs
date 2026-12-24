@@ -1163,8 +1163,10 @@ impl Graph {
                 for i in 0..BACKBONE_NODES {
                     let n = &mut self.nodes[i];
                     if n.active {
+                        // Keep multi-head backbone feature carriers alive so `head_w`
+                        // receives full-amplitude signal to flip sign within ticks.
+                        n.w = [0.5, 0.0, 0.0];
                         for k in 0..(FANIN + 1) {
-                            n.w[k] *= 0.05;
                             n.alpha[k] = ALPHA_MAX_BACKBONE;
                             n.h[k] = 0.0;
                         }
@@ -1173,9 +1175,9 @@ impl Graph {
                 // Stage-1 CUSUM readout decay so actuator flips / label permutations adapt fast.
                 for h in 0..k_heads {
                     for i in 0..BACKBONE_NODES {
-                        self.head_w[h][i] *= 0.25;
+                        self.head_w[h][i] *= 0.10;
                     }
-                    self.head_b[h] *= 0.25;
+                    self.head_b[h] *= 0.10;
                 }
                 self.cusum = 0.0;
                 self.global_err_ema = 0.25;

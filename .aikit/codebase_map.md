@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `2`
-- **Total Rust Modules**: `24`
+- **Total Rust Modules**: `25`
 - **Total Python Classes**: `0`
 - **Total Python Top-Level Functions**: `1`
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
-- **Total Rust Types**: `44`
-- **Total Rust Public Functions**: `122`
-- **Total Rust Source Lines**: `8775`
+- **Total Rust Types**: `45`
+- **Total Rust Public Functions**: `124`
+- **Total Rust Source Lines**: `9252`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`2` module(s)), rust (`24` module(s))
+- **Indexed**: python (`2` module(s)), rust (`25` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -76,7 +76,7 @@
 - **Types**: `StateMachineLearner`, `FsmTaskReport`
 - **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite`
 
-### `src/graph.rs` (538 lines)
+### `src/graph.rs` (539 lines)
 > L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
 - **Functions**: `dist2`, `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
@@ -86,12 +86,12 @@
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (1270 lines)
+### `src/learner.rs` (1272 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
 
-### `src/lib.rs` (95 lines)
+### `src/lib.rs` (96 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -105,11 +105,16 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (631 lines)
+### `src/main.rs` (659 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
 - **Functions**: `update_consolidation`, `archive_node_to_bank`, `recall_best_from_bank`, `recall_best_by_residual`, `recall_best_by_residual_cached`
+
+### `src/planner.rs` (445 lines)
+> Active Multi-Step World-Model Planner (`H = 3` tree-shared stack DFS) and
+- **Types**: `PlanTaskReport`
+- **Functions**: `plan_action_dfs`, `run_plan_suite`
 
 ### `src/plasticity.rs` (593 lines)
 > Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,

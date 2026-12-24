@@ -1726,3 +1726,42 @@ fn p2_m2_shared_trunk_multi_head_beats_linear_and_reuses_features() {
     }
     assert_eq!(g_a.predict(&[0.5, -0.5, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0]), g_b.predict_multi(&[0.5, -0.5, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0])[0]);
 }
+
+#[test]
+fn p2_m3_planner_suite_beats_baselines_under_20ms() {
+    use morphcore::planner::run_plan_suite;
+
+    let (reports, total_us) = run_plan_suite(0x5EED_91A4);
+    assert_eq!(reports.len(), 3);
+
+    // Task 1: coupled 2D physics flip (lower PostFlipMSE is better).
+    assert!(
+        reports[0].morphcore_metric < reports[0].linear_metric * 0.50
+            && reports[0].morphcore_metric < reports[0].greedy_or_ablation_metric * 0.85,
+        "Task 1 H=3 MSE {:.4} did not beat H=1 {:.4} and Linear {:.4}",
+        reports[0].morphcore_metric,
+        reports[0].greedy_or_ablation_metric,
+        reports[0].linear_metric
+    );
+    // Task 2: 4-class 2D-XOR routing post-permutation accuracy (higher is better; linear ceiling ~25%).
+    assert!(
+        reports[1].morphcore_metric >= 80.0 && reports[1].linear_metric < 40.0,
+        "Task 2 4-class XOR Acc {:.1}% vs Linear {:.1}%",
+        reports[1].morphcore_metric,
+        reports[1].linear_metric
+    );
+    // Task 3: multi-step cliff avoidance (lower MeanCost is better).
+    assert!(
+        reports[2].morphcore_metric < reports[2].greedy_or_ablation_metric * 0.80
+            && reports[2].morphcore_metric < reports[2].linear_metric * 0.80,
+        "Task 3 H=3 MeanCost {:.4} did not beat H=1 {:.4} and Linear {:.4}",
+        reports[2].morphcore_metric,
+        reports[2].greedy_or_ablation_metric,
+        reports[2].linear_metric
+    );
+    assert!(
+        total_us < 20_000,
+        "Multi-head plan suite took {} us (gate < 20000 us)",
+        total_us
+    );
+}

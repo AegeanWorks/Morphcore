@@ -350,6 +350,7 @@ impl Graph {
         g.head_dim = k as u8;
         if k > 1 {
             for i in 0..BACKBONE_NODES {
+                g.nodes[i].w = [0.5, 0.0, 0.0];
                 g.head_w[0][i] = 1.0;
             }
             let mut hrng = SplitMix64::new(seed ^ 0xBF58_476D_1CE4_E5B9);

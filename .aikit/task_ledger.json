@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798140681.24329,
+    "lease_until": 1798140984.27034,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
     "status": "in_progress",
     "task_id": "morphcore-multi-output-planning-v1",
-    "updated_at": 1798133481.24329,
+    "updated_at": 1798133784.27034,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,31 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/2] Reuse precomputed 16-sample (xs, rs) train-slice residuals from analyze_residuals across ridge_init_node (src/plasticity.rs) and recall_best_by_residual (src/memory.rs) when free_node_count > 0, eliminating up to 80 redundant forward() calls per try_mutate (100% bit-identical)",
-      "files_affected": [],
-      "head": "adff1c2ad4d2070d590d8d02920f8875b8c692e2",
-      "impact_assessment": {
-        "benefits": "Cuts mutation-search latency further across bench, train, and fsm with 0.0000 MSE change and +0 B Graph state",
-        "mitigation": "Guard cache use on free_node_count > 0 (exact backup identity), verify 34/34 tests, 5/5 AIKit gates, and bit-identical Before/After release benchmarks",
-        "risks": "Contract: existing public spawn_feature and recall_best_by_residual signatures preserved; Dependency: none; Concurrency: single-threaded; State: Graph unchanged (15624 B)",
-        "why": "Each try_mutate re-runs graph.forward() on the exact same 16 train-slice samples up to 5 additional times inside spawn_feature/ridge_init_node and recall_best_by_residual"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "2c644e1ca28cefd40e5afbee0b7671402f73abfded62eb819e09d5ef8cd4c5d1",
-      "status": "in_progress",
-      "task_id": "morphcore-cached-residuals-v1",
-      "timestamp": 1798014009.41992,
-      "timestamp_str": "2026-12-23 11:20:09",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -415,6 +390,25 @@
       "task_id": "morphcore-multi-output-planning-v1",
       "timestamp": 1798133481.24329,
       "timestamp_str": "2026-12-24 20:31:21",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "[milestone 3/4] Implemented tree-shared A=3 H=3 stack DFS planner (src/planner.rs) and 3-task anti-gaming morphcore plan suite (Task 1 0.0627 vs 12.96 H1 / 5.76 Lin, Task 2 99.0% vs 32.5% Lin, Task 3 0.0009 vs 5.34 H1 / 0.95 Lin, <20 ms), 42/42 tests & 5/5 gates passed.",
+      "files_affected": [],
+      "head": "49939d1f92a0fc000ae0e13a31e04f790c950bba",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-multi-output-planning-v1",
+      "timestamp": 1798133784.27034,
+      "timestamp_str": "2026-12-24 20:36:24",
       "workspaces": [
         {
           "name": "morphcore",
