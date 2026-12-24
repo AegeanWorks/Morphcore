@@ -7,18 +7,18 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `2`
+- **Total Python Modules**: `3`
 - **Total Rust Modules**: `26`
-- **Total Python Classes**: `0`
-- **Total Python Top-Level Functions**: `1`
-- **Total Python Class Methods**: `0`
-- **Total Python Source Lines**: `28`
+- **Total Python Classes**: `2`
+- **Total Python Top-Level Functions**: `5`
+- **Total Python Class Methods**: `12`
+- **Total Python Source Lines**: `203`
 - **Total Rust Types**: `49`
 - **Total Rust Public Functions**: `130`
 - **Total Rust Source Lines**: `10299`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`2` module(s)), rust (`26` module(s))
+- **Indexed**: python (`3` module(s)), rust (`26` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -39,6 +39,35 @@
 > *Project-owned UI inventory: one `kind|name|locator` line per control.*
 
 **Size**: `6` lines
+
+---
+
+### [`morphcore_client.py`](morphcore_client.py)
+> *Zero-dependency Python client for `morphcore serve` (JSONL protocol).*
+
+**Size**: `175` lines
+
+**Classes:**
+- `class MorphCoreError` - *Transport or protocol error from a MorphCore server session.*
+- `class MorphCoreClient` - *Thin JSONL client bound to a running `morphcore serve` process.*
+  - Method `.__init__(proc, timeout)`
+  - Method `._request(payload)`
+  - Method `.bind(features, target)`
+  - Method `.predict(x)`
+  - Method `.teach(x, y)`
+  - Method `.teach_batch(rows)`
+  - Method `.inspect()`
+  - Method `.reset(seed, head_dim, recurrent)`
+  - Method `.reset_episode()`
+  - Method `.save(path)`
+  - Method `.load(path)`
+  - Method `.quit()`
+
+**Functions:**
+- `def default_binary()` - *Locate target/release or target/debug morphcore next to this script.*
+- `def connect(binary, load, recurrent, head_dim, timeout)` - *Start `morphcore serve`, yield a JSONL client, and terminate with a bounded wait.*
+- `def _self_test(binary)`
+- `def main(argv)`
 
 ---
 

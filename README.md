@@ -47,17 +47,33 @@ cargo run --release -- chat --llm http://127.0.0.1:8080 --model local --load rea
 ```bash
 cargo run --release -- plan
 ```
+- **Real-World Telemetry Validation Suite (~8 ms: drift/missing/spikes sensor fusion, coupled K=2 multi-sensor, nonlinear lag series)**:
+```bash
+cargo run --release -- telemetry
+```
 - **Inspect Live DAG Formulas & Skill Bank (`--json` supported)**:
 ```bash
 cargo run --release -- inspect --load reasoning_brain.mcrp
 ```
-- **Live JSONL Protocol Server (for Python / external apps; supports `--recurrent`, `{"op":"reset_episode"}`, multi-head `"y":[...]` / `"y_hat_vec":[...]`, and `{"op":"reset","head_dim":K}`)**:
+- **Live JSONL Protocol Server (for Python / external apps; supports `--head-dim <1..=4>`, `--recurrent`, `{"op":"reset_episode"}`, multi-head `"y":[...]` / `"y_hat_vec":[...]`, `null`/omitted feature mean-imputation, and `{"op":"reset","head_dim":K}`)**:
 ```bash
 cargo run --release -- serve --recurrent --load reasoning_brain.mcrp --save reasoning_brain.mcrp
 ```
-- **Stream Any Numeric CSV / Univariate Time-Series (`--recurrent` supported)**:
+- **Stream Any Numeric CSV / Univariate Time-Series (UTF-8 BOM safe; `--head-dim <1..=4>`, `--missing skip|hold|mean`, `--recurrent` supported)**:
 ```bash
 cargo run --release -- stream --file data.csv --lags 4 --recurrent --save state.mcrp
+cargo run --release -- stream --file sensors.csv --head-dim 2 --missing hold --save multi.mcrp
+```
+- **Thin Zero-Dependency Python Client (`morphcore_client.py`, stdlib only)**:
+```bash
+python morphcore_client.py --self-test
+```
+```python
+from morphcore_client import connect
+with connect(recurrent=True) as mc:
+    mc.bind(["temp", "humidity", "load"], "power")
+    mc.teach([35.0, None, 5.2], 101.0)
+    print(mc.predict([35.0, 52.0, 5.2]))
 ```
 
 ## 🧠 Architecture & Measured Results
@@ -80,6 +96,18 @@ MorphCore is an L1-cache-resident (**~18.7 KB** live state, `<= 24 KB`) composit
 | `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.4631** (`≤1` mut) |
 
 *Full 7-scenario × 5-model × 3-seed suite runs in **~21 ms** on 1 CPU core (0 GPU); `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios** and beats every baseline (including `reset-nlms`) on `1-compositional-shift`, `5-revisit-transfer`, `6-long-horizon-20`, and `7-stationary-spikes`.*
+
+### Real-World Telemetry (`morphcore telemetry`, unscaled sensors, 3 seeds, ~8 ms)
+
+Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline`: online Welford z-score + NLMS) so unscaled physical units stay fair; `Alt` is task-specific.
+
+| Telemetry Task | Metric | **`morphcore`** | Best normalized linear | `Alt` |
+| :--- | :---: | :---: | :---: | :---: |
+| `1-drift-sensor-missing` (4% missing, 2% spikes, drift, regime shift) | MSE | **0.7361** | 0.8224 | 1.0831 (`flat-moe`) |
+| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `18,728 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `37,456 B`) |
+| `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **4.1061** | 4.4974 (AR(4)) | 6.2020 (persistence) |
+
+*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `18,728 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`37,456 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
@@ -111,6 +139,7 @@ morphcore/
 ├── assets/                   <- Brand SVG logo and social preview
 ├── src/                      <- Core library, baselines, benchmarks & CLI
 ├── tests/                    <- Deterministic unit & benchmark gates
+├── morphcore_client.py       <- Thin zero-dependency Python JSONL client for `serve`
 ├── inventory.py              <- AI-compat inventory: kind|name|locator lines (ADR-315)
 ├── demo.py                   <- AI-compat scripted drive: WORLD-DELTA lines (ADR-315)
 └── .aikit/                   <- this project's memory: record, ledger, decisions
