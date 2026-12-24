@@ -7,7 +7,8 @@ use crate::lut::{tanh_lut, tanh_lut_deriv_from_val};
 use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
-    MATURITY_TICKS, MAX_NODES, M_FLOOR, MU, NU, PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
+    LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_NODES, M_FLOOR, MU, NU, PREFILTER_TOP, V_CAP,
+    V_FLOOR, W_MAX,
 };
 
 /// Result of a forward pass using separate scratch buffers (zero borrow aliasing).
@@ -161,10 +162,12 @@ impl Graph {
                 selected[i] = true;
                 let v0 = match n.ports[0] {
                     PortRef::Raw(f) => x_norm[(f as usize).min(D - 1)],
+                    PortRef::Latent(r) => self.z[(r as usize).min(LATENT_DIM - 1)],
                     PortRef::Node(_) => 0.0,
                 };
                 let v1 = match n.ports[1] {
                     PortRef::Raw(f) => x_norm[(f as usize).min(D - 1)],
+                    PortRef::Latent(r) => self.z[(r as usize).min(LATENT_DIM - 1)],
                     PortRef::Node(_) => 0.0,
                 };
                 in_vals[i] = [v0, v1];
@@ -222,6 +225,7 @@ impl Graph {
                 for p_idx in 0..FANIN {
                     v[p_idx] = match n.ports[p_idx] {
                         PortRef::Raw(f) => x_norm[(f as usize).min(D - 1)],
+                        PortRef::Latent(r) => self.z[(r as usize).min(LATENT_DIM - 1)],
                         PortRef::Node(src) => {
                             let s = src as usize;
                             if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth
@@ -482,6 +486,82 @@ impl Graph {
         (y_hat, if unc.is_finite() { unc.max(0.0) } else { 10.0 })
     }
 
+    /// Advance the gated recurrent latent working memory `z_t -> z_{t+1}` using
+    /// normalized input `x_norm`, caching `(u_prev, z_prev, z_cand, z_gate)` and
+    /// updating exact linearized diagonal-RTRL eligibility traces `z_elig_w` / `z_elig_g`.
+    /// Guaranteed bounded in `[-1.0, 1.0]` with an inline NaN/Inf firewall.
+    pub fn step_latent(&mut self, x_norm: &[f32; D]) {
+        let mut u = [0.0f32; LATENT_IN];
+        for i in 0..D {
+            u[i] = if x_norm[i].is_finite() {
+                x_norm[i].clamp(-B_CLAMP, B_CLAMP)
+            } else {
+                0.0
+            };
+        }
+        for r in 0..LATENT_DIM {
+            u[D + r] = if self.z[r].is_finite() {
+                self.z[r].clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+        }
+        u[D + LATENT_DIM] = 1.0;
+
+        let z_old = self.z;
+        let mut z_next = [0.0f32; LATENT_DIM];
+        let mut c_next = [0.0f32; LATENT_DIM];
+        let mut g_next = [0.0f32; LATENT_DIM];
+
+        for r in 0..LATENT_DIM {
+            let mut drive = 0.0f64;
+            let mut gate_logit = self.z_gate_b[r] as f64;
+            for j in 0..LATENT_IN {
+                let uj = u[j] as f64;
+                drive += (self.z_w[r][j] as f64) * uj;
+                gate_logit += (self.z_gate_w[r][j] as f64) * uj;
+            }
+            let cand = tanh_lut((drive as f32).clamp(-B_CLAMP, B_CLAMP));
+            let gate = (0.5 * (tanh_lut((gate_logit as f32).clamp(-4.0, 4.0)) + 1.0))
+                .clamp(1e-4, 1.0 - 1e-4);
+            let zn = (1.0 - gate) * z_old[r] + gate * cand;
+            if zn.is_finite() {
+                z_next[r] = zn.clamp(-1.0, 1.0);
+                c_next[r] = cand;
+                g_next[r] = gate;
+
+                // Exact linearized diagonal-RTRL eligibility update (every tick when z_enabled).
+                let d_cand = tanh_lut_deriv_from_val(cand);
+                let dg_dlogit = 2.0 * gate * (1.0 - gate);
+                let a_t = ((1.0 - gate)
+                    + gate * d_cand * self.z_w[r][D + r]
+                    + (cand - z_old[r]) * dg_dlogit * self.z_gate_w[r][D + r])
+                    .clamp(-0.99, 0.99);
+                let bw = gate * d_cand;
+                let bg = (cand - z_old[r]) * dg_dlogit;
+                for j in 0..LATENT_IN {
+                    let ew = a_t * self.z_elig_w[r][j] + bw * u[j];
+                    let eg = a_t * self.z_elig_g[r][j] + bg * u[j];
+                    self.z_elig_w[r][j] = if ew.is_finite() { ew.clamp(-8.0, 8.0) } else { 0.0 };
+                    self.z_elig_g[r][j] = if eg.is_finite() { eg.clamp(-8.0, 8.0) } else { 0.0 };
+                }
+            } else {
+                // NaN/Inf firewall: reset poisoned register & its traces cleanly.
+                z_next[r] = 0.0;
+                c_next[r] = 0.0;
+                g_next[r] = 0.15;
+                self.z_elig_w[r] = [0.0; LATENT_IN];
+                self.z_elig_g[r] = [0.0; LATENT_IN];
+            }
+        }
+
+        self.u_prev = u;
+        self.z_prev = z_old;
+        self.z = z_next;
+        self.z_cand = c_next;
+        self.z_gate = g_next;
+    }
+
     /// Update cold-start centroids from the first 4 incoming normalized samples.
     pub fn seed_centroids_if_needed(&mut self, x_norm: &[f32; D]) {
         if (self.centroid_seeded as usize) < BACKBONE_NODES {
@@ -517,6 +597,9 @@ impl Predictor for Graph {
         self.backward_and_update(&fwd, y_norm);
         self.push_ring(x_norm, y_norm);
         self.scaler.observe(x, y);
+        if self.z_enabled {
+            self.step_latent(&x_norm);
+        }
 
         crate::memory::update_consolidation(self);
         if crate::detector::observe_surprise(self, err * err) {

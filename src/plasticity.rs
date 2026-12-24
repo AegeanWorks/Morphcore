@@ -4,8 +4,9 @@
 
 use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
 use crate::{
-    ALPHA_FLOOR_YOUNG, B_CLAMP, D, DORMANT_RECLAIM, FANIN, MATURITY_ACTIVE, MATURITY_TICKS,
-    MAX_NODES, RIDGE_LAMBDA, RING_CAP, SHADOW_WINDOW, THETA_LOW, THETA_PROBE, W_MAX,
+    ALPHA_FLOOR_YOUNG, B_CLAMP, D, DORMANT_RECLAIM, FANIN, LATENT_DIM, MATURITY_ACTIVE,
+    MATURITY_TICKS, MAX_NODES, RIDGE_LAMBDA, RING_CAP, SHADOW_WINDOW, THETA_LOW, THETA_PROBE,
+    W_MAX,
 };
 
 /// Compute chronological index into `graph.ring` for offset `k` from oldest stored sample.
@@ -107,11 +108,11 @@ pub fn spawn_feature_with_residuals(
 
     let f0 = match ports[0] {
         PortRef::Raw(f) => (f as usize).min(D - 1),
-        PortRef::Node(_) => 0,
+        PortRef::Node(_) | PortRef::Latent(_) => 0,
     };
     let f1 = match ports[1] {
         PortRef::Raw(f) => (f as usize).min(D - 1),
-        PortRef::Node(_) => 0,
+        PortRef::Node(_) | PortRef::Latent(_) => 0,
     };
 
     let mut num = [0.0f64; FANIN + 1];
@@ -216,10 +217,12 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
         let v0 = match ports[0] {
             PortRef::Raw(f) => s.x[(f as usize).min(D - 1)] as f64,
             PortRef::Node(src) => fwd.out[src as usize] as f64,
+            PortRef::Latent(r) => graph.z[(r as usize).min(LATENT_DIM - 1)] as f64,
         };
         let v1 = match ports[1] {
             PortRef::Raw(f) => s.x[(f as usize).min(D - 1)] as f64,
             PortRef::Node(src) => fwd.out[src as usize] as f64,
+            PortRef::Latent(r) => graph.z[(r as usize).min(LATENT_DIM - 1)] as f64,
         };
         match basis {
             BasisId::Linear => {

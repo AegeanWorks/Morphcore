@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
 - **Total Rust Types**: `43`
-- **Total Rust Public Functions**: `102`
-- **Total Rust Source Lines**: `6942`
+- **Total Rust Public Functions**: `105`
+- **Total Rust Source Lines**: `7099`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`2` module(s)), rust (`23` module(s))
@@ -76,22 +76,22 @@
 - **Types**: `StateMachineLearner`, `FsmTaskReport`
 - **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite`
 
-### `src/graph.rs` (390 lines)
+### `src/graph.rs` (451 lines)
 > L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
-- **Functions**: `dist2`, `new`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `compute_topology_hash`
+- **Functions**: `dist2`, `new`, `new_recurrent`, `reset_episode_state`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `compute_topology_hash`
 
-### `src/inspect.rs` (484 lines)
+### `src/inspect.rs` (486 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (570 lines)
+### `src/learner.rs` (653 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
-- **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `seed_centroids_if_needed`
+- **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `step_latent`, `seed_centroids_if_needed`
 
-### `src/lib.rs` (90 lines)
+### `src/lib.rs` (92 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -107,11 +107,11 @@
 
 ### `src/main.rs` (543 lines)
 
-### `src/memory.rs` (400 lines)
+### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
 - **Functions**: `update_consolidation`, `archive_node_to_bank`, `recall_best_from_bank`, `recall_best_by_residual`, `recall_best_by_residual_cached`
 
-### `src/plasticity.rs` (372 lines)
+### `src/plasticity.rs` (375 lines)
 > Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,
 - **Functions**: `ring_sample_at`, `spawn_feature`, `spawn_feature_with_residuals`, `ridge_init_node`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
 

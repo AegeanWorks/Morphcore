@@ -3,7 +3,8 @@
 use crate::prng::SplitMix64;
 use crate::scaler::OnlineScaler;
 use crate::{
-    ALPHA_FLOOR_YOUNG, D, FANIN, MAX_EDGES, MAX_NODES, PROBE_RING_CAP, RING_CAP, SKILL_BANK_CAP,
+    ALPHA_FLOOR_YOUNG, D, FANIN, LATENT_DIM, LATENT_IN, MAX_EDGES, MAX_NODES, PROBE_RING_CAP,
+    RING_CAP, SKILL_BANK_CAP,
 };
 
 /// Number of paired linear backbone nodes covering all `D = 8` raw features (`4 × 2 = 8`).
@@ -24,6 +25,7 @@ pub enum BasisId {
 pub enum PortRef {
     Raw(u8) = 0,
     Node(u8) = 1,
+    Latent(u8) = 2,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -31,7 +33,11 @@ pub enum PortRef {
 pub enum MotifPort {
     Raw(u8) = 0,
     Local(u8) = 1,
+    Latent(u8) = 2,
 }
+
+const _: () = assert!(core::mem::size_of::<PortRef>() == 2);
+const _: () = assert!(core::mem::size_of::<MotifPort>() == 2);
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[repr(C)]
@@ -214,6 +220,18 @@ pub struct Graph {
     pub global_err_var: f64,
     pub cusum: f64,
     pub rng: SplitMix64,
+    // Internal recurrent working memory (L1-resident, bounded in [-1, 1], opt-in via z_enabled).
+    pub z: [f32; LATENT_DIM],
+    pub z_prev: [f32; LATENT_DIM],
+    pub z_cand: [f32; LATENT_DIM],
+    pub z_gate: [f32; LATENT_DIM],
+    pub u_prev: [f32; LATENT_IN],
+    pub z_w: [[f32; LATENT_IN]; LATENT_DIM],
+    pub z_gate_w: [[f32; LATENT_IN]; LATENT_DIM],
+    pub z_gate_b: [f32; LATENT_DIM],
+    pub z_elig_w: [[f32; LATENT_IN]; LATENT_DIM],
+    pub z_elig_g: [[f32; LATENT_IN]; LATENT_DIM],
+    pub z_enabled: bool,
 }
 
 // Compile-time L1-cache guarantee (<= 24,576 bytes).
@@ -249,7 +267,30 @@ impl Graph {
             global_err_var: 1e-3,
             cusum: 0.0,
             rng: SplitMix64::new(seed),
+            z: [0.0; LATENT_DIM],
+            z_prev: [0.0; LATENT_DIM],
+            z_cand: [0.0; LATENT_DIM],
+            z_gate: [0.15; LATENT_DIM],
+            u_prev: [0.0; LATENT_IN],
+            z_w: [[0.0; LATENT_IN]; LATENT_DIM],
+            z_gate_w: [[0.0; LATENT_IN]; LATENT_DIM],
+            z_gate_b: [-1.2; LATENT_DIM],
+            z_elig_w: [[0.0; LATENT_IN]; LATENT_DIM],
+            z_elig_g: [[0.0; LATENT_IN]; LATENT_DIM],
+            z_enabled: false,
         };
+
+        // Symmetry-breaking SplitMix64 init for recurrent drive/gate weights (prevents z===0 deadlock).
+        let mut init_rng = SplitMix64::new(seed ^ 0x9E37_79B9_7F4A_7C15);
+        for r in 0..LATENT_DIM {
+            for j in 0..LATENT_IN {
+                g.z_w[r][j] = init_rng.next_f32_signed() * 0.35;
+                g.z_gate_w[r][j] = init_rng.next_f32_signed() * 0.25;
+            }
+            // Seed gentle distinct input affinity per register for fast cold-start temporal capture.
+            g.z_w[r][r % D] = 0.65;
+            g.z_gate_b[r] = -1.2 + 0.35 * (r as f32);
+        }
 
         for i in 0..BACKBONE_NODES {
             let f0 = (i * FANIN) as u8;
@@ -275,6 +316,25 @@ impl Graph {
             g.free_edges[k] = (MAX_EDGES - 1 - k) as u16;
         }
         g
+    }
+
+    /// Cold-start `Graph` with internal recurrent working memory enabled from tick 0.
+    pub fn new_recurrent(seed: u64) -> Self {
+        let mut g = Self::new(seed);
+        g.z_enabled = true;
+        g
+    }
+
+    /// Reset transient recurrent working memory & eligibility traces between independent
+    /// episodes while preserving all learned weights, DAG nodes, and Skill Bank motifs.
+    pub fn reset_episode_state(&mut self) {
+        self.z = [0.0; LATENT_DIM];
+        self.z_prev = [0.0; LATENT_DIM];
+        self.z_cand = [0.0; LATENT_DIM];
+        self.z_gate = [0.15; LATENT_DIM];
+        self.u_prev = [0.0; LATENT_IN];
+        self.z_elig_w = [[0.0; LATENT_IN]; LATENT_DIM];
+        self.z_elig_g = [[0.0; LATENT_IN]; LATENT_DIM];
     }
 
     /// Allocate a free node slot (deterministic lowest-available-index).
@@ -380,6 +440,7 @@ impl Graph {
                     let pv = match p {
                         PortRef::Raw(r) => r as u64,
                         PortRef::Node(k) => 256 + k as u64,
+                        PortRef::Latent(r) => 512 + r as u64,
                     };
                     mix(&mut h, pv);
                 }

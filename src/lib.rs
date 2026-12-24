@@ -25,6 +25,8 @@ pub mod world;
 
 // Core geometry & arena capacity constants (L1-cache resident).
 pub const D: usize = 8;
+pub const LATENT_DIM: usize = 4;
+pub const LATENT_IN: usize = D + LATENT_DIM + 1;
 pub const FANIN: usize = 2;
 pub const SEED_NODES: usize = D;
 pub const MAX_NODES: usize = 32;

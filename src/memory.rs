@@ -2,7 +2,7 @@
 //! episodic Skill Bank (`MotifPort::{Raw, Local}` — zero raw slot aliasing).
 
 use crate::graph::{BasisId, Graph, MotifNode, MotifPort, PortRef, SkillMotif, BACKBONE_NODES};
-use crate::{ALPHA_MAX, ALPHA_MIN, D, FANIN, MATURITY_TICKS, MAX_NODES, SKILL_BANK_CAP};
+use crate::{ALPHA_MAX, ALPHA_MIN, D, FANIN, LATENT_DIM, MATURITY_TICKS, MAX_NODES, SKILL_BANK_CAP};
 
 /// Update Tier 2 deconsolidatable plasticity resistance for mature non-backbone nodes.
 /// Proven low-error nodes build resistance (up to 4.0); sustained high error decays
@@ -76,6 +76,7 @@ pub fn archive_node_to_bank(graph: &mut Graph, idx: usize, probe_score: f32) -> 
         for k in 0..FANIN {
             p_ports[k] = match pn.ports[k] {
                 PortRef::Raw(f) => MotifPort::Raw(f),
+                PortRef::Latent(r) => MotifPort::Latent(r),
                 PortRef::Node(_) => MotifPort::Raw(0),
             };
         }
@@ -83,6 +84,7 @@ pub fn archive_node_to_bank(graph: &mut Graph, idx: usize, probe_score: f32) -> 
         for k in 0..FANIN {
             c_ports[k] = match n.ports[k] {
                 PortRef::Raw(f) => MotifPort::Raw(f),
+                PortRef::Latent(r) => MotifPort::Latent(r),
                 PortRef::Node(s) if s as usize == ps => MotifPort::Local(0),
                 PortRef::Node(_) => MotifPort::Raw(0),
             };
@@ -107,6 +109,7 @@ pub fn archive_node_to_bank(graph: &mut Graph, idx: usize, probe_score: f32) -> 
         for k in 0..FANIN {
             c_ports[k] = match n.ports[k] {
                 PortRef::Raw(f) => MotifPort::Raw(f),
+                PortRef::Latent(r) => MotifPort::Latent(r),
                 PortRef::Node(_) => return false, // cannot self-contain depth-2 without parent
             };
         }
@@ -198,6 +201,7 @@ pub fn recall_best_from_bank(graph: &mut Graph, centroid: &[f32; D]) -> Option<u
         for p_idx in 0..FANIN {
             ports[p_idx] = match mn.ports[p_idx] {
                 MotifPort::Raw(f) => PortRef::Raw(f.min((D - 1) as u8)),
+                MotifPort::Latent(r) => PortRef::Latent(r.min((LATENT_DIM - 1) as u8)),
                 MotifPort::Local(l) => {
                     let src = allocated[(l as usize).min(k)];
                     depth = (graph.nodes[src].depth + 1).min(2);
@@ -233,7 +237,7 @@ pub fn recall_best_from_bank(graph: &mut Graph, centroid: &[f32; D]) -> Option<u
 }
 
 /// Evaluate a `SkillMotif`'s output on one normalized input vector `x` without mutating `graph`.
-fn eval_motif_output(motif: &SkillMotif, x: &[f32; D]) -> f32 {
+fn eval_motif_output(motif: &SkillMotif, x: &[f32; D], z: &[f32; LATENT_DIM]) -> f32 {
     use crate::graph::BasisId;
     use crate::lut::tanh_lut;
     use crate::B_CLAMP;
@@ -245,6 +249,7 @@ fn eval_motif_output(motif: &SkillMotif, x: &[f32; D]) -> f32 {
         for p_idx in 0..FANIN {
             v[p_idx] = match mn.ports[p_idx] {
                 MotifPort::Raw(f) => x[(f as usize).min(D - 1)],
+                MotifPort::Latent(r) => z[(r as usize).min(LATENT_DIM - 1)],
                 MotifPort::Local(l) => local_out[(l as usize).min(k)],
             };
         }
@@ -334,7 +339,7 @@ pub fn recall_best_by_residual_cached(
         }
         let mut se = 0.0f64;
         for k in 0..n_s {
-            let mo = eval_motif_output(m, &xs[k]) as f64;
+            let mo = eval_motif_output(m, &xs[k], &graph.z) as f64;
             let e = rs[k] - mo;
             se += e * e;
         }
@@ -365,6 +370,7 @@ pub fn recall_best_by_residual_cached(
         for p_idx in 0..FANIN {
             ports[p_idx] = match mn.ports[p_idx] {
                 MotifPort::Raw(f) => PortRef::Raw(f.min((D - 1) as u8)),
+                MotifPort::Latent(r) => PortRef::Latent(r.min((LATENT_DIM - 1) as u8)),
                 MotifPort::Local(l) => {
                     let src = allocated[(l as usize).min(k)];
                     depth = (graph.nodes[src].depth + 1).min(2);

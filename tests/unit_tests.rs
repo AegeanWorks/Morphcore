@@ -1048,8 +1048,9 @@ fn m1_inspect_formulas_exact_attribution_and_backend_latency() {
     use morphcore::plasticity::spawn_feature;
     use std::time::Instant;
 
-    // Graph core size must remain strictly unchanged (+0 B).
-    assert_eq!(core::mem::size_of::<Graph>(), 15_624);
+    // Graph core size must stay L1-resident (<= 24,576 B) with 2 B PortRef/MotifPort.
+    assert!(core::mem::size_of::<Graph>() <= 24_576);
+    assert_eq!(core::mem::size_of::<PortRef>(), 2);
 
     let mut backend = CpuL1Backend::new(0x1459_EC70);
     assert_eq!(backend.backend_name(), "cpu-l1");
@@ -1313,5 +1314,81 @@ fn schema_sidecar_persists_across_chat_save_and_load() {
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&sidecar);
+    let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
+    use morphcore::graph::{BasisId, Graph, MotifPort, PortRef};
+    use morphcore::inspect::{format_node_formula, FeatureSchema};
+    use morphcore::plasticity::spawn_feature;
+    use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+
+    assert_eq!(core::mem::size_of::<PortRef>(), 2);
+    assert_eq!(core::mem::size_of::<MotifPort>(), 2);
+    assert!(core::mem::size_of::<Graph>() <= 24_576);
+
+    let mut g = Graph::new_recurrent(0xA1_1A7E);
+    assert!(g.z_enabled);
+
+    // 1. Boundedness & NaN firewall over 2,000 random + extreme/NaN ticks.
+    let mut rng = SplitMix64::new(10101);
+    for t in 0..2000 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = if t % 97 == 0 {
+                f32::NAN
+            } else {
+                rng.next_f32_signed() * 5.0
+            };
+        }
+        g.step_latent(&x);
+        for &zr in &g.z {
+            assert!(
+                zr.is_finite() && (-1.0..=1.0).contains(&zr),
+                "Latent state must stay bounded in [-1, 1], got {zr}"
+            );
+        }
+    }
+
+    // 2. Box<Graph> snapshot/rollback covers z identically.
+    let backup = Box::new(g);
+    g.step_latent(&[1.0; D]);
+    assert_ne!(g.z, backup.z);
+    g = *backup;
+    assert_eq!(g.z, backup.z);
+
+    // 3. PortRef::Latent formats as z0..z3 in inspect.rs.
+    let idx = spawn_feature(
+        &mut g,
+        BasisId::Product,
+        [PortRef::Latent(0), PortRef::Raw(1)],
+        [0.0; D],
+    )
+    .expect("spawn latent product");
+    let formula = format_node_formula(&g, idx, &FeatureSchema::default());
+    assert!(
+        formula.contains("z0*x1"),
+        "Expected latent port formatted as z0*x1, got: {formula}"
+    );
+
+    // 4. Snapshot v2 round-trip persists z, and old v1 magic is rejected cleanly.
+    let dir = std::env::temp_dir().join("morphcore_m1_rec_snap");
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("rec_v2.mcrp");
+    save_snapshot_atomic(&g, &snap).expect("save v2");
+    let loaded = load_snapshot(&snap).expect("load v2");
+    assert_eq!(loaded.z, g.z);
+    assert!(loaded.z_enabled);
+
+    let bad = dir.join("old_v1.mcrp");
+    let mut v1_bytes = vec![0u8; 32];
+    v1_bytes[0..8].copy_from_slice(b"MCRP0001");
+    std::fs::write(&bad, &v1_bytes).unwrap();
+    let err = load_snapshot(&bad).unwrap_err();
+    assert!(err.contains("MCRP0002"), "Expected v2 magic error, got: {err}");
+
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_file(&bad);
     let _ = std::fs::remove_dir(&dir);
 }

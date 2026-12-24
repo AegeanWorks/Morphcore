@@ -166,6 +166,7 @@ pub fn format_node_formula(graph: &Graph, idx: usize, schema: &FeatureSchema) ->
 fn format_port(graph: &Graph, port: PortRef, schema: &FeatureSchema, depth: u8) -> String {
     match port {
         PortRef::Raw(f) => schema.feature_name(f as usize).to_string(),
+        PortRef::Latent(r) => format!("z{r}"),
         PortRef::Node(src) => {
             let s = src as usize;
             if depth >= 2 || s >= MAX_NODES || !graph.nodes[s].active {
@@ -208,6 +209,7 @@ pub fn format_motif_formula(motif: &SkillMotif, schema: &FeatureSchema) -> Strin
     let fmt_mp = |mp: MotifPort, local0: Option<&str>| -> String {
         match mp {
             MotifPort::Raw(f) => schema.feature_name(f as usize).to_string(),
+            MotifPort::Latent(r) => format!("z{r}"),
             MotifPort::Local(_) => local0.unwrap_or("m0").to_string(),
         }
     };
