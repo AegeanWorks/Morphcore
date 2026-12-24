@@ -5,8 +5,8 @@
 use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
 use crate::{
     ALPHA_FLOOR_YOUNG, B_CLAMP, D, DORMANT_RECLAIM, FANIN, LATENT_DIM, MATURITY_ACTIVE,
-    MATURITY_TICKS, MAX_NODES, RIDGE_LAMBDA, RING_CAP, SHADOW_WINDOW, THETA_LOW, THETA_PROBE,
-    W_MAX,
+    MATURITY_TICKS, MAX_HEADS, MAX_NODES, RIDGE_LAMBDA, RING_CAP, SHADOW_WINDOW, THETA_LOW,
+    THETA_PROBE, W_MAX,
 };
 
 /// Compute chronological index into `graph.ring` for offset `k` from oldest stored sample.
@@ -24,6 +24,18 @@ pub fn spawn_feature(
     basis: BasisId,
     ports: [PortRef; FANIN],
     centroid: [f32; D],
+) -> Option<usize> {
+    spawn_feature_for_head(graph, basis, ports, centroid, 0)
+}
+
+/// Spawn a feature node targeting `target_head`'s residuals (and ridge-initializing
+/// all `head_w[0..K][idx]` when `graph.head_dim > 1`).
+pub fn spawn_feature_for_head(
+    graph: &mut Graph,
+    basis: BasisId,
+    ports: [PortRef; FANIN],
+    centroid: [f32; D],
+    target_head: usize,
 ) -> Option<usize> {
     // Compute depth from child ports; enforce depth <= 2 DAG acyclicity.
     let mut depth = 0u8;
@@ -68,7 +80,11 @@ pub fn spawn_feature(
     }
 
     // 1-step ridge residual-projection init on train slice `[0..ring_len - SHADOW_WINDOW]`.
-    ridge_init_node(graph, idx);
+    if graph.head_dim <= 1 {
+        ridge_init_node(graph, idx);
+    } else {
+        ridge_init_node_for_head(graph, idx, target_head);
+    }
     Some(idx)
 }
 
@@ -305,6 +321,191 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
             n.w[1] = 0.0;
             n.w[2] = (-mean_v0).clamp(-W_MAX, W_MAX);
         }
+    }
+}
+
+/// Multi-head 1-step ridge projection: fits `nodes[idx].w` onto `target_head`'s residual,
+/// then ridge-initializes `head_w[h][idx]` across ALL `h in 0..head_dim` so the new
+/// shared feature immediately reduces held-out MSE across every head.
+pub fn ridge_init_node_for_head(graph: &mut Graph, idx: usize, target_head: usize) {
+    let k_heads = (graph.head_dim as usize).clamp(1, MAX_HEADS);
+    if k_heads <= 1 {
+        ridge_init_node(graph, idx);
+        return;
+    }
+    let len = graph.ring_len as usize;
+    if len <= SHADOW_WINDOW || idx >= MAX_NODES || !graph.nodes[idx].active {
+        return;
+    }
+    let train_len = len - SHADOW_WINDOW;
+    let start = train_len.saturating_sub(16);
+    let basis = graph.nodes[idx].basis;
+    let ports = graph.nodes[idx].ports;
+    let th = target_head.min(k_heads - 1);
+
+    let saved_z = graph.z;
+    if graph.z_enabled {
+        graph.z = [0.0; LATENT_DIM];
+        for k in 0..start {
+            let s = graph.ring[ring_sample_at(graph, k)];
+            graph.step_latent_eval(&s.x);
+        }
+    }
+
+    graph.nodes[idx].active = false;
+    let mut num = [0.0f64; FANIN + 1];
+    let mut den = [RIDGE_LAMBDA as f64; FANIN + 1];
+    let mut sum_act_r = 0.0f64;
+    let mut sum_act2 = RIDGE_LAMBDA as f64;
+
+    let mut v0s = [0.0f64; 16];
+    let mut v1s = [0.0f64; 16];
+    let mut res_all = [[0.0f64; MAX_HEADS]; 16];
+    let mut n_samp = 0usize;
+
+    for k in start..train_len {
+        let s = graph.ring[ring_sample_at(graph, k)];
+        let (y_hat, fwd) = graph.forward_multi(&s.x);
+        let y_vec = [s.y, s.y_extra[0], s.y_extra[1], s.y_extra[2]];
+        let r = (y_vec[th] - y_hat[th]) as f64;
+        let v0 = match ports[0] {
+            PortRef::Raw(f) => s.x[(f as usize).min(D - 1)] as f64,
+            PortRef::Node(src) => fwd.out[src as usize] as f64,
+            PortRef::Latent(reg) => graph.z[(reg as usize).min(LATENT_DIM - 1)] as f64,
+        };
+        let v1 = match ports[1] {
+            PortRef::Raw(f) => s.x[(f as usize).min(D - 1)] as f64,
+            PortRef::Node(src) => fwd.out[src as usize] as f64,
+            PortRef::Latent(reg) => graph.z[(reg as usize).min(LATENT_DIM - 1)] as f64,
+        };
+        if n_samp < 16 {
+            v0s[n_samp] = v0;
+            v1s[n_samp] = v1;
+            for h in 0..k_heads {
+                res_all[n_samp][h] = (y_vec[h] - y_hat[h]) as f64;
+            }
+            n_samp += 1;
+        }
+        match basis {
+            BasisId::Linear => {
+                num[0] += v0 * r;
+                den[0] += v0 * v0;
+                num[1] += v1 * r;
+                den[1] += v1 * v1;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::Product => {
+                let prod = (v0 * v1).clamp(-(B_CLAMP as f64), B_CLAMP as f64);
+                sum_act_r += prod * r;
+                sum_act2 += prod * prod;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::Abs => {
+                let a = v0.abs();
+                sum_act_r += a * r;
+                sum_act2 += a * a;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::TanhLut => {
+                let t = v0.tanh();
+                sum_act_r += t * r;
+                sum_act2 += t * t;
+                num[2] += r;
+                den[2] += 1.0;
+            }
+            BasisId::Threshold => {
+                num[0] += v0;
+                den[0] += 1.0;
+            }
+        }
+        if graph.z_enabled {
+            graph.step_latent_eval(&s.x);
+        }
+    }
+
+    if graph.z_enabled {
+        graph.z = saved_z;
+    }
+    graph.nodes[idx].active = true;
+    {
+        let n = &mut graph.nodes[idx];
+        match basis {
+            BasisId::Linear => {
+                for j in 0..(FANIN + 1) {
+                    n.w[j] = ((num[j] / den[j]) as f32).clamp(-W_MAX, W_MAX);
+                }
+            }
+            BasisId::Product => {
+                let s = (sum_act_r / sum_act2).clamp(-(W_MAX as f64), W_MAX as f64) as f32;
+                n.w[0] = if s.abs() < 0.25 { 1.0 } else { s.signum() };
+                n.w[1] = 0.0;
+                n.w[2] = 0.0;
+            }
+            BasisId::Abs | BasisId::TanhLut => {
+                n.w[0] = 1.0;
+                n.w[1] = 0.0;
+                n.w[2] = 0.0;
+            }
+            BasisId::Threshold => {
+                let mean_v0 = (num[0] / den[0]) as f32;
+                n.w[0] = 1.0;
+                n.w[1] = 0.0;
+                n.w[2] = (-mean_v0).clamp(-W_MAX, W_MAX);
+            }
+        }
+    }
+
+    // Centered 1-step ridge projection of `(head_w[h][idx], head_b[h])` across all active
+    // heads `0..k_heads` so non-zero-mean bases (`Abs`, `x_i^2`, `Threshold`) don't inject
+    // a bias shift during held-out evaluation.
+    let w = graph.nodes[idx].w;
+    let mut acts = [0.0f64; 16];
+    let mut mean_act = 0.0f64;
+    for m in 0..n_samp {
+        let act = match basis {
+            BasisId::Linear => {
+                ((w[0] as f64) * v0s[m] + (w[1] as f64) * v1s[m] + (w[2] as f64))
+                    .clamp(-(B_CLAMP as f64), B_CLAMP as f64)
+            }
+            BasisId::Product => {
+                ((w[0] as f64) * (v0s[m] * v1s[m]).clamp(-(B_CLAMP as f64), B_CLAMP as f64)
+                    + (w[2] as f64))
+                    .clamp(-(B_CLAMP as f64), B_CLAMP as f64)
+            }
+            BasisId::Abs => (((w[0] as f64) * v0s[m] + (w[2] as f64)).abs())
+                .clamp(-(B_CLAMP as f64), B_CLAMP as f64),
+            BasisId::TanhLut => ((w[0] as f64) * v0s[m] + (w[2] as f64)).tanh(),
+            BasisId::Threshold => {
+                if (w[0] as f64) * v0s[m] + (w[2] as f64) >= 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+        };
+        acts[m] = act;
+        mean_act += act;
+    }
+    if n_samp > 0 {
+        mean_act /= n_samp as f64;
+    }
+    let mut h_num = [0.0f64; MAX_HEADS];
+    let mut h_den = RIDGE_LAMBDA as f64;
+    for m in 0..n_samp {
+        let ac = acts[m] - mean_act;
+        h_den += ac * ac;
+        for h in 0..k_heads {
+            h_num[h] += ac * res_all[m][h];
+        }
+    }
+    for h in 0..k_heads {
+        let hw = ((h_num[h] / h_den) as f32).clamp(-W_MAX, W_MAX);
+        graph.head_w[h][idx] = hw;
+        graph.head_b[h] = ((graph.head_b[h] as f64) - (hw as f64) * mean_act)
+            .clamp(-(W_MAX as f64), W_MAX as f64) as f32;
     }
 }
 

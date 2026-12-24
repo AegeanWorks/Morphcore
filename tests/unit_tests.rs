@@ -1640,3 +1640,89 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     let _ = std::fs::remove_file(&old_v2);
     let _ = std::fs::remove_dir(&dir);
 }
+
+#[test]
+fn p2_m2_shared_trunk_multi_head_beats_linear_and_reuses_features() {
+    use morphcore::baselines::FixedNlmsBaseline;
+    use morphcore::graph::Graph;
+    use morphcore::prng::SplitMix64;
+    use morphcore::{Predictor, D, MAX_HEADS};
+
+    // Single shared-trunk Graph (head_dim=4) vs 4 independent linear NLMS baselines on
+    // 4 coupled nonlinear targets sharing `x0*x1`, `x2*x3`, and `|x0|`.
+    let mut g = Graph::new_multi(0xB2_0042, 4);
+    let mut lins = [
+        FixedNlmsBaseline::default(),
+        FixedNlmsBaseline::default(),
+        FixedNlmsBaseline::default(),
+        FixedNlmsBaseline::default(),
+    ];
+    let mut rng = SplitMix64::new(0xB2_0042);
+
+    let (mut mc_se, mut lin_se, mut n) = (0.0f64, 0.0f64, 0u64);
+    let mut h_se = [0.0f64; MAX_HEADS];
+    let mut h_n = 0u64;
+    for t in 0..650 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng.next_f32_signed();
+        }
+        let y = [
+            1.4 * (x[0] * x[1]),
+            -1.2 * (x[0] * x[1]) + 0.8 * x[2],
+            1.1 * x[0].abs() - 0.5,
+            1.0 * (x[0] * x[1]) + 1.1 * (x[2] * x[3]),
+        ];
+        if t >= 400 {
+            let p_mc = g.predict_multi(&x);
+            for h in 0..MAX_HEADS {
+                let em = (y[h] - p_mc[h]) as f64;
+                let el = (y[h] - lins[h].predict(&x)) as f64;
+                assert!(p_mc[h].is_finite(), "Non-finite multi-head prediction");
+                mc_se += em * em;
+                h_se[h] += em * em;
+                lin_se += el * el;
+            }
+            n += MAX_HEADS as u64;
+            h_n += 1;
+        }
+        g.update_multi(&x, &y);
+        for h in 0..MAX_HEADS {
+            lins[h].update(&x, y[h]);
+        }
+    }
+
+    let mc_mse = mc_se / (n as f64);
+    let lin_mse = lin_se / (n as f64);
+    assert!(
+        mc_mse < lin_mse * 0.20,
+        "Shared-trunk multi-head MSE {mc_mse:.4} (heads=[{:.4},{:.4},{:.4},{:.4}], nodes={}, muts={}) did not beat 4x linear {lin_mse:.4} by >5x",
+        h_se[0] / (h_n as f64),
+        h_se[1] / (h_n as f64),
+        h_se[2] / (h_n as f64),
+        h_se[3] / (h_n as f64),
+        g.node_count,
+        g.committed_mutations
+    );
+    assert!(
+        g.node_count < 12 && g.committed_mutations >= 1,
+        "Expected compact shared-trunk feature reuse (<12 nodes, >=1 mut), got nodes={} muts={}",
+        g.node_count,
+        g.committed_mutations
+    );
+
+    // Verify head_dim==1 update_multi is bit-identical to update().
+    let mut g_a = Graph::new(0x7777);
+    let mut g_b = Graph::new(0x7777);
+    let mut rng2 = SplitMix64::new(0x7777);
+    for _ in 0..80 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = rng2.next_f32_signed();
+        }
+        let y0 = x[0] * x[1] - 0.5 * x[2];
+        g_a.update(&x, y0);
+        g_b.update_multi(&x, &[y0, 99.0, -99.0, 42.0]);
+    }
+    assert_eq!(g_a.predict(&[0.5, -0.5, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0]), g_b.predict_multi(&[0.5, -0.5, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0])[0]);
+}

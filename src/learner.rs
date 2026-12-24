@@ -7,8 +7,8 @@ use crate::lut::{tanh_lut, tanh_lut_deriv_from_val};
 use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
-    LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_NODES, M_FLOOR, MU, NU, PREFILTER_TOP, V_CAP,
-    V_FLOOR, W_MAX,
+    LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, M_FLOOR, MU, NU, PREFILTER_TOP,
+    V_CAP, V_FLOOR, W_MAX,
 };
 
 /// Result of a forward pass using separate scratch buffers (zero borrow aliasing).
@@ -686,6 +686,505 @@ impl Graph {
             let idx = self.centroid_seeded as usize;
             self.nodes[idx].centroid = *x_norm;
             self.centroid_seeded += 1;
+        }
+    }
+
+    /// Multi-output forward pass over the shared DAG trunk.
+    /// When `head_dim <= 1`, returns the exact legacy scalar output in slot 0.
+    /// When `head_dim > 1`, computes symmetric readouts `head_w[h] · a_selected + head_b[h]`.
+    pub fn forward_multi(&self, x_norm: &[f32; D]) -> ([f32; MAX_HEADS], ForwardPass) {
+        let fwd = self.forward(x_norm);
+        let k = (self.head_dim as usize).clamp(1, MAX_HEADS);
+        let mut y_hat = [0.0f32; MAX_HEADS];
+        if k <= 1 {
+            y_hat[0] = fwd.y_norm;
+            return (y_hat, fwd);
+        }
+        let active_limit = if (self.node_count as usize) <= BACKBONE_NODES {
+            BACKBONE_NODES
+        } else {
+            MAX_NODES
+        };
+        for h in 0..k {
+            let mut acc = self.head_b[h] as f64;
+            for i in 0..active_limit {
+                if fwd.selected[i] && self.nodes[i].active {
+                    acc += (self.head_w[h][i] as f64) * (fwd.out[i] as f64);
+                }
+            }
+            y_hat[h] = if acc.is_finite() {
+                (acc as f32).clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0)
+            } else {
+                0.0
+            };
+        }
+        (y_hat, fwd)
+    }
+
+    /// Predict unscaled vector `y_hat[0..head_dim]` (delegates to legacy scalar when `head_dim <= 1`).
+    pub fn predict_multi(&self, x: &[f32; D]) -> [f32; MAX_HEADS] {
+        let k = (self.head_dim as usize).clamp(1, MAX_HEADS);
+        if k <= 1 {
+            return [self.predict(x), 0.0, 0.0, 0.0];
+        }
+        let x_norm = self.scaler.normalize_x(x);
+        let (y_norm, _) = self.forward_multi(&x_norm);
+        let mut out = [0.0f32; MAX_HEADS];
+        for h in 0..k {
+            out[h] = self.unscale_y_head(h, y_norm[h]);
+        }
+        out
+    }
+
+    /// Single-pass multi-output prediction with epistemic uncertainty (avoids double `forward()`).
+    pub fn predict_multi_with_uncertainty(&self, x: &[f32; D]) -> ([f32; MAX_HEADS], f32) {
+        let k = (self.head_dim as usize).clamp(1, MAX_HEADS);
+        if k <= 1 {
+            let (y0, u) = self.predict_with_uncertainty(x);
+            return ([y0, 0.0, 0.0, 0.0], u);
+        }
+        let x_norm = self.scaler.normalize_x(x);
+        let (y_norm, fwd) = self.forward_multi(&x_norm);
+        let mut out = [0.0f32; MAX_HEADS];
+        for h in 0..k {
+            out[h] = self.unscale_y_head(h, y_norm[h]);
+        }
+
+        let mut err_sum = 0.0f64;
+        let mut immat_sum = 0.0f64;
+        let mut sel_count = 0usize;
+        let mut min_dist2 = f64::INFINITY;
+        for i in 0..MAX_NODES {
+            if fwd.selected[i] && self.nodes[i].active {
+                err_sum += self.nodes[i].err_ema.max(0.0);
+                immat_sum += 1.0 / (1.0 + self.nodes[i].active_age as f64);
+                sel_count += 1;
+                let d2 = self.nodes[i].dist2(&x_norm);
+                if d2 < min_dist2 {
+                    min_dist2 = d2;
+                }
+            }
+        }
+        let mean_err = if sel_count > 0 {
+            err_sum / (sel_count as f64)
+        } else {
+            1.0
+        };
+        let mean_immat = if sel_count > 0 {
+            immat_sum / (sel_count as f64)
+        } else {
+            1.0
+        };
+        let mut z2_sum = 0.0f64;
+        for i in 0..D {
+            if x[i].is_finite() {
+                let z = ((x[i] as f64) - self.scaler.mu_x[i]) / self.scaler.std_x(i);
+                z2_sum += z * z;
+            } else {
+                z2_sum += 16.0;
+            }
+        }
+        let radial_ood = (z2_sum / (D as f64)).sqrt();
+        let centroid_ood = if min_dist2.is_finite() {
+            (min_dist2 / (D as f64)).sqrt()
+        } else {
+            radial_ood
+        };
+        let unc = (mean_err.sqrt() + 0.5 * mean_immat + 0.45 * radial_ood + 0.25 * centroid_ood)
+            as f32;
+        (out, if unc.is_finite() { unc.max(0.0) } else { 10.0 })
+    }
+
+    /// Audited decoupled-feature-energy multi-head Jacobi backward pass + Autostep +
+    /// NaN/Inf firewall + diagonal-RTRL recurrent `z` update.
+    pub fn backward_and_update_multi(
+        &mut self,
+        fwd: &ForwardPass,
+        y_hat_norm: &[f32; MAX_HEADS],
+        y_norm: &[f32; MAX_HEADS],
+    ) {
+        let k_heads = (self.head_dim as usize).clamp(1, MAX_HEADS);
+        if k_heads <= 1 {
+            self.backward_and_update(fwd, y_norm[0]);
+            return;
+        }
+
+        let backbone_only = (self.node_count as usize) <= BACKBONE_NODES;
+        let active_limit = if backbone_only {
+            BACKBONE_NODES
+        } else {
+            MAX_NODES
+        };
+
+        // 1. Snapshot pre-update readout weights (Jacobi) & compute per-head residuals.
+        let old_head_w = self.head_w;
+        let mut r = [0.0f64; MAX_HEADS];
+        let mut mean_err2 = 0.0f64;
+        for h in 0..k_heads {
+            r[h] = ((y_norm[h] - y_hat_norm[h]) as f64).clamp(-8.0, 8.0);
+            let e2 = r[h] * r[h];
+            mean_err2 += e2;
+            if h >= 1 {
+                self.head_err_ema[h - 1] = 0.9 * self.head_err_ema[h - 1] + 0.1 * e2;
+            }
+        }
+        mean_err2 /= k_heads as f64;
+
+        // 2. Normalized LMS readout update for all `h in 0..k_heads` with NaN firewall.
+        let mut act_energy = 1.0f64;
+        for i in 0..active_limit {
+            if fwd.selected[i] && self.nodes[i].active {
+                let a = fwd.out[i] as f64;
+                act_energy += a * a;
+            }
+        }
+        let step_h = 0.25 / act_energy.max(1.0);
+        for h in 0..k_heads {
+            let backup_w = self.head_w[h];
+            let backup_b = self.head_b[h];
+            let mut poisoned = false;
+            for i in 0..active_limit {
+                if fwd.selected[i] && self.nodes[i].active {
+                    let wn = (self.head_w[h][i] as f64) + step_h * r[h] * (fwd.out[i] as f64);
+                    if !wn.is_finite() {
+                        poisoned = true;
+                        break;
+                    }
+                    self.head_w[h][i] = (wn as f32).clamp(-W_MAX, W_MAX);
+                }
+            }
+            let bn = (self.head_b[h] as f64) + step_h * r[h];
+            if poisoned || !bn.is_finite() {
+                self.head_w[h] = backup_w;
+                self.head_b[h] = backup_b;
+            } else {
+                self.head_b[h] = (bn as f32).clamp(-W_MAX, W_MAX);
+            }
+        }
+
+        // 3. Reverse-topological trunk backprop with decoupled `feat` (r-independent) and
+        //    actual combined loss gradient `upstream_grad`.
+        let mut upstream_grad = [0.0f64; MAX_NODES];
+        let mut upstream_z = [0.0f64; LATENT_DIM];
+        let mut feat = [[0.0f64; FANIN + 1]; MAX_NODES];
+        let mut g_raw = [[0.0f64; FANIN + 1]; MAX_NODES];
+
+        let mut max_depth = 0u8;
+        for i in 0..active_limit {
+            if fwd.selected[i] && self.nodes[i].active {
+                let mut ug = 0.0f64;
+                for h in 0..k_heads {
+                    ug += -r[h] * (old_head_w[h][i] as f64);
+                }
+                upstream_grad[i] = ug;
+                max_depth = max_depth.max(self.nodes[i].depth);
+            }
+        }
+
+        for depth in (0u8..=max_depth).rev() {
+            for i in 0..active_limit {
+                let n = &self.nodes[i];
+                if !n.active || n.depth != depth || upstream_grad[i] == 0.0 {
+                    continue;
+                }
+                let u = upstream_grad[i];
+                let v0 = fwd.in_vals[i][0];
+                let v1 = fwd.in_vals[i][1];
+                if n.basis == BasisId::Product {
+                    let prod = (v0 * v1).clamp(-B_CLAMP, B_CLAMP) as f64;
+                    feat[i] = [prod, 0.0, 1.0];
+                    g_raw[i] = [u * prod, 0.0, u];
+                    match n.ports[0] {
+                        PortRef::Node(src) => {
+                            let s = src as usize;
+                            if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth
+                            {
+                                upstream_grad[s] += u * (n.w[0] as f64) * (v1 as f64);
+                            }
+                        }
+                        PortRef::Latent(reg) => {
+                            upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                                u * (n.w[0] as f64) * (v1 as f64);
+                        }
+                        PortRef::Raw(_) => {}
+                    }
+                    match n.ports[1] {
+                        PortRef::Node(src) => {
+                            let s = src as usize;
+                            if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth
+                            {
+                                upstream_grad[s] += u * (n.w[0] as f64) * (v0 as f64);
+                            }
+                        }
+                        PortRef::Latent(reg) => {
+                            upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                                u * (n.w[0] as f64) * (v0 as f64);
+                        }
+                        PortRef::Raw(_) => {}
+                    }
+                    continue;
+                }
+                let (ds0, ds1, db) = Self::basis_derivs(n.basis, &n.w, v0, v1, fwd.out[i]);
+                let f0 = (ds0 * v0) as f64;
+                let f1 = (ds1 * v1) as f64;
+                let fb = db as f64;
+                feat[i] = [f0, f1, fb];
+                g_raw[i] = [u * f0, u * f1, u * fb];
+
+                match n.ports[0] {
+                    PortRef::Node(src) => {
+                        let s = src as usize;
+                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                            upstream_grad[s] += u * (ds0 as f64) * (n.w[0] as f64);
+                        }
+                    }
+                    PortRef::Latent(reg) => {
+                        upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                            u * (ds0 as f64) * (n.w[0] as f64);
+                    }
+                    PortRef::Raw(_) => {}
+                }
+                match n.ports[1] {
+                    PortRef::Node(src) => {
+                        let s = src as usize;
+                        if s < MAX_NODES && self.nodes[s].active && self.nodes[s].depth < depth {
+                            upstream_grad[s] += u * (ds1 as f64) * (n.w[1] as f64);
+                        }
+                    }
+                    PortRef::Latent(reg) => {
+                        upstream_z[(reg as usize).min(LATENT_DIM - 1)] +=
+                            u * (ds1 as f64) * (n.w[1] as f64);
+                    }
+                    PortRef::Raw(_) => {}
+                }
+            }
+        }
+
+        // 4. Decoupled feature energy `E_feat = 1 + sum(feat^2)` guarantees trace decay
+        //    `step * feat^2 * inv_energy <= step <= 1` (zero Autostep explosion).
+        let mut e_feat = 1.0f64;
+        for i in 0..active_limit {
+            if self.nodes[i].active && upstream_grad[i] != 0.0 {
+                let is_non_zero_backbone = self.nodes[i].is_backbone && i > 0;
+                for k in 0..(FANIN + 1) {
+                    if is_non_zero_backbone && k == FANIN {
+                        continue;
+                    }
+                    let fk = feat[i][k];
+                    e_feat += fk * fk;
+                }
+            }
+        }
+        let inv_energy = 1.0 / e_feat.max(M_FLOOR);
+
+        // 5. Jacobi Autostep update + NaN firewall + CBP utility.
+        let tick = self.tick;
+        for i in 0..active_limit {
+            let n = &mut self.nodes[i];
+            if !n.active {
+                continue;
+            }
+            n.age = n.age.saturating_add(1);
+            if upstream_grad[i] == 0.0 {
+                continue;
+            }
+            if n.basis == BasisId::Threshold {
+                n.active_age = n.active_age.saturating_add(1);
+                n.last_active_tick = tick;
+                n.err_ema = 0.9 * n.err_ema + 0.1 * mean_err2;
+                continue;
+            }
+
+            let backup_node = *n;
+            let young = n.age < MATURITY_TICKS;
+            let resist_scale = (1.0 / (n.resistance.max(0.1) as f64)).min(1.0);
+            let mut poisoned = false;
+            let mut feat_abs_sum = 0.0f64;
+
+            let is_non_zero_backbone = n.is_backbone && i > 0;
+            for k in 0..(FANIN + 1) {
+                if is_non_zero_backbone && k == FANIN {
+                    n.w[k] = 0.0;
+                    continue;
+                }
+                let fk = feat[i][k];
+                if fk == 0.0 {
+                    continue;
+                }
+                feat_abs_sum += fk.abs();
+                let g_hat = g_raw[i][k].clamp(-(G_MAX as f64), G_MAX as f64);
+                let g_norm = g_hat * inv_energy;
+                let meta = -g_norm * n.h[k];
+                let v_cand = (1.0 - NU) * n.v[k] + NU * meta.abs();
+                n.v[k] = v_cand.max(meta.abs()).clamp(V_FLOOR, V_CAP);
+                let e = (MU * meta / n.v[k].max(V_FLOOR)).clamp(-E_CLAMP, E_CLAMP);
+                let alpha_cap = if n.is_backbone {
+                    ALPHA_MAX_BACKBONE
+                } else {
+                    ALPHA_MAX
+                };
+                if young {
+                    n.alpha[k] = n.alpha[k].clamp(ALPHA_FLOOR_YOUNG, ALPHA_MAX_YOUNG);
+                } else {
+                    n.alpha[k] = (n.alpha[k] * e.exp()).clamp(ALPHA_MIN, alpha_cap);
+                }
+                let step = n.alpha[k] * resist_scale;
+                let w_next = (n.w[k] as f64) - step * g_norm;
+                n.h[k] = (n.h[k] * (1.0 - step * fk * fk * inv_energy).max(0.0) - step * g_norm)
+                    .clamp(-4.0, 4.0);
+                if !w_next.is_finite() || !n.alpha[k].is_finite() || !n.h[k].is_finite() {
+                    poisoned = true;
+                    break;
+                }
+                n.w[k] = (w_next as f32).clamp(-W_MAX, W_MAX);
+            }
+
+            if poisoned {
+                *n = backup_node;
+                n.alpha = [ALPHA_MIN; FANIN + 1];
+                n.h = [0.0; FANIN + 1];
+                n.v = [V_FLOOR; FANIN + 1];
+                continue;
+            }
+
+            let c_i = (fwd.out[i].abs() as f64) * feat_abs_sum;
+            n.utility = (ETA_UTILITY * n.utility + (1.0 - ETA_UTILITY) * c_i).max(0.0);
+            n.active_age = n.active_age.saturating_add(1);
+            n.last_active_tick = tick;
+            n.err_ema = 0.9 * n.err_ema + 0.1 * mean_err2;
+            n.baseline_err_ema = 0.98 * n.baseline_err_ema + 0.02 * mean_err2;
+        }
+
+        // 6. Diagonal-RTRL recurrent update: `upstream_z` already carries actual `dL/dz`
+        //    (no extra `-r` multiplier!).
+        if self.z_enabled {
+            for reg in 0..LATENT_DIM {
+                let uz = upstream_z[reg];
+                if !uz.is_finite() || uz.abs() <= 1e-12 {
+                    continue;
+                }
+                let grad_z = uz.clamp(-(G_MAX as f64), G_MAX as f64);
+                let mut z_energy = 1.0f64;
+                for j in 0..LATENT_IN {
+                    let ew = self.z_elig_w[reg][j] as f64;
+                    let eg = self.z_elig_g[reg][j] as f64;
+                    z_energy += ew * ew + eg * eg;
+                }
+                let step_z = 0.25 / z_energy.max(1.0);
+                let backup_w = self.z_w[reg];
+                let backup_gw = self.z_gate_w[reg];
+                let backup_gb = self.z_gate_b[reg];
+                let mut poisoned = false;
+
+                for j in 0..LATENT_IN {
+                    let wn = (self.z_w[reg][j] as f64)
+                        - step_z * grad_z * (self.z_elig_w[reg][j] as f64);
+                    let gwn = (self.z_gate_w[reg][j] as f64)
+                        - step_z * grad_z * (self.z_elig_g[reg][j] as f64);
+                    if !wn.is_finite() || !gwn.is_finite() {
+                        poisoned = true;
+                        break;
+                    }
+                    self.z_w[reg][j] = (wn as f32).clamp(-W_MAX, W_MAX);
+                    self.z_gate_w[reg][j] = (gwn as f32).clamp(-W_MAX, W_MAX);
+                }
+                let gbn = (self.z_gate_b[reg] as f64)
+                    - step_z * grad_z * (self.z_elig_g[reg][D + LATENT_DIM] as f64);
+                if poisoned || !gbn.is_finite() {
+                    self.z_w[reg] = backup_w;
+                    self.z_gate_w[reg] = backup_gw;
+                    self.z_gate_b[reg] = backup_gb;
+                    self.z_elig_w[reg] = [0.0; LATENT_IN];
+                    self.z_elig_g[reg] = [0.0; LATENT_IN];
+                } else {
+                    self.z_gate_b[reg] = (gbn as f32).clamp(-3.0, 3.0);
+                }
+            }
+        }
+    }
+
+    /// Online continual update on multi-output vector `y_vec[0..head_dim]`.
+    /// Fast-paths directly to `self.update(x, y_vec[0])` when `head_dim <= 1`.
+    pub fn update_multi(&mut self, x: &[f32; D], y_vec: &[f32; MAX_HEADS]) {
+        let k_heads = (self.head_dim as usize).clamp(1, MAX_HEADS);
+        if k_heads <= 1 {
+            self.update(x, y_vec[0]);
+            return;
+        }
+        if !x.iter().all(|v| v.is_finite()) || !y_vec[..k_heads].iter().all(|v| v.is_finite()) {
+            return;
+        }
+        self.tick = self.tick.saturating_add(1);
+        let x_norm = self.scaler.normalize_x(x);
+        let mut y_norm = [0.0f32; MAX_HEADS];
+        for h in 0..k_heads {
+            y_norm[h] = self.normalize_y_head(h, y_vec[h]);
+        }
+
+        self.seed_centroids_if_needed(&x_norm);
+        let (y_hat_norm, fwd) = self.forward_multi(&x_norm);
+        let mut mean_err2 = 0.0f64;
+        for h in 0..k_heads {
+            let e = (y_norm[h] - y_hat_norm[h]) as f64;
+            mean_err2 += e * e;
+        }
+        mean_err2 /= k_heads as f64;
+
+        self.backward_and_update_multi(&fwd, &y_hat_norm, &y_norm);
+        self.push_ring_multi(x_norm, y_norm);
+
+        // Observe online Welford stats for x, head 0, and extra heads 1..k_heads.
+        self.scaler.observe(x, y_vec[0]);
+        let inv = 1.0 / (self.scaler.count.max(1) as f64);
+        for h in 1..k_heads {
+            let yf = y_vec[h] as f64;
+            let dy = yf - self.head_mu_y[h - 1];
+            self.head_mu_y[h - 1] += dy * inv;
+            let dy2 = yf - self.head_mu_y[h - 1];
+            self.head_m2_y[h - 1] = (self.head_m2_y[h - 1] + dy * dy2).max(0.0);
+        }
+
+        if self.z_enabled {
+            self.step_latent(&x_norm);
+        }
+
+        crate::memory::update_consolidation(self);
+        if crate::detector::observe_surprise(self, mean_err2) {
+            if self.cusum >= crate::detector::CUSUM_THRESHOLD {
+                for i in BACKBONE_NODES..MAX_NODES {
+                    if self.nodes[i].active
+                        && self.nodes[i].err_ema > self.nodes[i].baseline_err_ema * 1.5 + 0.30
+                    {
+                        let score = (1.0 / (1.0 + self.nodes[i].baseline_err_ema)) as f32;
+                        let _ = crate::memory::archive_node_to_bank(self, i, score);
+                        let _ = self.free_node(i);
+                    }
+                }
+                for i in 0..BACKBONE_NODES {
+                    let n = &mut self.nodes[i];
+                    if n.active {
+                        for k in 0..(FANIN + 1) {
+                            n.w[k] *= 0.05;
+                            n.alpha[k] = ALPHA_MAX_BACKBONE;
+                            n.h[k] = 0.0;
+                        }
+                    }
+                }
+                // Stage-1 CUSUM readout decay so actuator flips / label permutations adapt fast.
+                for h in 0..k_heads {
+                    for i in 0..BACKBONE_NODES {
+                        self.head_w[h][i] *= 0.25;
+                    }
+                    self.head_b[h] *= 0.25;
+                }
+                self.cusum = 0.0;
+                self.global_err_ema = 0.25;
+                self.global_err_var = 0.15;
+                self.global_surprise = 0.25;
+                self.cooldown = 12;
+            } else {
+                let _ = crate::evolver::try_mutate(self);
+            }
         }
     }
 }

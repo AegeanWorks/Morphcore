@@ -6,10 +6,11 @@
 use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
 use crate::memory::{archive_node_to_bank, recall_best_by_residual, recall_best_by_residual_cached};
 use crate::plasticity::{
-    recycle_low_utility, ring_sample_at, spawn_feature, spawn_feature_with_residuals, split_region,
+    recycle_low_utility, ring_sample_at, spawn_feature, spawn_feature_for_head,
+    spawn_feature_with_residuals, split_region,
 };
 use crate::{
-    D, LATENT_DIM, LATENT_IN, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN,
+    D, LATENT_DIM, LATENT_IN, MAX_HEADS, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN,
     MUTATION_WARMUP_TICKS, SHADOW_WINDOW,
 };
 
@@ -56,12 +57,18 @@ fn z_weights_unchanged(a: &Graph, b: &Graph) -> bool {
 /// When `z_enabled`, chronologically rolls `z` in-place via `step_latent_eval` (16 B
 /// save/restore, zero heap allocation, bit-identical to full roll). If `pre_heldout_z`
 /// is provided (valid when `z` weights match `backup`), skips the `0..start` prefix roll.
+#[inline]
+fn ring_y_vec(s: &crate::graph::RingSample) -> [f32; MAX_HEADS] {
+    [s.y, s.y_extra[0], s.y_extra[1], s.y_extra[2]]
+}
+
 fn eval_heldout_mse(graph: &mut Graph, pre_heldout_z: Option<[f32; LATENT_DIM]>) -> f64 {
     let len = graph.ring_len as usize;
     if len < SHADOW_WINDOW {
         return f64::INFINITY;
     }
     let start = len - SHADOW_WINDOW;
+    let k_heads = (graph.head_dim as usize).clamp(1, MAX_HEADS);
     if graph.z_enabled {
         let saved_z = graph.z;
         if let Some(z0) = pre_heldout_z {
@@ -76,9 +83,20 @@ fn eval_heldout_mse(graph: &mut Graph, pre_heldout_z: Option<[f32; LATENT_DIM]>)
         let mut se = 0.0f64;
         for k in start..len {
             let s = graph.ring[ring_sample_at(graph, k)];
-            let fwd = graph.forward(&s.x);
-            let e = (s.y - fwd.y_norm) as f64;
-            se += e * e;
+            if k_heads <= 1 {
+                let fwd = graph.forward(&s.x);
+                let e = (s.y - fwd.y_norm) as f64;
+                se += e * e;
+            } else {
+                let (yh, _) = graph.forward_multi(&s.x);
+                let yv = ring_y_vec(&s);
+                let mut hse = 0.0f64;
+                for h in 0..k_heads {
+                    let e = (yv[h] - yh[h]) as f64;
+                    hse += e * e;
+                }
+                se += hse / (k_heads as f64);
+            }
             graph.step_latent_eval(&s.x);
         }
         graph.z = saved_z;
@@ -87,9 +105,20 @@ fn eval_heldout_mse(graph: &mut Graph, pre_heldout_z: Option<[f32; LATENT_DIM]>)
     let mut se = 0.0f64;
     for k in start..len {
         let s = graph.ring[ring_sample_at(graph, k)];
-        let fwd = graph.forward(&s.x);
-        let e = (s.y - fwd.y_norm) as f64;
-        se += e * e;
+        if k_heads <= 1 {
+            let fwd = graph.forward(&s.x);
+            let e = (s.y - fwd.y_norm) as f64;
+            se += e * e;
+        } else {
+            let (yh, _) = graph.forward_multi(&s.x);
+            let yv = ring_y_vec(&s);
+            let mut hse = 0.0f64;
+            for h in 0..k_heads {
+                let e = (yv[h] - yh[h]) as f64;
+                hse += e * e;
+            }
+            se += hse / (k_heads as f64);
+        }
     }
     se / (SHADOW_WINDOW as f64)
 }
@@ -100,15 +129,27 @@ fn eval_probe_mse(graph: &Graph) -> f64 {
     if len == 0 {
         return 0.0;
     }
+    let k_heads = (graph.head_dim as usize).clamp(1, MAX_HEADS);
     let step = (len / 16).max(1);
     let mut se = 0.0f64;
     let mut count = 0usize;
     let mut k = 0usize;
     while k < len {
         let s = graph.probe_ring[k];
-        let fwd = graph.forward(&s.x);
-        let e = (s.y - fwd.y_norm) as f64;
-        se += e * e;
+        if k_heads <= 1 {
+            let fwd = graph.forward(&s.x);
+            let e = (s.y - fwd.y_norm) as f64;
+            se += e * e;
+        } else {
+            let (yh, _) = graph.forward_multi(&s.x);
+            let yv = ring_y_vec(&s);
+            let mut hse = 0.0f64;
+            for h in 0..k_heads {
+                let e = (yv[h] - yh[h]) as f64;
+                hse += e * e;
+            }
+            se += hse / (k_heads as f64);
+        }
         count += 1;
         k += step;
     }
@@ -150,8 +191,14 @@ fn warmup_train_slice(
             }
             for k in start..train_len {
                 let s = graph.ring[ring_sample_at(graph, k)];
-                let fwd = graph.forward(&s.x);
-                graph.backward_and_update(&fwd, s.y);
+                if graph.head_dim <= 1 {
+                    let fwd = graph.forward(&s.x);
+                    graph.backward_and_update(&fwd, s.y);
+                } else {
+                    let (yh, fwd) = graph.forward_multi(&s.x);
+                    let yv = ring_y_vec(&s);
+                    graph.backward_and_update_multi(&fwd, &yh, &yv);
+                }
                 graph.step_latent(&s.x);
             }
         }
@@ -161,8 +208,14 @@ fn warmup_train_slice(
     for _ in 0..MUTATION_WARMUP_TICKS {
         for k in start..train_len {
             let s = graph.ring[ring_sample_at(graph, k)];
-            let fwd = graph.forward(&s.x);
-            graph.backward_and_update(&fwd, s.y);
+            if graph.head_dim <= 1 {
+                let fwd = graph.forward(&s.x);
+                graph.backward_and_update(&fwd, s.y);
+            } else {
+                let (yh, fwd) = graph.forward_multi(&s.x);
+                let yv = ring_y_vec(&s);
+                graph.backward_and_update_multi(&fwd, &yh, &yv);
+            }
         }
     }
 }
@@ -178,6 +231,7 @@ struct ResidualAnalysis {
     err_centroid: [f32; D],
     lat_reg: u8,
     lat_prod_pair: (u8, u8),
+    target_head: usize,
     xs: [[f32; D]; 16],
     zs: [[f32; LATENT_DIM]; 16],
     rs: [f64; 16],
@@ -243,14 +297,48 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
         }
     }
 
+    let k_heads = (graph.head_dim as usize).clamp(1, MAX_HEADS);
+    let mut target_head = 0usize;
+    let mut abs_feat = 0u8;
+    let mut mh_prod = [[[0.0f64; MAX_HEADS]; D]; D];
+    let mut mh_abs = [[0.0f64; MAX_HEADS]; D];
+    let mut mh_head_se = [0.0f64; MAX_HEADS];
+
     for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
-        let fwd = graph.forward(&s.x);
+        let r = if k_heads <= 1 {
+            let fwd = graph.forward(&s.x);
+            (s.y - fwd.y_norm) as f64
+        } else {
+            let (yh, _) = graph.forward_multi(&s.x);
+            let yv = ring_y_vec(&s);
+            let mut r_all = [0.0f64; MAX_HEADS];
+            let mut r_sum = 0.0f64;
+            for h in 0..k_heads {
+                let rh = (yv[h] - yh[h]) as f64;
+                r_all[h] = rh;
+                mh_head_se[h] += rh * rh;
+                r_sum += rh;
+            }
+            for i in 0..D {
+                let xi = s.x[i] as f64;
+                let ai = xi.abs() - 0.8;
+                for h in 0..k_heads {
+                    mh_abs[i][h] += ai * r_all[h];
+                }
+                for j in i..D {
+                    let xij = xi * (s.x[j] as f64);
+                    for h in 0..k_heads {
+                        mh_prod[i][j][h] += xij * r_all[h];
+                    }
+                }
+            }
+            r_sum / (k_heads as f64)
+        };
         let z_cur = graph.z;
         if graph.z_enabled {
             graph.step_latent_eval(&s.x);
         }
-        let r = (s.y - fwd.y_norm) as f64;
         if n_cached < 16 {
             xs[n_cached] = s.x;
             zs[n_cached] = z_cur;
@@ -408,10 +496,48 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
 
     let use_prod_split = best_prod_score > raw0_score.max(0.5) * 1.35;
 
+    if k_heads > 1 {
+        let mut best_se = mh_head_se[0];
+        for h in 1..k_heads {
+            if mh_head_se[h] > best_se {
+                best_se = mh_head_se[h];
+                target_head = h;
+            }
+        }
+        // Frobenius multi-head residual score `sum_h (Cov(phi, r_h))^2` discovers
+        // features shared across multiple heads first, then remaining per-head features.
+        best_p_val = -1.0;
+        for i in 0..D {
+            for j in i..D {
+                let mut f2 = 0.0f64;
+                for h in 0..k_heads {
+                    f2 += mh_prod[i][j][h] * mh_prod[i][j][h];
+                }
+                if f2 > best_p_val {
+                    best_p_val = f2;
+                    best_pair = (i as u8, j as u8);
+                }
+            }
+        }
+        let mut best_av = -1.0f64;
+        for i in 0..D {
+            let mut f2 = 0.0f64;
+            for h in 0..k_heads {
+                f2 += mh_abs[i][h] * mh_abs[i][h];
+            }
+            if f2 > best_av {
+                best_av = f2;
+                abs_feat = i as u8;
+            }
+        }
+    } else {
+        abs_feat = f0;
+    }
+
     ResidualAnalysis {
         prod_pair: best_pair,
         cross_pair: best_cross_pair,
-        feat_pair: (f0, f1),
+        feat_pair: (abs_feat, f1),
         split_feat: 0,
         raw_target_feat: best_raw_target,
         prod_target_feat: best_prod_target,
@@ -419,6 +545,7 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
         err_centroid: c_out,
         lat_reg: best_lat_reg,
         lat_prod_pair: best_lat_prod,
+        target_head,
         xs,
         zs,
         rs,
@@ -509,8 +636,9 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     let cached_xs = &ra.xs[..ra.n_cached];
     let cached_zs = &ra.zs[..ra.n_cached];
     let cached_rs = &ra.rs[..ra.n_cached];
-    let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0;
+    let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0 && backup.head_dim <= 1;
     let can_use_bank_cache = can_use_cache && !backup.z_enabled;
+    let target_head = ra.target_head;
     let num_cands: u8 = if backup.z_enabled { 7 } else { 5 };
 
     let mut best_graph: Option<Box<Graph>> = None;
@@ -541,11 +669,12 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     .is_some()
                 } else {
                     make_room_if_full(graph)
-                        && spawn_feature(
+                        && spawn_feature_for_head(
                             graph,
                             BasisId::Product,
                             [PortRef::Raw(prod_pair.0), PortRef::Raw(prod_pair.1)],
                             err_centroid,
+                            target_head,
                         )
                         .is_some()
                 }
@@ -566,11 +695,12 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     .is_some()
                 } else {
                     make_room_if_full(graph)
-                        && spawn_feature(
+                        && spawn_feature_for_head(
                             graph,
                             BasisId::Abs,
                             [PortRef::Raw(feat_pair.0), PortRef::Raw(feat_pair.1)],
                             err_centroid,
+                            target_head,
                         )
                         .is_some()
                 }
@@ -712,11 +842,12 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     .is_some()
                 } else {
                     make_room_if_full(graph)
-                        && spawn_feature(
+                        && spawn_feature_for_head(
                             graph,
                             BasisId::Linear,
                             [PortRef::Latent(r0), PortRef::Latent(r1)],
                             err_centroid,
+                            target_head,
                         )
                         .is_some()
                 }
@@ -740,7 +871,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     .is_some()
                 } else {
                     make_room_if_full(graph)
-                        && spawn_feature(
+                        && spawn_feature_for_head(
                             graph,
                             BasisId::Product,
                             [
@@ -748,6 +879,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                                 PortRef::Raw(ra.lat_prod_pair.1),
                             ],
                             err_centroid,
+                            target_head,
                         )
                         .is_some()
                 }
