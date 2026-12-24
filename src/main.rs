@@ -9,6 +9,7 @@ use morphcore::fsm::run_fsm_suite;
 use morphcore::graph::Graph;
 use morphcore::inspect::{narrate_graph, FeatureSchema};
 use morphcore::llm_bridge::{parse_http_endpoint, run_llm_chat_loop, LlmVoiceBox};
+use morphcore::pomdp::run_pomdp_suite;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
@@ -22,6 +23,7 @@ fn print_help() {
     println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--load <snap>] [--save <snap>]");
     println!("  morphcore world");
     println!("  morphcore fsm");
+    println!("  morphcore memory");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
@@ -507,6 +509,32 @@ fn main() {
             println!("{}", "-".repeat(76));
             println!(
                 "FSM suite total: {:.2} ms | state={} B",
+                (total_us as f64) / 1_000.0,
+                core::mem::size_of::<Graph>()
+            );
+        }
+        "memory" => {
+            let (reports, total_us) = run_pomdp_suite(0x5EED_909D);
+            println!(
+                "{:<26} {:<11} {:>10} {:>10} {:>10} {:>5} {:>6}",
+                "Hidden-State POMDP Task", "Metric", "Recurrent", "Stateless", "Linear", "Muts", "ms"
+            );
+            println!("{}", "-".repeat(84));
+            for r in &reports {
+                println!(
+                    "{:<26} {:<11} {:>10.4} {:>10.4} {:>10.4} {:>5} {:>6.2}",
+                    r.name,
+                    r.metric_label,
+                    r.recurrent_mse,
+                    r.stateless_mc_mse,
+                    r.linear_mse,
+                    r.mutations,
+                    (r.elapsed_us as f64) / 1_000.0
+                );
+            }
+            println!("{}", "-".repeat(84));
+            println!(
+                "POMDP memory suite total: {:.2} ms | state={} B",
                 (total_us as f64) / 1_000.0,
                 core::mem::size_of::<Graph>()
             );

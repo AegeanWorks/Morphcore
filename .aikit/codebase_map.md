@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `2`
-- **Total Rust Modules**: `23`
+- **Total Rust Modules**: `24`
 - **Total Python Classes**: `0`
 - **Total Python Top-Level Functions**: `1`
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
-- **Total Rust Types**: `43`
-- **Total Rust Public Functions**: `105`
-- **Total Rust Source Lines**: `7339`
+- **Total Rust Types**: `44`
+- **Total Rust Public Functions**: `107`
+- **Total Rust Source Lines**: `7665`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`2` module(s)), rust (`23` module(s))
+- **Indexed**: python (`2` module(s)), rust (`24` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -67,7 +67,7 @@
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 
-### `src/evolver.rs` (719 lines)
+### `src/evolver.rs` (771 lines)
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
@@ -86,12 +86,12 @@
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (728 lines)
+### `src/learner.rs` (771 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
-- **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `step_latent`, `seed_centroids_if_needed`
+- **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`
 
-### `src/lib.rs` (92 lines)
+### `src/lib.rs` (93 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -105,15 +105,20 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (543 lines)
+### `src/main.rs` (571 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
 - **Functions**: `update_consolidation`, `archive_node_to_bank`, `recall_best_from_bank`, `recall_best_by_residual`, `recall_best_by_residual_cached`
 
-### `src/plasticity.rs` (404 lines)
+### `src/plasticity.rs` (392 lines)
 > Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,
 - **Functions**: `ring_sample_at`, `spawn_feature`, `spawn_feature_with_residuals`, `ridge_init_node`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
+
+### `src/pomdp.rs` (214 lines)
+> Hidden-State POMDP & Working-Memory Benchmark Suite (`morphcore memory`).
+- **Types**: `PomdpTaskReport`
+- **Functions**: `run_pomdp_suite`
 
 ### `src/prng.rs` (54 lines)
 > Zero-dependency deterministic SplitMix64 PRNG.

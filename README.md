@@ -31,6 +31,10 @@ cargo run --release -- world
 ```bash
 cargo run --release -- fsm
 ```
+- **Run Hidden-State POMDP Working-Memory Suite (Zero-Echo Temporal XOR, Velocity-Hidden Physics, Delayed-Cue Recall, Hidden-Rule Flip)**:
+```bash
+cargo run --release -- memory
+```
 - **Interactive Chat (Offline Zero-GPU `<1 ms`, or Optional Local-LLM Voice Box)**:
 ```bash
 # Offline zero-GPU English REPL (bind names, teach, predict, why, explain, train)
@@ -54,7 +58,7 @@ cargo run --release -- stream --file data.csv --lags 4 --save state.mcrp
 
 ## 🧠 Architecture & Measured Results
 
-MorphCore is an L1-cache-resident (**15,624 B** live state) compositional feature DAG combining:
+MorphCore is an L1-cache-resident (**~16.6 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory combining:
 - **Online Welford Input/Target Normalization** (`OnlineScaler`) so arbitrary unscaled streams stay bounded.
 - **Paired Linear Backbone + Sparse Top-K Plastic Specialists** (`Linear`, `Abs`, `TanhLut`, `Product`, `Threshold` up to depth-2 DAG).
 - **Jacobi Reverse-Topological Autostep** (`f64` traces + exact `f64::exp()`, `f32` weights, NaN/Inf firewall).

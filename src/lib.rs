@@ -15,6 +15,7 @@ pub mod llm_bridge;
 pub mod lut;
 pub mod memory;
 pub mod plasticity;
+pub mod pomdp;
 pub mod prng;
 pub mod reasoning;
 pub mod scaler;

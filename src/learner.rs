@@ -637,6 +637,49 @@ impl Graph {
         self.z_gate = g_next;
     }
 
+    /// Forward-only gated recurrent step `z_t -> z_{t+1}` (bit-identical `self.z` to
+    /// `step_latent`, skipping eligibility trace updates for pure eval / ridge-init rolls).
+    pub fn step_latent_eval(&mut self, x_norm: &[f32; D]) {
+        let mut u = [0.0f32; LATENT_IN];
+        for i in 0..D {
+            u[i] = if x_norm[i].is_finite() {
+                x_norm[i].clamp(-B_CLAMP, B_CLAMP)
+            } else {
+                0.0
+            };
+        }
+        for r in 0..LATENT_DIM {
+            u[D + r] = if self.z[r].is_finite() {
+                self.z[r].clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+        }
+        u[D + LATENT_DIM] = 1.0;
+
+        let z_old = self.z;
+        let mut z_next = [0.0f32; LATENT_DIM];
+        for r in 0..LATENT_DIM {
+            let mut drive = 0.0f64;
+            let mut gate_logit = self.z_gate_b[r] as f64;
+            for j in 0..LATENT_IN {
+                let uj = u[j] as f64;
+                drive += (self.z_w[r][j] as f64) * uj;
+                gate_logit += (self.z_gate_w[r][j] as f64) * uj;
+            }
+            let cand = tanh_lut((drive as f32).clamp(-B_CLAMP, B_CLAMP));
+            let gate = (0.5 * (tanh_lut((gate_logit as f32).clamp(-4.0, 4.0)) + 1.0))
+                .clamp(1e-4, 1.0 - 1e-4);
+            let zn = (1.0 - gate) * z_old[r] + gate * cand;
+            z_next[r] = if zn.is_finite() {
+                zn.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+        }
+        self.z = z_next;
+    }
+
     /// Update cold-start centroids from the first 4 incoming normalized samples.
     pub fn seed_centroids_if_needed(&mut self, x_norm: &[f32; D]) {
         if (self.centroid_seeded as usize) < BACKBONE_NODES {

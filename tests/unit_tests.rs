@@ -1513,3 +1513,26 @@ fn m3_evolver_autonomously_discovers_latent_features_without_manual_wiring() {
         "Stateless Graph must never spawn spurious PortRef::Latent nodes on Scenario 7"
     );
 }
+
+#[test]
+fn m4_pomdp_memory_suite_beats_stateless_on_all_4_tasks_under_25ms() {
+    use morphcore::pomdp::run_pomdp_suite;
+
+    let (reports, total_us) = run_pomdp_suite(0x5EED_909D);
+    assert_eq!(reports.len(), 4);
+    for r in &reports {
+        assert!(
+            r.recurrent_mse < r.linear_mse * 0.65 && r.recurrent_mse < r.stateless_mc_mse * 0.70,
+            "Task {} recurrent MSE {:.4} did not decisively beat stateless {:.4} & linear {:.4}",
+            r.name,
+            r.recurrent_mse,
+            r.stateless_mc_mse,
+            r.linear_mse
+        );
+    }
+    assert!(
+        total_us < 25_000,
+        "POMDP memory suite took {} us (gate < 25000 us)",
+        total_us
+    );
+}

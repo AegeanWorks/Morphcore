@@ -204,20 +204,14 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
     let ports = graph.nodes[idx].ports;
 
     // Temporarily disable `idx` so `forward` measures the existing graph's residual.
-    // When `z_enabled`, save & chronologically roll `z` across the ring so `Latent` ports
-    // receive realistic temporal states without corrupting live `z`.
+    // When `z_enabled`, save & chronologically roll `z` via `step_latent_eval` (16 B save,
+    // bit-identical `z` without touching eligibility traces).
     let saved_z = graph.z;
-    let saved_z_prev = graph.z_prev;
-    let saved_z_cand = graph.z_cand;
-    let saved_z_gate = graph.z_gate;
-    let saved_u_prev = graph.u_prev;
-    let saved_ew = graph.z_elig_w;
-    let saved_eg = graph.z_elig_g;
     if graph.z_enabled {
-        graph.reset_episode_state();
+        graph.z = [0.0; LATENT_DIM];
         for k in 0..start {
             let s = graph.ring[ring_sample_at(graph, k)];
-            graph.step_latent(&s.x);
+            graph.step_latent_eval(&s.x);
         }
     }
 
@@ -277,18 +271,12 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
             }
         }
         if graph.z_enabled {
-            graph.step_latent(&s.x);
+            graph.step_latent_eval(&s.x);
         }
     }
 
     if graph.z_enabled {
         graph.z = saved_z;
-        graph.z_prev = saved_z_prev;
-        graph.z_cand = saved_z_cand;
-        graph.z_gate = saved_z_gate;
-        graph.u_prev = saved_u_prev;
-        graph.z_elig_w = saved_ew;
-        graph.z_elig_g = saved_eg;
     }
     graph.nodes[idx].active = true;
     let n = &mut graph.nodes[idx];

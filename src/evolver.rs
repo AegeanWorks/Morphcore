@@ -9,33 +9,70 @@ use crate::plasticity::{
     recycle_low_utility, ring_sample_at, spawn_feature, spawn_feature_with_residuals, split_region,
 };
 use crate::{
-    D, LATENT_DIM, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN, MUTATION_WARMUP_TICKS,
-    SHADOW_WINDOW,
+    D, LATENT_DIM, LATENT_IN, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN,
+    MUTATION_WARMUP_TICKS, SHADOW_WINDOW,
 };
 
+#[derive(Clone, Copy)]
+struct LatentSnapshot {
+    z: [f32; LATENT_DIM],
+    z_prev: [f32; LATENT_DIM],
+    z_cand: [f32; LATENT_DIM],
+    z_gate: [f32; LATENT_DIM],
+    u_prev: [f32; LATENT_IN],
+    z_elig_w: [[f32; LATENT_IN]; LATENT_DIM],
+    z_elig_g: [[f32; LATENT_IN]; LATENT_DIM],
+}
+
+impl LatentSnapshot {
+    fn capture(g: &Graph) -> Self {
+        Self {
+            z: g.z,
+            z_prev: g.z_prev,
+            z_cand: g.z_cand,
+            z_gate: g.z_gate,
+            u_prev: g.u_prev,
+            z_elig_w: g.z_elig_w,
+            z_elig_g: g.z_elig_g,
+        }
+    }
+
+    fn restore(&self, g: &mut Graph) {
+        g.z = self.z;
+        g.z_prev = self.z_prev;
+        g.z_cand = self.z_cand;
+        g.z_gate = self.z_gate;
+        g.u_prev = self.u_prev;
+        g.z_elig_w = self.z_elig_w;
+        g.z_elig_g = self.z_elig_g;
+    }
+}
+
 /// Evaluate mean squared normalized error on the untouched held-out slice of `ring`.
-/// When `z_enabled`, chronologically rolls a scratch `z` from `ring[0]` (without leaking `y`).
-fn eval_heldout_mse(graph: &Graph) -> f64 {
+/// When `z_enabled`, chronologically rolls `z` in-place via `step_latent_eval` (16 B
+/// save/restore, zero heap allocation, bit-identical to full roll).
+fn eval_heldout_mse(graph: &mut Graph) -> f64 {
     let len = graph.ring_len as usize;
     if len < SHADOW_WINDOW {
         return f64::INFINITY;
     }
     let start = len - SHADOW_WINDOW;
     if graph.z_enabled {
-        let mut scratch = Box::new(*graph);
-        scratch.reset_episode_state();
+        let saved_z = graph.z;
+        graph.z = [0.0; LATENT_DIM];
         for k in 0..start {
-            let s = scratch.ring[ring_sample_at(&scratch, k)];
-            scratch.step_latent(&s.x);
+            let s = graph.ring[ring_sample_at(graph, k)];
+            graph.step_latent_eval(&s.x);
         }
         let mut se = 0.0f64;
         for k in start..len {
-            let s = scratch.ring[ring_sample_at(&scratch, k)];
-            let fwd = scratch.forward(&s.x);
+            let s = graph.ring[ring_sample_at(graph, k)];
+            let fwd = graph.forward(&s.x);
             let e = (s.y - fwd.y_norm) as f64;
             se += e * e;
-            scratch.step_latent(&s.x);
+            graph.step_latent_eval(&s.x);
         }
+        graph.z = saved_z;
         return se / (SHADOW_WINDOW as f64);
     }
     let mut se = 0.0f64;
@@ -71,7 +108,7 @@ fn eval_probe_mse(graph: &Graph) -> f64 {
 
 /// Micro-warmup over `ring`'s train slice (`[0..ring_len - SHADOW_WINDOW]`), never
 /// touching the held-out slice or `probe_ring`.
-fn warmup_train_slice(graph: &mut Graph) {
+fn warmup_train_slice(graph: &mut Graph, pre_train_snap: Option<&LatentSnapshot>) {
     let len = graph.ring_len as usize;
     if len <= SHADOW_WINDOW {
         return;
@@ -79,18 +116,24 @@ fn warmup_train_slice(graph: &mut Graph) {
     let train_len = len - SHADOW_WINDOW;
     let start = train_len.saturating_sub(16);
     if graph.z_enabled {
-        let saved_z = graph.z;
-        let saved_z_prev = graph.z_prev;
-        let saved_z_cand = graph.z_cand;
-        let saved_z_gate = graph.z_gate;
-        let saved_u_prev = graph.u_prev;
-        let saved_ew = graph.z_elig_w;
-        let saved_eg = graph.z_elig_g;
-        for _ in 0..MUTATION_WARMUP_TICKS {
-            graph.reset_episode_state();
-            for k in 0..start {
-                let s = graph.ring[ring_sample_at(graph, k)];
-                graph.step_latent(&s.x);
+        let saved = LatentSnapshot::capture(graph);
+        for tick_idx in 0..MUTATION_WARMUP_TICKS {
+            if tick_idx == 0 {
+                if let Some(snap) = pre_train_snap {
+                    snap.restore(graph);
+                } else {
+                    graph.reset_episode_state();
+                    for k in 0..start {
+                        let s = graph.ring[ring_sample_at(graph, k)];
+                        graph.step_latent(&s.x);
+                    }
+                }
+            } else {
+                graph.reset_episode_state();
+                for k in 0..start {
+                    let s = graph.ring[ring_sample_at(graph, k)];
+                    graph.step_latent(&s.x);
+                }
             }
             for k in start..train_len {
                 let s = graph.ring[ring_sample_at(graph, k)];
@@ -99,13 +142,7 @@ fn warmup_train_slice(graph: &mut Graph) {
                 graph.step_latent(&s.x);
             }
         }
-        graph.z = saved_z;
-        graph.z_prev = saved_z_prev;
-        graph.z_cand = saved_z_cand;
-        graph.z_gate = saved_z_gate;
-        graph.u_prev = saved_u_prev;
-        graph.z_elig_w = saved_ew;
-        graph.z_elig_g = saved_eg;
+        saved.restore(graph);
         return;
     }
     for _ in 0..MUTATION_WARMUP_TICKS {
@@ -165,7 +202,7 @@ fn has_gated_product(graph: &Graph, th_idx: usize, feat: u8) -> bool {
 /// Analyze `ring`'s train slice to pick the highest-residual feature pair (including `x_i^2`),
 /// top single features, optimal raw vs. product split condition for depth-1/depth-2 gating,
 /// and the centroid of high-error samples.
-fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
+fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
     let len = graph.ring_len as usize;
     let train_len = len.saturating_sub(SHADOW_WINDOW);
     let start = train_len.saturating_sub(16);
@@ -181,28 +218,22 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
 
     let mut lat_corr = [0.0f64; LATENT_DIM];
     let mut lat_prod_corr = [[0.0f64; D]; LATENT_DIM];
-    let mut rec_scratch = if graph.z_enabled {
-        let mut sc = Box::new(*graph);
-        sc.reset_episode_state();
+    let saved_z = graph.z;
+    if graph.z_enabled {
+        graph.z = [0.0; LATENT_DIM];
         for k in 0..start {
-            let s = sc.ring[ring_sample_at(&sc, k)];
-            sc.step_latent(&s.x);
+            let s = graph.ring[ring_sample_at(graph, k)];
+            graph.step_latent_eval(&s.x);
         }
-        Some(sc)
-    } else {
-        None
-    };
+    }
 
     for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
-        let (fwd, z_cur) = if let Some(ref mut sc) = rec_scratch {
-            let f = sc.forward(&s.x);
-            let zc = sc.z;
-            sc.step_latent(&s.x);
-            (f, zc)
-        } else {
-            (graph.forward(&s.x), [0.0; LATENT_DIM])
-        };
+        let fwd = graph.forward(&s.x);
+        let z_cur = graph.z;
+        if graph.z_enabled {
+            graph.step_latent_eval(&s.x);
+        }
         let r = (s.y - fwd.y_norm) as f64;
         if n_cached < 16 {
             xs[n_cached] = s.x;
@@ -228,6 +259,9 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
                 }
             }
         }
+    }
+    if graph.z_enabled {
+        graph.z = saved_z;
     }
 
     let mut best_lat_reg = 0u8;
@@ -417,14 +451,32 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
 
     // Re-score no-op baseline on held-out slice; evaluate probe_ring lazily only if
     // a candidate beats held-out MSE and needs probe retention checking.
-    let base_held = eval_heldout_mse(&backup);
+    let base_held = eval_heldout_mse(graph);
     if !base_held.is_finite() || base_held <= 1e-6 {
         return false;
     }
     let is_shift = backup.cusum >= crate::detector::CUSUM_THRESHOLD;
     let mut base_probe_cache: Option<f64> = None;
 
-    let ra = analyze_residuals(&backup);
+    let ra = analyze_residuals(graph);
+    // Pre-compute the exact `0..start` recurrent prefix state once for warmup tick 0
+    // across all candidates (bit-identical, eliminates 7x redundant prefix rolls).
+    let pre_train_snap = if backup.z_enabled {
+        let len = graph.ring_len as usize;
+        let train_len = len.saturating_sub(SHADOW_WINDOW);
+        let start = train_len.saturating_sub(16);
+        let saved = LatentSnapshot::capture(graph);
+        graph.reset_episode_state();
+        for k in 0..start {
+            let s = graph.ring[ring_sample_at(graph, k)];
+            graph.step_latent(&s.x);
+        }
+        let snap = LatentSnapshot::capture(graph);
+        saved.restore(graph);
+        Some(snap)
+    } else {
+        None
+    };
     let prod_pair = ra.prod_pair;
     let feat_pair = ra.feat_pair;
     let err_centroid = ra.err_centroid;
@@ -646,7 +698,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
             continue;
         }
 
-        warmup_train_slice(graph);
+        warmup_train_slice(graph, pre_train_snap.as_ref());
         let cand_held = eval_heldout_mse(graph);
 
         // MDL / Occam's Razor complexity penalty scaled by added structural nodes
