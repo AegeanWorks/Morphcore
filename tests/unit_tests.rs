@@ -1878,3 +1878,118 @@ fn p3_m1_stream_bom_missing_policies_and_multi_head() {
     assert!(sm.mean_mse.is_finite() && sm.mean_mse < 0.5, "multi-head MSE {}", sm.mean_mse);
     assert!(gm.tick >= 160);
 }
+
+#[test]
+fn p3_m2_serve_missing_features_mean_imputation_and_single_pass_trace() {
+    use morphcore::backend::{CpuL1Backend, ReasoningBackend};
+    use morphcore::inspect::{explain_prediction, FeatureSchema};
+    use morphcore::serve::{parse_json, JsonVal, ServeSession};
+    use std::time::Instant;
+
+    let mut srv = ServeSession::new(CpuL1Backend::new(0x5EED_3107));
+    let (bind_r, _) = srv.handle_line(
+        r#"{"op":"bind","features":["temp","humidity","load"],"target":"power"}"#,
+    );
+    assert!(bind_r.contains("\"ok\":true"));
+    for t in 0..40 {
+        let tf = t as f32;
+        let temp = 20.0 + tf * 0.5;
+        let hum = 50.0 + tf * 0.3;
+        let load = 5.0 + tf.sin();
+        let y = 100.0 + 0.5 * temp - 0.3 * hum + 2.0 * load;
+        let line = format!(r#"{{"op":"teach","x":[{temp:.2},{hum:.2},{load:.3}],"y":{y:.3}}}"#);
+        let (r, _) = srv.handle_line(&line);
+        assert!(r.contains("\"ok\":true"));
+    }
+
+    // `null` feature in predict is mean-imputed (normalized 0), matching explicit online mean.
+    let (pred_null, _) = srv.handle_line(r#"{"op":"predict","x":[35.0,null,5.0]}"#);
+    assert!(pred_null.contains("\"ok\":true"));
+    let y_null = parse_json(&pred_null)
+        .unwrap()
+        .get("y_hat")
+        .and_then(JsonVal::as_f64)
+        .unwrap();
+    let mu_hum = srv.backend.graph().scaler.mu_x[1] as f32;
+    let (pred_mean, _) = srv
+        .handle_line(&format!(r#"{{"op":"predict","x":[35.0,{mu_hum:.6},5.0]}}"#));
+    let y_mean = parse_json(&pred_mean)
+        .unwrap()
+        .get("y_hat")
+        .and_then(JsonVal::as_f64)
+        .unwrap();
+    let (pred_zero, _) = srv.handle_line(r#"{"op":"predict","x":[35.0,0.0,5.0]}"#);
+    let y_zero = parse_json(&pred_zero)
+        .unwrap()
+        .get("y_hat")
+        .and_then(JsonVal::as_f64)
+        .unwrap();
+    assert!(
+        (y_null - y_mean).abs() < 1e-3,
+        "null vs mean: {y_null} vs {y_mean}"
+    );
+    assert!(
+        (y_zero - y_mean).abs() > (y_null - y_mean).abs() + 0.05,
+        "raw 0.0 must differ from mean imputation (zero={y_zero}, mean={y_mean})"
+    );
+
+    // teach with null feature / omitted map keys / short vector trains instead of rejecting.
+    let tick_before = srv.backend.graph().tick;
+    let (teach_null, _) = srv.handle_line(r#"{"op":"teach","x":[35.0,null,5.0],"y":101.0}"#);
+    assert!(teach_null.contains("\"ok\":true"));
+    let (teach_partial, _) = srv.handle_line(r#"{"op":"teach","features":{"temp":35.0,"load":5.0},"y":101.0}"#);
+    assert!(teach_partial.contains("\"ok\":true"));
+    assert!(srv.backend.graph().tick > tick_before + 1);
+
+    let (pred_short, _) = srv.handle_line(r#"{"op":"predict","x":[35.0]}"#);
+    let y_short = parse_json(&pred_short)
+        .unwrap()
+        .get("y_hat")
+        .and_then(JsonVal::as_f64)
+        .unwrap();
+    let (mu_1, mu_2) = {
+        let g = srv.backend.graph();
+        (g.scaler.mu_x[1], g.scaler.mu_x[2])
+    };
+    let (pred_full, _) = srv.handle_line(&format!(
+        r#"{{"op":"predict","x":[35.0,{mu_1:.6},{mu_2:.6}]}}"#
+    ));
+    let y_full = parse_json(&pred_full)
+        .unwrap()
+        .get("y_hat")
+        .and_then(JsonVal::as_f64)
+        .unwrap();
+    assert!((y_short - y_full).abs() < 1e-3);
+
+    let (batch_r, _) = srv.handle_line(
+        r#"{"op":"teach_batch","rows":[[35.0,null,5.0,101.0],{"features":{"temp":36.0},"y":102.0}]}"#,
+    );
+    assert!(batch_r.contains("\"ok\":true") && batch_r.contains("\"rows\":2"));
+
+    // Explain trace and direct prediction must agree bit-for-bit with a single forward pass.
+    let probe = [35.0f32, 52.0, 5.2, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let g = srv.backend.graph();
+    let trace = explain_prediction(g, &probe, &FeatureSchema::default());
+    let (y_hat, unc) = g.predict_with_uncertainty(&probe);
+    assert_eq!(trace.y_hat, y_hat);
+    assert_eq!(trace.y_hat_vec[0], y_hat);
+    assert_eq!(trace.uncertainty, unc);
+    let (yv, unc_m) = g.predict_multi_with_uncertainty(&probe);
+    assert_eq!(yv[0], y_hat);
+    assert_eq!(unc_m, unc);
+
+    // Serve round-trip latency gate with missing features included.
+    let mut bench_srv = ServeSession::new(CpuL1Backend::new(0x5EED_3108));
+    let t0 = Instant::now();
+    for i in 0..200 {
+        let req = if i % 2 == 0 {
+            r#"{"op":"teach","x":[0.5,null,0.2],"y":0.3}"#
+        } else {
+            r#"{"op":"predict","x":[0.5,null,0.2]}"#
+        };
+        let (reply, _) = bench_srv.handle_line(req);
+        assert!(reply.starts_with("{\"ok\":true"));
+    }
+    let avg_us = (t0.elapsed().as_micros() as f64) / 200.0;
+    assert!(avg_us < 100.0, "serve missing-feature round-trip {avg_us:.2} us/op");
+}

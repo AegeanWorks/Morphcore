@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use crate::backend::ReasoningBackend;
+use crate::graph::Graph;
 use crate::inspect::{explain_prediction, json_escape, narrate_graph, FeatureSchema};
 use crate::reasoning::{train_reasoning_curriculum, TaskSuite};
 use crate::snapshot::{load_snapshot, save_snapshot_atomic};
@@ -268,15 +269,20 @@ fn err_json(msg: &str, fix: &str) -> String {
     )
 }
 
-/// Extract a `[f32; D]` vector from `"x": [...]` (auto-padded with `0.0`) or
-/// `"features": {"name": val, ...}` using `schema`.
+/// Extract a `[f32; D]` vector from `"x": [...]` or `"features": {"name": val, ...}`
+/// using `schema`. Missing entries (`null`, omitted keys, short arrays) are represented
+/// as `f32::NAN` so callers can mean-impute or predict with mean-imputation.
 fn extract_x(obj: &JsonVal, schema: &FeatureSchema) -> Result<[f32; D], String> {
-    let mut x = [0.0f32; D];
+    let mut x = [f32::NAN; D];
     if let Some(arr) = obj.get("x").and_then(JsonVal::as_arr) {
         if arr.is_empty() {
             return Err("empty feature array 'x'".to_string());
         }
         for (i, item) in arr.iter().take(D).enumerate() {
+            if *item == JsonVal::Null {
+                x[i] = f32::NAN;
+                continue;
+            }
             let v = item
                 .as_f64()
                 .ok_or_else(|| format!("non-numeric or non-finite element at x[{i}]"))?
@@ -296,6 +302,10 @@ fn extract_x(obj: &JsonVal, schema: &FeatureSchema) -> Result<[f32; D], String> 
             let idx = schema
                 .resolve_feature(k)
                 .ok_or_else(|| format!("unknown feature '{k}'"))?;
+            if *v == JsonVal::Null {
+                x[idx] = f32::NAN;
+                continue;
+            }
             let num = v
                 .as_f64()
                 .ok_or_else(|| format!("non-numeric value for feature '{k}'"))?
@@ -308,6 +318,21 @@ fn extract_x(obj: &JsonVal, schema: &FeatureSchema) -> Result<[f32; D], String> 
         return Ok(x);
     }
     Err("missing 'x' array or 'features' object".to_string())
+}
+
+/// Replace missing (`NaN`) feature entries with the online mean (`0.0` before warmup).
+fn impute_x(graph: &Graph, x: &[f32; D]) -> [f32; D] {
+    let mut out = *x;
+    for i in 0..D {
+        if !out[i].is_finite() {
+            out[i] = if graph.scaler.count > 0 {
+                graph.scaler.mu_x[i] as f32
+            } else {
+                0.0
+            };
+        }
+    }
+    out
 }
 
 /// Parse scalar (`head_dim == 1`) or vector (`head_dim > 1`) target `y` for `head_dim` heads.
@@ -399,18 +424,17 @@ impl<B: ReasoningBackend> ServeSession<B> {
                 let g = self.backend.graph();
                 let trace = explain_prediction(g, &x, &self.schema);
                 let mut out = if g.head_dim > 1 {
-                    let (y_vec, unc) = g.predict_multi_with_uncertainty(&x);
                     let k = (g.head_dim as usize).clamp(1, MAX_HEADS);
                     let mut v_str = String::new();
                     for h in 0..k {
                         if h > 0 {
                             v_str.push(',');
                         }
-                        v_str.push_str(&format!("{:.6}", y_vec[h]));
+                        v_str.push_str(&format!("{:.6}", trace.y_hat_vec[h]));
                     }
                     format!(
                         "{{\"ok\":true,\"y_hat\":{:.6},\"y_hat_vec\":[{v_str}],\"uncertainty\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
-                        y_vec[0], unc, trace.confidence, trace.mu_y
+                        trace.y_hat_vec[0], trace.uncertainty, trace.confidence, trace.mu_y
                     )
                 } else {
                     format!(
@@ -434,7 +458,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
                 (out, false)
             }
             "teach" => {
-                let x = match extract_x(&val, &self.schema) {
+                let x_raw = match extract_x(&val, &self.schema) {
                     Ok(x) => x,
                     Err(e) => return (err_json(&e, "pass {\"op\":\"teach\",\"x\":[1.0,-1.0],\"y\":-1.0}"), false),
                 };
@@ -449,6 +473,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     }
                 };
                 let y = y_vec[0];
+                let x = impute_x(self.backend.graph(), &x_raw);
                 if !is_finite_sample(&x, y) {
                     return (err_json("non-finite sample", "remove NaN/Inf values"), false);
                 }
@@ -538,10 +563,13 @@ impl<B: ReasoningBackend> ServeSession<B> {
                         if arr.len() < 2 {
                             continue;
                         }
-                        let mut xv = [0.0f32; D];
+                        let mut xv = [f32::NAN; D];
                         let n_feat = (arr.len() - 1).min(D);
                         let mut ok = true;
                         for (i, item) in arr.iter().take(n_feat).enumerate() {
+                            if *item == JsonVal::Null {
+                                continue;
+                            }
                             match item.as_f64() {
                                 Some(v) if (v as f32).is_finite() => xv[i] = v as f32,
                                 _ => {
@@ -570,30 +598,31 @@ impl<B: ReasoningBackend> ServeSession<B> {
                             )
                         }
                     };
-                    if !is_finite_sample(&x, y_vec[0]) {
-                        continue;
-                    }
                     parsed_rows.push((x, y_vec));
                 }
                 let muts_before = self.backend.graph().committed_mutations;
                 let mut count = 0u64;
                 let mut se_sum = 0.0f64;
-                for (x, y_vec) in &parsed_rows {
+                for (x_raw, y_vec) in &parsed_rows {
+                    let x_imp = impute_x(self.backend.graph(), x_raw);
+                    if !is_finite_sample(&x_imp, y_vec[0]) {
+                        continue;
+                    }
                     if use_multi {
-                        let yh = self.backend.graph().predict_multi(x);
+                        let yh = self.backend.graph().predict_multi(&x_imp);
                         let mut mse = 0.0f64;
                         for h in 0..k {
                             let e = (y_vec[h] - yh[h]) as f64;
                             mse += e * e;
                         }
                         se_sum += mse / (k as f64);
-                        self.backend.graph_mut().update_multi(x, y_vec);
+                        self.backend.graph_mut().update_multi(&x_imp, y_vec);
                     } else {
                         let y = y_vec[0];
-                        let (yh, _) = self.backend.predict_with_uncertainty(x);
+                        let (yh, _) = self.backend.predict_with_uncertainty(&x_imp);
                         let e = (y - yh) as f64;
                         se_sum += e * e;
-                        self.backend.update(x, y);
+                        self.backend.update(&x_imp, y);
                     }
                     count += 1;
                 }

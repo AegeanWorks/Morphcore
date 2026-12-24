@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::graph::{BasisId, Graph, MotifPort, PortRef, SkillMotif, BACKBONE_NODES};
-use crate::{D, EXTRA_HEADS, LATENT_DIM, MAX_NODES, SKILL_BANK_CAP};
+use crate::{D, EXTRA_HEADS, LATENT_DIM, MAX_HEADS, MAX_NODES, SKILL_BANK_CAP};
 
 /// Session-level human-readable feature/target names (`+0 B` in `Graph`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,6 +247,7 @@ pub struct NodeContribution {
 #[derive(Clone, Debug)]
 pub struct PredictionTrace {
     pub y_hat: f32,
+    pub y_hat_vec: [f32; MAX_HEADS],
     pub uncertainty: f32,
     pub confidence: &'static str,
     pub mu_y: f64,
@@ -254,8 +255,9 @@ pub struct PredictionTrace {
     pub contributions: Vec<NodeContribution>,
 }
 
-/// Explain a prediction on raw input `x`, returning exact unscaled per-node contributions
-/// such that `mu_y + sum(contrib_raw) == y_hat` (when unclamped).
+/// Explain a prediction on raw input `x` with a single trunk forward pass, returning
+/// exact unscaled per-node contributions such that `mu_y + sum(contrib_raw) == y_hat`
+/// (when unclamped and scalar).
 pub fn explain_prediction(
     graph: &Graph,
     x: &[f32; D],
@@ -263,7 +265,14 @@ pub fn explain_prediction(
 ) -> PredictionTrace {
     let x_norm = graph.scaler.normalize_x(x);
     let fwd = graph.forward(&x_norm);
-    let (y_hat, uncertainty) = graph.predict_with_uncertainty(x);
+    let k = (graph.head_dim as usize).clamp(1, MAX_HEADS);
+    let y_norm = graph.readout_multi(&fwd);
+    let mut y_hat_vec = [0.0f32; MAX_HEADS];
+    for h in 0..k {
+        y_hat_vec[h] = graph.unscale_y_head(h, y_norm[h]);
+    }
+    let y_hat = y_hat_vec[0];
+    let uncertainty = graph.uncertainty_from_forward(&fwd, x, &x_norm);
     let mu_y = graph.scaler.mu_y;
     let std_y = graph.scaler.std_y();
     let multi_head = graph.head_dim > 1;
@@ -292,6 +301,7 @@ pub fn explain_prediction(
 
     PredictionTrace {
         y_hat,
+        y_hat_vec,
         uncertainty,
         confidence: confidence_label(uncertainty),
         mu_y,

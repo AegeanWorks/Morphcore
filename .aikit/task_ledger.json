@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798147087.51856,
+    "lease_until": 1798148023.80556,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-real-world-telemetry-v1",
-    "updated_at": 1798139887.51856,
+    "updated_at": 1798140823.80556,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,23 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-public-release-v1' completed successfully.",
-      "head": "2b2092dfd5be84b717a39fe03d5ae93be676d769",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-public-release-v1",
-      "timestamp": 1798016286.30918,
-      "timestamp_str": "2026-12-23 11:58:06"
-    },
     {
       "agent": "antigravity:eb34c86e",
       "description": "[1/4] Build Pillar #1 Internal Recurrent Working Memory (v2 audited): M1 gated latent state + PortRef::Latent + MCRP0002, M2 exact diagonal-RTRL BPTT, M3 chronological ring-roll evolver, M4 4-task POMDP memory suite + CLI + README",
@@ -418,6 +401,31 @@
       "task_id": "morphcore-real-world-telemetry-v1",
       "timestamp": 1798139887.51856,
       "timestamp_str": "2026-12-24 22:18:07",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 2/4] Serve protocol accepts null/omitted features (mean-imputed via online mu_x), short feature maps/arrays no longer pad raw 0.0, and inspect/serve predict uses a single shared trunk forward pass (PredictionTrace.y_hat_vec + uncertainty_from_forward/readout_multi); 45/45 tests & 5/5 gates passed.",
+      "files_affected": [
+        "src/inspect.rs",
+        "src/learner.rs",
+        "src/serve.rs",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "5465b4bb4e34e557ebea5699a90557e9c5f75215",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-real-world-telemetry-v1",
+      "timestamp": 1798140823.80556,
+      "timestamp_str": "2026-12-24 22:33:43",
       "workspaces": [
         {
           "name": "morphcore",

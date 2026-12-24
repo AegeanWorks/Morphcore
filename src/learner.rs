@@ -504,18 +504,15 @@ impl Graph {
         }
     }
 
-    /// Zero-byte epistemic uncertainty estimate `(y_hat, uncertainty >= 0.0)`.
+    /// Zero-byte epistemic uncertainty derived from an already-computed forward pass.
     /// Combines selected nodes' local error & immaturity with normalized distance
     /// from the training manifold / nearest specialist centroid (~20 ns, 0 extra bytes).
-    pub fn predict_with_uncertainty(&self, x: &[f32; D]) -> (f32, f32) {
-        if self.head_dim > 1 {
-            let (y_vec, unc) = self.predict_multi_with_uncertainty(x);
-            return (y_vec[0], unc);
-        }
-        let x_norm = self.scaler.normalize_x(x);
-        let fwd = self.forward(&x_norm);
-        let y_hat = self.scaler.unscale_y(fwd.y_norm);
-
+    pub fn uncertainty_from_forward(
+        &self,
+        fwd: &ForwardPass,
+        x: &[f32; D],
+        x_norm: &[f32; D],
+    ) -> f32 {
         // 1. Local error + immaturity over selected nodes.
         let mut err_sum = 0.0f64;
         let mut immat_sum = 0.0f64;
@@ -526,7 +523,7 @@ impl Graph {
                 err_sum += self.nodes[i].err_ema.max(0.0);
                 immat_sum += 1.0 / (1.0 + self.nodes[i].active_age as f64);
                 sel_count += 1;
-                let d2 = self.nodes[i].dist2(&x_norm);
+                let d2 = self.nodes[i].dist2(x_norm);
                 if d2 < min_dist2 {
                     min_dist2 = d2;
                 }
@@ -562,7 +559,24 @@ impl Graph {
 
         let unc = (mean_err.sqrt() + 0.5 * mean_immat + 0.45 * radial_ood + 0.25 * centroid_ood)
             as f32;
-        (y_hat, if unc.is_finite() { unc.max(0.0) } else { 10.0 })
+        if unc.is_finite() {
+            unc.max(0.0)
+        } else {
+            10.0
+        }
+    }
+
+    /// Zero-byte epistemic uncertainty estimate `(y_hat, uncertainty >= 0.0)`.
+    pub fn predict_with_uncertainty(&self, x: &[f32; D]) -> (f32, f32) {
+        if self.head_dim > 1 {
+            let (y_vec, unc) = self.predict_multi_with_uncertainty(x);
+            return (y_vec[0], unc);
+        }
+        let x_norm = self.scaler.normalize_x(x);
+        let fwd = self.forward(&x_norm);
+        let y_hat = self.scaler.unscale_y(fwd.y_norm);
+        let unc = self.uncertainty_from_forward(&fwd, x, &x_norm);
+        (y_hat, unc)
     }
 
     /// Advance the gated recurrent latent working memory `z_t -> z_{t+1}` using
@@ -693,16 +707,14 @@ impl Graph {
         }
     }
 
-    /// Multi-output forward pass over the shared DAG trunk.
+    /// Apply symmetric multi-head readouts to an already-computed trunk forward pass.
     /// When `head_dim <= 1`, returns the exact legacy scalar output in slot 0.
-    /// When `head_dim > 1`, computes symmetric readouts `head_w[h] · a_selected + head_b[h]`.
-    pub fn forward_multi(&self, x_norm: &[f32; D]) -> ([f32; MAX_HEADS], ForwardPass) {
-        let fwd = self.forward(x_norm);
+    pub fn readout_multi(&self, fwd: &ForwardPass) -> [f32; MAX_HEADS] {
         let k = (self.head_dim as usize).clamp(1, MAX_HEADS);
         let mut y_hat = [0.0f32; MAX_HEADS];
         if k <= 1 {
             y_hat[0] = fwd.y_norm;
-            return (y_hat, fwd);
+            return y_hat;
         }
         let active_limit = if (self.node_count as usize) <= BACKBONE_NODES {
             BACKBONE_NODES
@@ -722,6 +734,15 @@ impl Graph {
                 0.0
             };
         }
+        y_hat
+    }
+
+    /// Multi-output forward pass over the shared DAG trunk.
+    /// When `head_dim <= 1`, returns the exact legacy scalar output in slot 0.
+    /// When `head_dim > 1`, computes symmetric readouts `head_w[h] · a_selected + head_b[h]`.
+    pub fn forward_multi(&self, x_norm: &[f32; D]) -> ([f32; MAX_HEADS], ForwardPass) {
+        let fwd = self.forward(x_norm);
+        let y_hat = self.readout_multi(&fwd);
         (y_hat, fwd)
     }
 
@@ -743,60 +764,15 @@ impl Graph {
     /// Single-pass multi-output prediction with epistemic uncertainty (avoids double `forward()`).
     pub fn predict_multi_with_uncertainty(&self, x: &[f32; D]) -> ([f32; MAX_HEADS], f32) {
         let k = (self.head_dim as usize).clamp(1, MAX_HEADS);
-        if k <= 1 {
-            let (y0, u) = self.predict_with_uncertainty(x);
-            return ([y0, 0.0, 0.0, 0.0], u);
-        }
         let x_norm = self.scaler.normalize_x(x);
-        let (y_norm, fwd) = self.forward_multi(&x_norm);
+        let fwd = self.forward(&x_norm);
+        let y_norm = self.readout_multi(&fwd);
         let mut out = [0.0f32; MAX_HEADS];
         for h in 0..k {
             out[h] = self.unscale_y_head(h, y_norm[h]);
         }
-
-        let mut err_sum = 0.0f64;
-        let mut immat_sum = 0.0f64;
-        let mut sel_count = 0usize;
-        let mut min_dist2 = f64::INFINITY;
-        for i in 0..MAX_NODES {
-            if fwd.selected[i] && self.nodes[i].active {
-                err_sum += self.nodes[i].err_ema.max(0.0);
-                immat_sum += 1.0 / (1.0 + self.nodes[i].active_age as f64);
-                sel_count += 1;
-                let d2 = self.nodes[i].dist2(&x_norm);
-                if d2 < min_dist2 {
-                    min_dist2 = d2;
-                }
-            }
-        }
-        let mean_err = if sel_count > 0 {
-            err_sum / (sel_count as f64)
-        } else {
-            1.0
-        };
-        let mean_immat = if sel_count > 0 {
-            immat_sum / (sel_count as f64)
-        } else {
-            1.0
-        };
-        let mut z2_sum = 0.0f64;
-        for i in 0..D {
-            if x[i].is_finite() {
-                let z = ((x[i] as f64) - self.scaler.mu_x[i]) / self.scaler.std_x(i);
-                z2_sum += z * z;
-            } else {
-                z2_sum += 16.0;
-            }
-        }
-        let radial_ood = (z2_sum / (D as f64)).sqrt();
-        let centroid_ood = if min_dist2.is_finite() {
-            (min_dist2 / (D as f64)).sqrt()
-        } else {
-            radial_ood
-        };
-        let unc = (mean_err.sqrt() + 0.5 * mean_immat + 0.45 * radial_ood + 0.25 * centroid_ood)
-            as f32;
-        (out, if unc.is_finite() { unc.max(0.0) } else { 10.0 })
+        let unc = self.uncertainty_from_forward(&fwd, x, &x_norm);
+        (out, unc)
     }
 
     /// Audited decoupled-feature-energy multi-head Jacobi backward pass + Autostep +

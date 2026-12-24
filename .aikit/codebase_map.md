@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
 - **Total Rust Types**: `46`
-- **Total Rust Public Functions**: `127`
-- **Total Rust Source Lines**: `9685`
+- **Total Rust Public Functions**: `129`
+- **Total Rust Source Lines**: `9700`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`2` module(s)), rust (`25` module(s))
@@ -81,15 +81,15 @@
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
 - **Functions**: `dist2`, `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
 
-### `src/inspect.rs` (517 lines)
+### `src/inspect.rs` (527 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (1285 lines)
+### `src/learner.rs` (1261 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
-- **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
+- **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
 
 ### `src/lib.rs` (96 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
@@ -140,7 +140,7 @@
 - **Types**: `OnlineScaler`
 - **Functions**: `std_x`, `std_y`, `normalize_x`, `normalize_y`, `unscale_y`, `observe`
 
-### `src/serve.rs` (785 lines)
+### `src/serve.rs` (814 lines)
 > Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)
 - **Types**: `JsonVal`, `ServeSession`
 - **Functions**: `get`, `as_str`, `as_f64`, `as_arr`, `as_obj`, `parse_json`, `new`, `handle_line`, `run_serve`
