@@ -508,6 +508,10 @@ impl Graph {
     /// Combines selected nodes' local error & immaturity with normalized distance
     /// from the training manifold / nearest specialist centroid (~20 ns, 0 extra bytes).
     pub fn predict_with_uncertainty(&self, x: &[f32; D]) -> (f32, f32) {
+        if self.head_dim > 1 {
+            let (y_vec, unc) = self.predict_multi_with_uncertainty(x);
+            return (y_vec[0], unc);
+        }
         let x_norm = self.scaler.normalize_x(x);
         let fwd = self.forward(&x_norm);
         let y_hat = self.scaler.unscale_y(fwd.y_norm);
@@ -1197,6 +1201,9 @@ impl Predictor for Graph {
     }
 
     fn predict(&self, x: &[f32; D]) -> f32 {
+        if self.head_dim > 1 {
+            return self.predict_multi(x)[0];
+        }
         let x_norm = self.scaler.normalize_x(x);
         let fwd = self.forward(&x_norm);
         self.scaler.unscale_y(fwd.y_norm)
@@ -1204,6 +1211,12 @@ impl Predictor for Graph {
 
     fn update(&mut self, x: &[f32; D], y: f32) {
         if !is_finite_sample(x, y) {
+            return;
+        }
+        if self.head_dim > 1 {
+            let mut y_vec = self.predict_multi(x);
+            y_vec[0] = y;
+            self.update_multi(x, &y_vec);
             return;
         }
         self.tick = self.tick.saturating_add(1);

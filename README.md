@@ -43,11 +43,15 @@ cargo run --release -- chat --load reasoning_brain.mcrp --save reasoning_brain.m
 # Split-Brain mode: attach a local llama-server / Ollama voice box over HTTP
 cargo run --release -- chat --llm http://127.0.0.1:8080 --model local --load reasoning_brain.mcrp
 ```
+- **Multi-Output Shared-Trunk & Active `H=3` World-Model Planning Suite (`18.7 KB`, 1 CPU core, `< 20 ms`)**:
+```bash
+cargo run --release -- plan
+```
 - **Inspect Live DAG Formulas & Skill Bank (`--json` supported)**:
 ```bash
 cargo run --release -- inspect --load reasoning_brain.mcrp
 ```
-- **Live JSONL Protocol Server (for Python / external apps; supports `--recurrent` & `{"op":"reset_episode"}`)**:
+- **Live JSONL Protocol Server (for Python / external apps; supports `--recurrent`, `{"op":"reset_episode"}`, multi-head `"y":[...]` / `"y_hat_vec":[...]`, and `{"op":"reset","head_dim":K}`)**:
 ```bash
 cargo run --release -- serve --recurrent --load reasoning_brain.mcrp --save reasoning_brain.mcrp
 ```
@@ -58,7 +62,7 @@ cargo run --release -- stream --file data.csv --lags 4 --recurrent --save state.
 
 ## 🧠 Architecture & Measured Results
 
-MorphCore is an L1-cache-resident (**~16.6 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory combining:
+MorphCore is an L1-cache-resident (**~18.7 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory and shared-trunk multi-output heads (`K <= 4`) combining:
 - **Online Welford Input/Target Normalization** (`OnlineScaler`) so arbitrary unscaled streams stay bounded.
 - **Paired Linear Backbone + Sparse Top-K Plastic Specialists** (`Linear`, `Abs`, `TanhLut`, `Product`, `Threshold` up to depth-2 DAG).
 - **Jacobi Reverse-Topological Autostep** (`f64` traces + exact `f64::exp()`, `f32` weights, NaN/Inf firewall).

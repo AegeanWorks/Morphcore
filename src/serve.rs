@@ -8,7 +8,7 @@ use crate::backend::ReasoningBackend;
 use crate::inspect::{explain_prediction, json_escape, narrate_graph, FeatureSchema};
 use crate::reasoning::{train_reasoning_curriculum, TaskSuite};
 use crate::snapshot::{load_snapshot, save_snapshot_atomic};
-use crate::{is_finite_sample, D, MIN_RING_FOR_MUTATION};
+use crate::{is_finite_sample, D, MAX_HEADS, MIN_RING_FOR_MUTATION};
 
 /// Minimal JSON value AST (zero external crates).
 #[derive(Clone, Debug, PartialEq)]
@@ -310,6 +310,45 @@ fn extract_x(obj: &JsonVal, schema: &FeatureSchema) -> Result<[f32; D], String> 
     Err("missing 'x' array or 'features' object".to_string())
 }
 
+/// Parse scalar (`head_dim == 1`) or vector (`head_dim > 1`) target `y` for `head_dim` heads.
+fn parse_y_vec(y: Option<&JsonVal>, head_dim: usize) -> Result<[f32; MAX_HEADS], String> {
+    let mut y_vec = [0.0f32; MAX_HEADS];
+    match y {
+        Some(JsonVal::Arr(arr)) => {
+            if arr.len() != head_dim {
+                return Err(format!(
+                    "'y' array length {} does not match head_dim {}",
+                    arr.len(),
+                    head_dim
+                ));
+            }
+            for (h, item) in arr.iter().enumerate() {
+                match item.as_f64() {
+                    Some(v) if (v as f32).is_finite() => y_vec[h] = v as f32,
+                    _ => return Err("non-finite element in 'y'".to_string()),
+                }
+            }
+            Ok(y_vec)
+        }
+        Some(v) => {
+            if head_dim > 1 {
+                return Err(format!(
+                    "graph has head_dim={} and requires array 'y'",
+                    head_dim
+                ));
+            }
+            match v.as_f64() {
+                Some(f) if (f as f32).is_finite() => {
+                    y_vec[0] = f as f32;
+                    Ok(y_vec)
+                }
+                _ => Err("missing or non-finite 'y'".to_string()),
+            }
+        }
+        None => Err("missing or non-finite 'y'".to_string()),
+    }
+}
+
 /// Stateful JSONL serving session backed by any `ReasoningBackend`.
 pub struct ServeSession<B: ReasoningBackend> {
     pub backend: B,
@@ -357,11 +396,28 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     Ok(x) => x,
                     Err(e) => return (err_json(&e, "pass {\"op\":\"predict\",\"x\":[1.0,-1.0]}"), false),
                 };
-                let trace = explain_prediction(self.backend.graph(), &x, &self.schema);
-                let mut out = format!(
-                    "{{\"ok\":true,\"y_hat\":{:.6},\"uncertainty\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
-                    trace.y_hat, trace.uncertainty, trace.confidence, trace.mu_y
-                );
+                let g = self.backend.graph();
+                let trace = explain_prediction(g, &x, &self.schema);
+                let mut out = if g.head_dim > 1 {
+                    let (y_vec, unc) = g.predict_multi_with_uncertainty(&x);
+                    let k = (g.head_dim as usize).clamp(1, MAX_HEADS);
+                    let mut v_str = String::new();
+                    for h in 0..k {
+                        if h > 0 {
+                            v_str.push(',');
+                        }
+                        v_str.push_str(&format!("{:.6}", y_vec[h]));
+                    }
+                    format!(
+                        "{{\"ok\":true,\"y_hat\":{:.6},\"y_hat_vec\":[{v_str}],\"uncertainty\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
+                        y_vec[0], unc, trace.confidence, trace.mu_y
+                    )
+                } else {
+                    format!(
+                        "{{\"ok\":true,\"y_hat\":{:.6},\"uncertainty\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
+                        trace.y_hat, trace.uncertainty, trace.confidence, trace.mu_y
+                    )
+                };
                 for (i, c) in trace.contributions.iter().enumerate() {
                     if i > 0 {
                         out.push(',');
@@ -382,20 +438,57 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     Ok(x) => x,
                     Err(e) => return (err_json(&e, "pass {\"op\":\"teach\",\"x\":[1.0,-1.0],\"y\":-1.0}"), false),
                 };
-                let y = match val.get("y").and_then(JsonVal::as_f64) {
-                    Some(v) if (v as f32).is_finite() => v as f32,
-                    _ => return (err_json("missing or non-finite 'y'", "pass finite numeric 'y'"), false),
+                let k = (self.backend.graph().head_dim as usize).clamp(1, MAX_HEADS);
+                let y_vec = match parse_y_vec(val.get("y"), k) {
+                    Ok(v) => v,
+                    Err(msg) => {
+                        return (
+                            err_json(&msg, "pass finite numeric 'y' (array of length head_dim for multi-head brains)"),
+                            false,
+                        )
+                    }
                 };
+                let y = y_vec[0];
                 if !is_finite_sample(&x, y) {
                     return (err_json("non-finite sample", "remove NaN/Inf values"), false);
                 }
+                let use_multi = k > 1;
                 let muts_before = self.backend.graph().committed_mutations;
                 let skills_before = self.backend.graph().skill_count;
-                let (y_before, _) = self.backend.predict_with_uncertainty(&x);
+                let (y_before, y_before_vec) = if use_multi {
+                    let v = self.backend.graph().predict_multi(&x);
+                    (v[0], v)
+                } else {
+                    (self.backend.predict_with_uncertainty(&x).0, [0.0f32; MAX_HEADS])
+                };
                 let err_before = (y - y_before).abs();
-                self.backend.update(&x, y);
-                let (y_after, _) = self.backend.predict_with_uncertainty(&x);
+                if use_multi {
+                    self.backend.graph_mut().update_multi(&x, &y_vec);
+                } else {
+                    self.backend.update(&x, y);
+                }
+                let (y_after, y_after_vec) = if use_multi {
+                    let v = self.backend.graph().predict_multi(&x);
+                    (v[0], v)
+                } else {
+                    (self.backend.predict_with_uncertainty(&x).0, [0.0f32; MAX_HEADS])
+                };
                 let err_after = (y - y_after).abs();
+                let vec_fields = if use_multi {
+                    let mut before_s = String::new();
+                    let mut after_s = String::new();
+                    for h in 0..k {
+                        if h > 0 {
+                            before_s.push(',');
+                            after_s.push(',');
+                        }
+                        before_s.push_str(&format!("{:.6}", y_before_vec[h]));
+                        after_s.push_str(&format!("{:.6}", y_after_vec[h]));
+                    }
+                    format!(",\"y_hat_before_vec\":[{before_s}],\"y_hat_after_vec\":[{after_s}]")
+                } else {
+                    String::new()
+                };
                 let g = self.backend.graph();
                 let mutated = g.committed_mutations > muts_before;
                 let skill_added = g.skill_count > skills_before;
@@ -416,9 +509,10 @@ impl<B: ReasoningBackend> ServeSession<B> {
                 };
                 (
                     format!(
-                        "{{\"ok\":true,\"y_hat_before\":{:.6},\"y_hat_after\":{:.6},\"err_before\":{:.6},\"err_after\":{:.6},\"mutated\":{},\"mutations\":{},\"nodes\":{},\"skills\":{},\"ring_len\":{},\"event\":\"{}\"}}",
+                        "{{\"ok\":true,\"y_hat_before\":{:.6},\"y_hat_after\":{:.6}{},\"err_before\":{:.6},\"err_after\":{:.6},\"mutated\":{},\"mutations\":{},\"nodes\":{},\"skills\":{},\"ring_len\":{},\"event\":\"{}\"}}",
                         y_before,
                         y_after,
+                        vec_fields,
                         err_before,
                         err_after,
                         mutated,
@@ -436,11 +530,11 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     Some(r) if !r.is_empty() => r,
                     _ => return (err_json("missing non-empty 'rows' array", "pass \"rows\":[{\"x\":[...],\"y\":...}]"), false),
                 };
-                let muts_before = self.backend.graph().committed_mutations;
-                let mut count = 0u64;
-                let mut se_sum = 0.0f64;
+                let k = (self.backend.graph().head_dim as usize).clamp(1, MAX_HEADS);
+                let use_multi = k > 1;
+                let mut parsed_rows: Vec<([f32; D], [f32; MAX_HEADS])> = Vec::with_capacity(rows.len());
                 for row in rows {
-                    let (x, y) = if let Some(arr) = row.as_arr() {
+                    let (x, y_opt) = if let Some(arr) = row.as_arr() {
                         if arr.len() < 2 {
                             continue;
                         }
@@ -456,32 +550,51 @@ impl<B: ReasoningBackend> ServeSession<B> {
                                 }
                             }
                         }
-                        let yv = match arr[arr.len() - 1].as_f64() {
-                            Some(v) if (v as f32).is_finite() => v as f32,
-                            _ => {
-                                ok = false;
-                                0.0
-                            }
-                        };
                         if !ok {
                             continue;
                         }
-                        (xv, yv)
+                        (xv, arr.last())
                     } else {
                         let xv = match extract_x(row, &self.schema) {
                             Ok(v) => v,
                             Err(_) => continue,
                         };
-                        let yv = match row.get("y").and_then(JsonVal::as_f64) {
-                            Some(v) if (v as f32).is_finite() => v as f32,
-                            _ => continue,
-                        };
-                        (xv, yv)
+                        (xv, row.get("y"))
                     };
-                    let (yh, _) = self.backend.predict_with_uncertainty(&x);
-                    let e = (y - yh) as f64;
-                    se_sum += e * e;
-                    self.backend.update(&x, y);
+                    let y_vec = match parse_y_vec(y_opt, k) {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            return (
+                                err_json(&msg, "pass rows with scalar 'y' for head_dim=1 or array 'y' of length head_dim"),
+                                false,
+                            )
+                        }
+                    };
+                    if !is_finite_sample(&x, y_vec[0]) {
+                        continue;
+                    }
+                    parsed_rows.push((x, y_vec));
+                }
+                let muts_before = self.backend.graph().committed_mutations;
+                let mut count = 0u64;
+                let mut se_sum = 0.0f64;
+                for (x, y_vec) in &parsed_rows {
+                    if use_multi {
+                        let yh = self.backend.graph().predict_multi(x);
+                        let mut mse = 0.0f64;
+                        for h in 0..k {
+                            let e = (y_vec[h] - yh[h]) as f64;
+                            mse += e * e;
+                        }
+                        se_sum += mse / (k as f64);
+                        self.backend.graph_mut().update_multi(x, y_vec);
+                    } else {
+                        let y = y_vec[0];
+                        let (yh, _) = self.backend.predict_with_uncertainty(x);
+                        let e = (y - yh) as f64;
+                        se_sum += e * e;
+                        self.backend.update(x, y);
+                    }
                     count += 1;
                 }
                 let mean_mse = if count > 0 { se_sum / (count as f64) } else { 0.0 };
@@ -617,11 +730,15 @@ impl<B: ReasoningBackend> ServeSession<B> {
                 if let Some(JsonVal::Bool(rec)) = val.get("recurrent") {
                     self.backend.graph_mut().z_enabled = *rec;
                 }
+                if let Some(hd) = val.get("head_dim").and_then(JsonVal::as_f64) {
+                    self.backend.graph_mut().head_dim = (hd as usize).clamp(1, MAX_HEADS) as u8;
+                }
                 self.backend.reset(seed);
                 (
                     format!(
-                        "{{\"ok\":true,\"reset\":true,\"seed\":{seed},\"z_enabled\":{}}}",
-                        self.backend.graph().z_enabled
+                        "{{\"ok\":true,\"reset\":true,\"seed\":{seed},\"z_enabled\":{},\"head_dim\":{}}}",
+                        self.backend.graph().z_enabled,
+                        self.backend.graph().head_dim
                     ),
                     false,
                 )

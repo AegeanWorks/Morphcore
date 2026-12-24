@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::graph::{BasisId, Graph, MotifPort, PortRef, SkillMotif, BACKBONE_NODES};
-use crate::{D, LATENT_DIM, MAX_NODES, SKILL_BANK_CAP};
+use crate::{D, EXTRA_HEADS, LATENT_DIM, MAX_NODES, SKILL_BANK_CAP};
 
 /// Session-level human-readable feature/target names (`+0 B` in `Graph`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,18 +266,20 @@ pub fn explain_prediction(
     let (y_hat, uncertainty) = graph.predict_with_uncertainty(x);
     let mu_y = graph.scaler.mu_y;
     let std_y = graph.scaler.std_y();
+    let multi_head = graph.head_dim > 1;
 
     let mut contributions = Vec::new();
     for i in 0..MAX_NODES {
         if fwd.selected[i] && graph.nodes[i].active {
-            let cn = fwd.out[i];
+            let w0 = if multi_head { graph.head_w[0][i] as f64 } else { 1.0 };
+            let cn = (fwd.out[i] as f64) * w0;
             contributions.push(NodeContribution {
                 node_idx: i,
                 is_backbone: graph.nodes[i].is_backbone,
                 depth: graph.nodes[i].depth,
                 formula: format_node_formula(graph, i, schema),
-                contrib_norm: cn,
-                contrib_raw: (cn as f64) * std_y,
+                contrib_norm: cn as f32,
+                contrib_raw: cn * std_y,
             });
         }
     }
@@ -332,6 +334,8 @@ pub struct BrainReport {
     pub std_y: f64,
     pub z_enabled: bool,
     pub z_state: [f32; LATENT_DIM],
+    pub head_dim: u8,
+    pub head_err_ema: [f64; EXTRA_HEADS],
     pub target_name: String,
     pub nodes: Vec<NodeSummary>,
     pub skills: Vec<SkillSummary>,
@@ -402,6 +406,8 @@ pub fn narrate_graph(graph: &Graph, schema: &FeatureSchema) -> BrainReport {
         std_y: graph.scaler.std_y(),
         z_enabled: graph.z_enabled,
         z_state: graph.z,
+        head_dim: graph.head_dim,
+        head_err_ema: graph.head_err_ema,
         target_name: schema.target.clone(),
         nodes,
         skills,
@@ -422,6 +428,12 @@ impl BrainReport {
             out.push_str(&format!(
                 "Working Memory (z): [z0={:+.3}, z1={:+.3}, z2={:+.3}, z3={:+.3}]\n",
                 self.z_state[0], self.z_state[1], self.z_state[2], self.z_state[3]
+            ));
+        }
+        if self.head_dim > 1 {
+            out.push_str(&format!(
+                "Multi-Head Readout: K={} | extra_err_ema=[{:.4}, {:.4}, {:.4}]\n",
+                self.head_dim, self.head_err_ema[0], self.head_err_ema[1], self.head_err_ema[2]
             ));
         }
         out.push_str("Active Nodes (standardized z-space):\n");
@@ -448,7 +460,7 @@ impl BrainReport {
     pub fn render_json(&self) -> String {
         let mut out = String::with_capacity(512);
         out.push_str(&format!(
-            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
+            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"head_dim\":{},\"head_err_ema\":[{:.6},{:.6},{:.6}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
             self.tick,
             self.state_bytes,
             self.active_nodes,
@@ -466,6 +478,10 @@ impl BrainReport {
             self.z_state[1],
             self.z_state[2],
             self.z_state[3],
+            self.head_dim,
+            self.head_err_ema[0],
+            self.head_err_ema[1],
+            self.head_err_ema[2],
             json_escape(&self.target_name),
             json_escape(&self.summary)
         ));

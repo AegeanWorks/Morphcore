@@ -1765,3 +1765,50 @@ fn p2_m3_planner_suite_beats_baselines_under_20ms() {
         total_us
     );
 }
+
+#[test]
+fn p2_m4_serve_and_inspect_multi_output_end_to_end() {
+    use morphcore::backend::{CpuL1Backend, ReasoningBackend};
+    use morphcore::inspect::{narrate_graph, FeatureSchema};
+    use morphcore::serve::{parse_json, JsonVal, ServeSession};
+
+    let mut srv = ServeSession::new(CpuL1Backend::new_multi(0x5EED_7777, 3));
+    let (teach_r, _) = srv.handle_line(r#"{"op":"teach","x":[1.0,0.0,-0.5,0.0,0.8],"y":[0.5,-0.2,1.1]}"#);
+    assert!(teach_r.contains("\"ok\":true"));
+    assert!(teach_r.contains("\"y_hat_after_vec\":["));
+
+    let (bad_scalar, _) = srv.handle_line(r#"{"op":"teach","x":[1.0,0.0,-0.5,0.0,0.8],"y":0.5}"#);
+    assert!(bad_scalar.contains("\"ok\":false") && bad_scalar.contains("head_dim=3"));
+    let (bad_len, _) = srv.handle_line(r#"{"op":"teach","x":[1.0,0.0,-0.5,0.0,0.8],"y":[0.5,-0.2]}"#);
+    assert!(bad_len.contains("\"ok\":false") && bad_len.contains("does not match head_dim 3"));
+
+    let (batch_r, _) = srv.handle_line(
+        r#"{"op":"teach_batch","rows":[{"x":[0.2,-0.4,0.6,0.1,0.9],"y":[0.1,0.2,0.3]},[0.5,0.1,-0.2,0.0,0.4,[0.4,0.5,0.6]]]}"#,
+    );
+    assert!(batch_r.contains("\"ok\":true"));
+    let parsed_b = parse_json(&batch_r).expect("valid teach_batch json");
+    assert_eq!(parsed_b.get("rows").and_then(JsonVal::as_f64), Some(2.0));
+
+    let (pred_r, _) = srv.handle_line(r#"{"op":"predict","x":[1.0,0.0,-0.5,0.0,0.8]}"#);
+    let parsed_p = parse_json(&pred_r).expect("valid predict json");
+    let vec_arr = parsed_p
+        .get("y_hat_vec")
+        .and_then(JsonVal::as_arr)
+        .expect("y_hat_vec array");
+    assert_eq!(vec_arr.len(), 3);
+
+    let (insp_r, _) = srv.handle_line(r#"{"op":"inspect"}"#);
+    let parsed_i = parse_json(&insp_r).expect("valid inspect json");
+    assert_eq!(parsed_i.get("head_dim").and_then(JsonVal::as_f64), Some(3.0));
+    assert_eq!(
+        parsed_i.get("head_err_ema").and_then(JsonVal::as_arr).map(|a| a.len()),
+        Some(3)
+    );
+    let report = narrate_graph(srv.backend.graph(), &FeatureSchema::default());
+    assert!(report.render_text().contains("Multi-Head Readout: K=3"));
+
+    let (rst_r, _) = srv.handle_line(r#"{"op":"reset","seed":42,"head_dim":4,"recurrent":true}"#);
+    assert!(rst_r.contains("\"head_dim\":4") && rst_r.contains("\"z_enabled\":true"));
+    assert_eq!(srv.backend.graph().head_dim, 4);
+    assert!(srv.backend.graph().z_enabled);
+}

@@ -39,6 +39,18 @@ impl CpuL1Backend {
         }
     }
 
+    pub fn new_multi(seed: u64, head_dim: u8) -> Self {
+        Self {
+            graph: Box::new(Graph::new_multi(seed, head_dim)),
+        }
+    }
+
+    pub fn new_recurrent_multi(seed: u64, head_dim: u8) -> Self {
+        Self {
+            graph: Box::new(Graph::new_recurrent_multi(seed, head_dim)),
+        }
+    }
+
     pub fn from_graph(graph: Box<Graph>) -> Self {
         Self { graph }
     }
@@ -73,7 +85,12 @@ impl ReasoningBackend for CpuL1Backend {
 
     fn reset(&mut self, seed: u64) {
         let recurrent = self.graph.z_enabled;
-        *self.graph = if recurrent {
+        let head_dim = self.graph.head_dim;
+        *self.graph = if recurrent && head_dim > 1 {
+            Graph::new_recurrent_multi(seed, head_dim)
+        } else if head_dim > 1 {
+            Graph::new_multi(seed, head_dim)
+        } else if recurrent {
             Graph::new_recurrent(seed)
         } else {
             Graph::new(seed)
