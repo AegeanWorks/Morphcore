@@ -1449,3 +1449,67 @@ fn m2_diagonal_rtrl_learns_multi_step_lag_dependency() {
         "Recurrent diagonal-RTRL MSE {mc_mse:.4} must crush stateless NLMS {lin_mse:.4} by >5x"
     );
 }
+
+#[test]
+fn m3_evolver_autonomously_discovers_latent_features_without_manual_wiring() {
+    use morphcore::baselines::FixedNlmsBaseline;
+    use morphcore::benchmark::{generate_stream, ScenarioId};
+    use morphcore::graph::{Graph, PortRef};
+
+    // 1. Start with a fresh recurrent Graph with ZERO manually wired latent nodes.
+    let mut g = Graph::new_recurrent(0xA3_A070);
+    let mut nlms = FixedNlmsBaseline::default();
+    let mut rng = SplitMix64::new(30303);
+    let mut prev_bit = 1.0f32;
+    let mut mc_se = 0.0f64;
+    let mut lin_se = 0.0f64;
+    let mut eval_n = 0u64;
+
+    for t in 0..500 {
+        let bit = if rng.next_f32_signed() >= 0.0 { 1.0 } else { -1.0 };
+        let x = [bit, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        // Pure temporal XOR: y_t = bit_t * bit_{t-1} (strictly invisible from x_t alone!).
+        let y = bit * prev_bit;
+        if t >= 300 {
+            let em = (y - g.predict(&x)) as f64;
+            let el = (y - nlms.predict(&x)) as f64;
+            mc_se += em * em;
+            lin_se += el * el;
+            eval_n += 1;
+        }
+        g.update(&x, y);
+        nlms.update(&x, y);
+        prev_bit = bit;
+    }
+
+    let has_latent_node = g.nodes.iter().any(|n| {
+        n.active
+            && (matches!(n.ports[0], PortRef::Latent(_))
+                || matches!(n.ports[1], PortRef::Latent(_)))
+    });
+    assert!(
+        has_latent_node,
+        "Evolver must autonomously spawn at least one PortRef::Latent node on temporal XOR"
+    );
+    let mc_mse = mc_se / (eval_n as f64);
+    let lin_mse = lin_se / (eval_n as f64);
+    assert!(
+        mc_mse < lin_mse * 0.45,
+        "Autonomous recurrent MorphCore MSE {mc_mse:.4} must crush stateless NLMS {lin_mse:.4}"
+    );
+
+    // 2. Stateless Graph on Scenario 7 spikes must spawn ZERO latent nodes.
+    let mut stateless = Graph::new(0xA3_57A7);
+    for s in generate_stream(ScenarioId::StationaryNoisySpikes, 0) {
+        stateless.update(&s.x, s.y);
+    }
+    let stateless_latent = stateless.nodes.iter().any(|n| {
+        n.active
+            && (matches!(n.ports[0], PortRef::Latent(_))
+                || matches!(n.ports[1], PortRef::Latent(_)))
+    });
+    assert!(
+        !stateless_latent,
+        "Stateless Graph must never spawn spurious PortRef::Latent nodes on Scenario 7"
+    );
+}

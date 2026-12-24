@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `28`
 - **Total Rust Types**: `43`
 - **Total Rust Public Functions**: `105`
-- **Total Rust Source Lines**: `7174`
+- **Total Rust Source Lines**: `7339`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`2` module(s)), rust (`23` module(s))
@@ -67,7 +67,7 @@
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 
-### `src/evolver.rs` (583 lines)
+### `src/evolver.rs` (719 lines)
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
@@ -111,7 +111,7 @@
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
 - **Functions**: `update_consolidation`, `archive_node_to_bank`, `recall_best_from_bank`, `recall_best_by_residual`, `recall_best_by_residual_cached`
 
-### `src/plasticity.rs` (375 lines)
+### `src/plasticity.rs` (404 lines)
 > Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,
 - **Functions**: `ring_sample_at`, `spawn_feature`, `spawn_feature_with_residuals`, `ridge_init_node`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
 

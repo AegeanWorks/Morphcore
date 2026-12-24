@@ -9,16 +9,35 @@ use crate::plasticity::{
     recycle_low_utility, ring_sample_at, spawn_feature, spawn_feature_with_residuals, split_region,
 };
 use crate::{
-    D, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN, MUTATION_WARMUP_TICKS, SHADOW_WINDOW,
+    D, LATENT_DIM, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN, MUTATION_WARMUP_TICKS,
+    SHADOW_WINDOW,
 };
 
 /// Evaluate mean squared normalized error on the untouched held-out slice of `ring`.
+/// When `z_enabled`, chronologically rolls a scratch `z` from `ring[0]` (without leaking `y`).
 fn eval_heldout_mse(graph: &Graph) -> f64 {
     let len = graph.ring_len as usize;
     if len < SHADOW_WINDOW {
         return f64::INFINITY;
     }
     let start = len - SHADOW_WINDOW;
+    if graph.z_enabled {
+        let mut scratch = Box::new(*graph);
+        scratch.reset_episode_state();
+        for k in 0..start {
+            let s = scratch.ring[ring_sample_at(&scratch, k)];
+            scratch.step_latent(&s.x);
+        }
+        let mut se = 0.0f64;
+        for k in start..len {
+            let s = scratch.ring[ring_sample_at(&scratch, k)];
+            let fwd = scratch.forward(&s.x);
+            let e = (s.y - fwd.y_norm) as f64;
+            se += e * e;
+            scratch.step_latent(&s.x);
+        }
+        return se / (SHADOW_WINDOW as f64);
+    }
     let mut se = 0.0f64;
     for k in start..len {
         let s = graph.ring[ring_sample_at(graph, k)];
@@ -59,6 +78,36 @@ fn warmup_train_slice(graph: &mut Graph) {
     }
     let train_len = len - SHADOW_WINDOW;
     let start = train_len.saturating_sub(16);
+    if graph.z_enabled {
+        let saved_z = graph.z;
+        let saved_z_prev = graph.z_prev;
+        let saved_z_cand = graph.z_cand;
+        let saved_z_gate = graph.z_gate;
+        let saved_u_prev = graph.u_prev;
+        let saved_ew = graph.z_elig_w;
+        let saved_eg = graph.z_elig_g;
+        for _ in 0..MUTATION_WARMUP_TICKS {
+            graph.reset_episode_state();
+            for k in 0..start {
+                let s = graph.ring[ring_sample_at(graph, k)];
+                graph.step_latent(&s.x);
+            }
+            for k in start..train_len {
+                let s = graph.ring[ring_sample_at(graph, k)];
+                let fwd = graph.forward(&s.x);
+                graph.backward_and_update(&fwd, s.y);
+                graph.step_latent(&s.x);
+            }
+        }
+        graph.z = saved_z;
+        graph.z_prev = saved_z_prev;
+        graph.z_cand = saved_z_cand;
+        graph.z_gate = saved_z_gate;
+        graph.u_prev = saved_u_prev;
+        graph.z_elig_w = saved_ew;
+        graph.z_elig_g = saved_eg;
+        return;
+    }
     for _ in 0..MUTATION_WARMUP_TICKS {
         for k in start..train_len {
             let s = graph.ring[ring_sample_at(graph, k)];
@@ -77,6 +126,8 @@ struct ResidualAnalysis {
     prod_target_feat: u8,
     use_prod_split: bool,
     err_centroid: [f32; D],
+    lat_reg: u8,
+    lat_prod_pair: (u8, u8),
     xs: [[f32; D]; 16],
     rs: [f64; 16],
     n_cached: usize,
@@ -128,9 +179,30 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
     let mut rs = [0.0f64; 16];
     let mut n_cached = 0usize;
 
+    let mut lat_corr = [0.0f64; LATENT_DIM];
+    let mut lat_prod_corr = [[0.0f64; D]; LATENT_DIM];
+    let mut rec_scratch = if graph.z_enabled {
+        let mut sc = Box::new(*graph);
+        sc.reset_episode_state();
+        for k in 0..start {
+            let s = sc.ring[ring_sample_at(&sc, k)];
+            sc.step_latent(&s.x);
+        }
+        Some(sc)
+    } else {
+        None
+    };
+
     for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
-        let fwd = graph.forward(&s.x);
+        let (fwd, z_cur) = if let Some(ref mut sc) = rec_scratch {
+            let f = sc.forward(&s.x);
+            let zc = sc.z;
+            sc.step_latent(&s.x);
+            (f, zc)
+        } else {
+            (graph.forward(&s.x), [0.0; LATENT_DIM])
+        };
         let r = (s.y - fwd.y_norm) as f64;
         if n_cached < 16 {
             xs[n_cached] = s.x;
@@ -145,6 +217,36 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
             feat_corr[i] += xi * r;
             for j in i..D {
                 prod_corr[i][j] += (xi * (s.x[j] as f64)) * r;
+            }
+        }
+        if graph.z_enabled {
+            for lr in 0..LATENT_DIM {
+                let zr = z_cur[lr] as f64;
+                lat_corr[lr] += zr * r;
+                for i in 0..D {
+                    lat_prod_corr[lr][i] += (zr * (s.x[i] as f64)) * r;
+                }
+            }
+        }
+    }
+
+    let mut best_lat_reg = 0u8;
+    let mut best_lat_val = -1.0f64;
+    let mut best_lat_prod = (0u8, 0u8);
+    let mut best_lp_val = -1.0f64;
+    if graph.z_enabled {
+        for lr in 0..LATENT_DIM {
+            let v = lat_corr[lr].abs();
+            if v > best_lat_val {
+                best_lat_val = v;
+                best_lat_reg = lr as u8;
+            }
+            for i in 0..D {
+                let pv = lat_prod_corr[lr][i].abs();
+                if pv > best_lp_val {
+                    best_lp_val = pv;
+                    best_lat_prod = (lr as u8, i as u8);
+                }
             }
         }
     }
@@ -263,6 +365,8 @@ fn analyze_residuals(graph: &Graph) -> ResidualAnalysis {
         prod_target_feat: best_prod_target,
         use_prod_split,
         err_centroid: c_out,
+        lat_reg: best_lat_reg,
+        lat_prod_pair: best_lat_prod,
         xs,
         rs,
         n_cached,
@@ -326,7 +430,8 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     let err_centroid = ra.err_centroid;
     let cached_xs = &ra.xs[..ra.n_cached];
     let cached_rs = &ra.rs[..ra.n_cached];
-    let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0;
+    let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0 && !backup.z_enabled;
+    let num_cands: u8 = if backup.z_enabled { 7 } else { 5 };
 
     let mut best_graph: Option<Box<Graph>> = None;
     // Require >= 8% relative held-out MSE reduction over re-scored no-op so structural
@@ -334,7 +439,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     let mut best_held = base_held * 0.92;
     let mut dirty = false;
 
-    for cand_idx in 0..5u8 {
+    for cand_idx in 0..num_cands {
         if dirty {
             *graph = *backup;
             dirty = false;
@@ -444,7 +549,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     false
                 }
             }
-            _ => {
+            4 => {
                 // Candidate 4: Un-shadowed Depth-2 nonlinear gate
                 // `Product(p0,p1) -> Threshold -> Product(thresh, target)` whenever
                 // `ra.use_prod_split` fires (even after Skill Bank populates); fall back
@@ -506,6 +611,35 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                     false
                 }
             }
+            5 => {
+                // Candidate 5 (recurrent only): Linear latent readout `Linear(z_r0, z_r1)`.
+                dirty = true;
+                let r0 = ra.lat_reg;
+                let r1 = (r0 + 1) % (LATENT_DIM as u8);
+                make_room_if_full(graph)
+                    && spawn_feature(
+                        graph,
+                        BasisId::Linear,
+                        [PortRef::Latent(r0), PortRef::Latent(r1)],
+                        err_centroid,
+                    )
+                    .is_some()
+            }
+            _ => {
+                // Candidate 6 (recurrent only): Temporal product `Product(z_r, x_f)`.
+                dirty = true;
+                make_room_if_full(graph)
+                    && spawn_feature(
+                        graph,
+                        BasisId::Product,
+                        [
+                            PortRef::Latent(ra.lat_prod_pair.0),
+                            PortRef::Raw(ra.lat_prod_pair.1),
+                        ],
+                        err_centroid,
+                    )
+                    .is_some()
+            }
         };
 
         if !applied {
@@ -533,8 +667,10 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         }
 
         // Enforce probe_ring retention lazily only for modest gains when not on a CUSUM shift.
+        // Skip strided probe_ring when `z_enabled` because probe_ring is captured every 2nd tick
+        // and is not chronologically contiguous for recurrent state rolling.
         let strong_gain = cand_held < base_held * 0.50;
-        let probe_ok = if is_shift || strong_gain {
+        let probe_ok = if backup.z_enabled || is_shift || strong_gain {
             true
         } else {
             let base_probe = *base_probe_cache.get_or_insert_with(|| eval_probe_mse(&backup));

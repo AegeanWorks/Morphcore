@@ -204,6 +204,23 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
     let ports = graph.nodes[idx].ports;
 
     // Temporarily disable `idx` so `forward` measures the existing graph's residual.
+    // When `z_enabled`, save & chronologically roll `z` across the ring so `Latent` ports
+    // receive realistic temporal states without corrupting live `z`.
+    let saved_z = graph.z;
+    let saved_z_prev = graph.z_prev;
+    let saved_z_cand = graph.z_cand;
+    let saved_z_gate = graph.z_gate;
+    let saved_u_prev = graph.u_prev;
+    let saved_ew = graph.z_elig_w;
+    let saved_eg = graph.z_elig_g;
+    if graph.z_enabled {
+        graph.reset_episode_state();
+        for k in 0..start {
+            let s = graph.ring[ring_sample_at(graph, k)];
+            graph.step_latent(&s.x);
+        }
+    }
+
     graph.nodes[idx].active = false;
     let mut num = [0.0f64; FANIN + 1];
     let mut den = [RIDGE_LAMBDA as f64; FANIN + 1];
@@ -217,12 +234,12 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
         let v0 = match ports[0] {
             PortRef::Raw(f) => s.x[(f as usize).min(D - 1)] as f64,
             PortRef::Node(src) => fwd.out[src as usize] as f64,
-            PortRef::Latent(r) => graph.z[(r as usize).min(LATENT_DIM - 1)] as f64,
+            PortRef::Latent(reg) => graph.z[(reg as usize).min(LATENT_DIM - 1)] as f64,
         };
         let v1 = match ports[1] {
             PortRef::Raw(f) => s.x[(f as usize).min(D - 1)] as f64,
             PortRef::Node(src) => fwd.out[src as usize] as f64,
-            PortRef::Latent(r) => graph.z[(r as usize).min(LATENT_DIM - 1)] as f64,
+            PortRef::Latent(reg) => graph.z[(reg as usize).min(LATENT_DIM - 1)] as f64,
         };
         match basis {
             BasisId::Linear => {
@@ -259,8 +276,20 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
                 den[0] += 1.0;
             }
         }
+        if graph.z_enabled {
+            graph.step_latent(&s.x);
+        }
     }
 
+    if graph.z_enabled {
+        graph.z = saved_z;
+        graph.z_prev = saved_z_prev;
+        graph.z_cand = saved_z_cand;
+        graph.z_gate = saved_z_gate;
+        graph.u_prev = saved_u_prev;
+        graph.z_elig_w = saved_ew;
+        graph.z_elig_g = saved_eg;
+    }
     graph.nodes[idx].active = true;
     let n = &mut graph.nodes[idx];
     match basis {

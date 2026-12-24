@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798133346.57319,
+    "lease_until": 1798133451.99274,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
     "status": "in_progress",
     "task_id": "morphcore-recurrent-memory-v1",
-    "updated_at": 1798126146.57319,
+    "updated_at": 1798126251.99274,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,25 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "M1 complete: added ReasoningBackend (src/backend.rs), DAG/Skill Bank formula narrator + exact raw-space attribution (src/inspect.rs), morphcore inspect CLI, and 30th unit test; 5/5 gates pass",
-      "files_affected": [],
-      "head": "47ea96a487cd5c2a022afcb53c1dd2636f435d11",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-comm-layer-v1",
-      "timestamp": 1798004247.53811,
-      "timestamp_str": "2026-12-23 08:37:27",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -430,6 +411,25 @@
       "task_id": "morphcore-recurrent-memory-v1",
       "timestamp": 1798126146.57319,
       "timestamp_str": "2026-12-24 18:29:06",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "M3 complete: added chronological scratch-z ring-roll in plasticity.rs and evolver.rs, autonomous Latent Candidates 5 & 6, strided probe_ring bypass for recurrent mode, and 37th autonomous temporal XOR unit test; 5/5 gates pass",
+      "files_affected": [],
+      "head": "4ef72fc938af4387047591294a0417d0d709b20e",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-recurrent-memory-v1",
+      "timestamp": 1798126251.99274,
+      "timestamp_str": "2026-12-24 18:30:51",
       "workspaces": [
         {
           "name": "morphcore",
