@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `2`
-- **Total Rust Modules**: `25`
+- **Total Rust Modules**: `26`
 - **Total Python Classes**: `0`
 - **Total Python Top-Level Functions**: `1`
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
-- **Total Rust Types**: `46`
-- **Total Rust Public Functions**: `129`
-- **Total Rust Source Lines**: `9700`
+- **Total Rust Types**: `49`
+- **Total Rust Public Functions**: `130`
+- **Total Rust Source Lines**: `10299`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`2` module(s)), rust (`25` module(s))
+- **Indexed**: python (`2` module(s)), rust (`26` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -49,9 +49,9 @@
 - **Types**: `ReasoningBackend`, `CpuL1Backend`
 - **Functions**: `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `from_graph`
 
-### `src/baselines.rs` (324 lines)
-> Four comparison baselines sharing the `Predictor` trait:
-- **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`
+### `src/baselines.rs` (421 lines)
+> Comparison baselines sharing the `Predictor` trait:
+- **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`, `StdNlmsBaseline`, `StdResetNlmsBaseline`
 
 ### `src/benchmark.rs` (269 lines)
 > Seven deterministic, anti-gaming continual-learning benchmark scenarios
@@ -86,12 +86,12 @@
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (1261 lines)
+### `src/learner.rs` (1265 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
 
-### `src/lib.rs` (96 lines)
+### `src/lib.rs` (97 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -105,7 +105,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (758 lines)
+### `src/main.rs` (787 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -153,6 +153,11 @@
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
 - **Types**: `MissingPolicy`, `StreamSummary`
 - **Functions**: `run_stream`, `run_stream_with_policy`
+
+### `src/telemetry.rs` (468 lines)
+> Real-world telemetry validation suite (`morphcore telemetry`):
+- **Types**: `TelemetryTaskReport`
+- **Functions**: `run_telemetry_suite`
 
 ### `src/world.rs` (313 lines)
 > Multi-head `WorldModel<S>` physics dynamics engine, microsecond MPC lookahead planner,

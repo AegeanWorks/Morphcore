@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798148023.80556,
+    "lease_until": 1798152510.13743,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-real-world-telemetry-v1",
-    "updated_at": 1798140823.80556,
+    "updated_at": 1798145310.13743,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,31 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/4] Build Pillar #1 Internal Recurrent Working Memory (v2 audited): M1 gated latent state + PortRef::Latent + MCRP0002, M2 exact diagonal-RTRL BPTT, M3 chronological ring-roll evolver, M4 4-task POMDP memory suite + CLI + README",
-      "files_affected": [],
-      "head": "9b22388c00380db75c999cfe036c4fc674b54b9f",
-      "impact_assessment": {
-        "benefits": "L1-resident (~16.6 KB <= 24 KB) gated recurrent working memory with input-dependent gate, exact diagonal-RTRL credit assignment, and 0 ns / 0.0000 MSE overhead on stateless benchmarks",
-        "mitigation": "Verified per milestone by compile-time enum/struct size asserts, unit tests, 5/5 AIKit gates, and 0.0000 MSE stateless Before/After checks",
-        "risks": "Contract: .mcrp snapshot magic bumps MCRP0001->MCRP0002 cleanly; Dependency: none; Concurrency: single-threaded; State: Graph ~16.6 KB (<= 24576 B)",
-        "why": "Stateless feed-forward Graph cannot solve hidden-state, delayed-cue, or velocity-hidden POMDP tasks without external state echo"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "20502b7d7435deec744bb316df1baaa9fd72d34e78dce5775d00b60a5b6423f8",
-      "status": "in_progress",
-      "task_id": "morphcore-recurrent-memory-v1",
-      "timestamp": 1798125930.91813,
-      "timestamp_str": "2026-12-24 18:25:30",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -426,6 +401,33 @@
       "task_id": "morphcore-real-world-telemetry-v1",
       "timestamp": 1798140823.80556,
       "timestamp_str": "2026-12-24 22:33:43",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 3/4] Added scale-normalized StdNlmsBaseline/StdResetNlmsBaseline and real-world telemetry suite (morphcore telemetry: drift+missing+spikes sensor fusion 0.7361 vs 0.8224 linear/1.0831 flat-MoE; coupled K=2 multi-sensor 0.5926 vs 1.2135 2x linear at half state; nonlinear lag series 4.1061 vs 4.4974 linear/6.2020 persistence; 7.6 ms) plus multi-head cold-start zero-prior readout guard; 46/46 tests & 5/5 gates passed.",
+      "files_affected": [
+        "src/baselines.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/telemetry.rs",
+        "src/learner.rs",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "94d145922ea79c031f236ddb951132328740268e",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-real-world-telemetry-v1",
+      "timestamp": 1798145310.13743,
+      "timestamp_str": "2026-12-24 23:48:30",
       "workspaces": [
         {
           "name": "morphcore",

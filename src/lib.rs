@@ -23,6 +23,7 @@ pub mod scaler;
 pub mod serve;
 pub mod snapshot;
 pub mod stream;
+pub mod telemetry;
 pub mod world;
 
 // Core geometry & arena capacity constants (L1-cache resident).

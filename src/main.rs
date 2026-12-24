@@ -15,6 +15,7 @@ use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::{run_stream_with_policy, MissingPolicy};
+use morphcore::telemetry::run_telemetry_suite;
 use morphcore::world::{run_causal_invariance_benchmark, run_physics_flip_benchmark};
 use morphcore::MAX_HEADS;
 
@@ -27,6 +28,7 @@ fn print_help() {
     println!("  morphcore fsm");
     println!("  morphcore memory");
     println!("  morphcore plan");
+    println!("  morphcore telemetry");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
@@ -724,6 +726,33 @@ fn main() {
                 "Multi-head plan suite total: {:.2} ms | state={} B",
                 (total_us as f64) / 1_000.0,
                 core::mem::size_of::<Graph>()
+            );
+        }
+        "telemetry" => {
+            let (reports, total_us) = run_telemetry_suite(0x5EED_7E1E);
+            println!(
+                "{:<26} {:<12} {:>10} {:>10} {:>10} {:>5} {:>6}",
+                "Real-World Telemetry Task", "Metric", "MorphCore", "BestBase", "Alt", "Muts", "ms"
+            );
+            println!("{}", "-".repeat(85));
+            for r in &reports {
+                println!(
+                    "{:<26} {:<12} {:>10.4} {:>10.4} {:>10.4} {:>5} {:>6.2}",
+                    r.name,
+                    r.metric_label,
+                    r.morphcore_metric,
+                    r.baseline_metric,
+                    r.ablation_metric,
+                    r.mutations,
+                    (r.elapsed_us as f64) / 1_000.0
+                );
+            }
+            println!("{}", "-".repeat(85));
+            println!(
+                "Telemetry suite total: {:.2} ms | shared state={} B (2x scalar={} B)",
+                (total_us as f64) / 1_000.0,
+                core::mem::size_of::<Graph>(),
+                2 * core::mem::size_of::<Graph>()
             );
         }
         "inspect" => {

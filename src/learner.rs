@@ -716,6 +716,10 @@ impl Graph {
             y_hat[0] = fwd.y_norm;
             return y_hat;
         }
+        if self.scaler.count == 0 {
+            // Uncalibrated cold start: emit the zero prior mean (matches scalar `Graph::new`).
+            return y_hat;
+        }
         let active_limit = if (self.node_count as usize) <= BACKBONE_NODES {
             BACKBONE_NODES
         } else {

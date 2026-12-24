@@ -1,9 +1,11 @@
-//! Four comparison baselines sharing the `Predictor` trait:
+//! Comparison baselines sharing the `Predictor` trait:
 //! 1. `NoOpMeanBaseline` (online running mean sanity floor)
 //! 2. `FixedNlmsBaseline` (static online normalized LMS)
 //! 3. `ResetNlmsBaseline` (error-triggered reset / sliding-window NLMS)
 //! 4. `FlatMoeBaseline` (fair same-capacity flat Mixture-of-Linear-Experts ablation)
+//! 5. `StdNlmsBaseline` / `StdResetNlmsBaseline` (scale-normalized NLMS for unscaled telemetry)
 
+use crate::scaler::OnlineScaler;
 use crate::{is_finite_sample, Predictor, D, MAX_NODES};
 
 /// 1. Online running-mean baseline (sanity floor).
@@ -316,6 +318,101 @@ impl Predictor for FlatMoeBaseline {
         if next_b.is_finite() {
             exp.b = next_b.clamp(-8.0, 8.0) as f32;
         }
+    }
+
+    fn state_bytes(&self) -> usize {
+        core::mem::size_of::<Self>()
+    }
+}
+
+/// 5a. Scale-normalized online NLMS: Welford z-scores both inputs and target before
+/// NLMS, matching `Graph`'s `OnlineScaler` preprocessing for fair unscaled comparisons.
+#[derive(Copy, Clone, Debug)]
+pub struct StdNlmsBaseline {
+    scaler: OnlineScaler,
+    inner: FixedNlmsBaseline,
+}
+
+impl StdNlmsBaseline {
+    pub const fn new(lr: f64) -> Self {
+        Self {
+            scaler: OnlineScaler::new(),
+            inner: FixedNlmsBaseline::new(lr),
+        }
+    }
+}
+
+impl Default for StdNlmsBaseline {
+    fn default() -> Self {
+        Self::new(0.25)
+    }
+}
+
+impl Predictor for StdNlmsBaseline {
+    fn name(&self) -> &'static str {
+        "std-nlms"
+    }
+
+    fn predict(&self, x: &[f32; D]) -> f32 {
+        let xn = self.scaler.normalize_x(x);
+        self.scaler.unscale_y(self.inner.predict(&xn))
+    }
+
+    fn update(&mut self, x: &[f32; D], y: f32) {
+        if !is_finite_sample(x, y) {
+            return;
+        }
+        let xn = self.scaler.normalize_x(x);
+        let yn = self.scaler.normalize_y(y);
+        self.inner.update(&xn, yn);
+        self.scaler.observe(x, y);
+    }
+
+    fn state_bytes(&self) -> usize {
+        core::mem::size_of::<Self>()
+    }
+}
+
+/// 5b. Scale-normalized error-triggered reset NLMS (stronger adaptive linear baseline).
+#[derive(Copy, Clone, Debug)]
+pub struct StdResetNlmsBaseline {
+    scaler: OnlineScaler,
+    inner: ResetNlmsBaseline,
+}
+
+impl StdResetNlmsBaseline {
+    pub const fn new(lr: f64) -> Self {
+        Self {
+            scaler: OnlineScaler::new(),
+            inner: ResetNlmsBaseline::new(lr),
+        }
+    }
+}
+
+impl Default for StdResetNlmsBaseline {
+    fn default() -> Self {
+        Self::new(0.35)
+    }
+}
+
+impl Predictor for StdResetNlmsBaseline {
+    fn name(&self) -> &'static str {
+        "std-reset-nlms"
+    }
+
+    fn predict(&self, x: &[f32; D]) -> f32 {
+        let xn = self.scaler.normalize_x(x);
+        self.scaler.unscale_y(self.inner.predict(&xn))
+    }
+
+    fn update(&mut self, x: &[f32; D], y: f32) {
+        if !is_finite_sample(x, y) {
+            return;
+        }
+        let xn = self.scaler.normalize_x(x);
+        let yn = self.scaler.normalize_y(y);
+        self.inner.update(&xn, yn);
+        self.scaler.observe(x, y);
     }
 
     fn state_bytes(&self) -> usize {

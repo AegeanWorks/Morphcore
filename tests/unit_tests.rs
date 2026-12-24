@@ -1993,3 +1993,72 @@ fn p3_m2_serve_missing_features_mean_imputation_and_single_pass_trace() {
     let avg_us = (t0.elapsed().as_micros() as f64) / 200.0;
     assert!(avg_us < 100.0, "serve missing-feature round-trip {avg_us:.2} us/op");
 }
+
+#[test]
+fn p3_m3_telemetry_suite_and_multi_head_cold_start_guard() {
+    use morphcore::graph::Graph;
+    use morphcore::telemetry::run_telemetry_suite;
+    use morphcore::MAX_HEADS;
+
+    // Uncalibrated multi-head graphs must emit the zero prior mean (matching scalar Graph::new).
+    let fresh = Graph::new_multi(0x77, 2);
+    let probe = [30.0f32, 55.0, 3.0, 14.0, 1013.0, 40.0, 1500.0, 0.5];
+    assert_eq!(fresh.predict_multi(&probe), [0.0; MAX_HEADS]);
+    assert_eq!(fresh.predict_with_uncertainty(&probe).0, 0.0);
+
+    let (reports, total_us) = run_telemetry_suite(0x5EED_7E1E);
+    assert_eq!(reports.len(), 3);
+    assert_eq!(reports[0].name, "1-drift-sensor-missing");
+    assert_eq!(reports[1].name, "2-coupled-multi-sensor");
+    assert_eq!(reports[2].name, "3-lag-series-drift");
+
+    // Task 1: drift + missing + spikes + compositional regime shift beats both
+    // scale-normalized linear baseline and same-capacity flat-MoE ablation.
+    assert!(
+        reports[0].morphcore_metric < reports[0].baseline_metric * 0.95,
+        "Task 1 MSE {:.4} vs BestBase {:.4}",
+        reports[0].morphcore_metric,
+        reports[0].baseline_metric
+    );
+    assert!(
+        reports[0].morphcore_metric < reports[0].ablation_metric * 0.85,
+        "Task 1 MSE {:.4} vs FlatMoE {:.4}",
+        reports[0].morphcore_metric,
+        reports[0].ablation_metric
+    );
+
+    // Task 2: shared K=2 trunk beats 2x scale-normalized linear heads while using half
+    // the state of 2 independent scalar graphs.
+    assert!(
+        reports[1].morphcore_metric < reports[1].baseline_metric * 0.70,
+        "Task 2 shared MSE {:.4} vs 2x linear {:.4}",
+        reports[1].morphcore_metric,
+        reports[1].baseline_metric
+    );
+    assert!(
+        reports[1].morphcore_metric <= reports[1].ablation_metric * 1.40,
+        "Task 2 shared MSE {:.4} vs 2x scalar {:.4}",
+        reports[1].morphcore_metric,
+        reports[1].ablation_metric
+    );
+    assert_eq!(core::mem::size_of::<Graph>(), 18_728);
+    assert_eq!(2 * core::mem::size_of::<Graph>(), 37_456);
+
+    // Task 3: lagged nonlinear-drift series beats scale-normalized AR(4) linear + persistence.
+    assert!(
+        reports[2].morphcore_metric < reports[2].baseline_metric * 0.97,
+        "Task 3 PostShiftMSE {:.4} vs BestBase {:.4}",
+        reports[2].morphcore_metric,
+        reports[2].baseline_metric
+    );
+    assert!(
+        reports[2].morphcore_metric < reports[2].ablation_metric * 0.85,
+        "Task 3 PostShiftMSE {:.4} vs persistence {:.4}",
+        reports[2].morphcore_metric,
+        reports[2].ablation_metric
+    );
+    assert!(
+        total_us < 30_000,
+        "Real-world telemetry suite took {total_us} us (gate < 30000 us)"
+    );
+}
