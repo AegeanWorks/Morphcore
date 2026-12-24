@@ -1386,7 +1386,7 @@ fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
     v1_bytes[0..8].copy_from_slice(b"MCRP0001");
     std::fs::write(&bad, &v1_bytes).unwrap();
     let err = load_snapshot(&bad).unwrap_err();
-    assert!(err.contains("MCRP0002"), "Expected v2 magic error, got: {err}");
+    assert!(err.contains("MCRP0003"), "Expected v3 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&bad);
@@ -1580,4 +1580,63 @@ fn m5_recurrent_cli_serve_chat_inspect_end_to_end() {
     let (ep_msg, quit2) = chat.handle_message("/reset-episode");
     assert!(!quit2 && ep_msg.contains("z=[0, 0, 0, 0]"));
     assert_eq!(chat.backend.graph().z, [0.0; 4]);
+}
+
+#[test]
+fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
+    use morphcore::graph::{Graph, RingSample, BACKBONE_NODES};
+    use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+    use morphcore::MAX_HEADS;
+
+    // 1. Exact L1-cache-resident struct layout pinned by v3 audit.
+    assert_eq!(core::mem::size_of::<RingSample>(), 48);
+    assert_eq!(core::mem::size_of::<Graph>(), 18_728);
+    assert!(core::mem::size_of::<Graph>() <= 24_576);
+
+    // 2. Scalar Graph::new leaves head_dim==1, head_w zeroed, and g.rng pristine.
+    let g_scalar = Graph::new(0x1234);
+    assert_eq!(g_scalar.head_dim, 1);
+    assert_eq!(g_scalar.head_w[0][0], 0.0);
+
+    // 3. Multi-head constructor seeds symmetric backbone readouts without perturbing g.rng.
+    let mut g_multi = Graph::new_recurrent_multi(0x1234, 4);
+    assert_eq!(g_multi.head_dim, 4);
+    assert!(g_multi.z_enabled);
+    assert_eq!(g_multi.rng, g_scalar.rng, "new_multi must not consume g.rng");
+    for i in 0..BACKBONE_NODES {
+        assert_eq!(g_multi.head_w[0][i], 1.0);
+        for h in 1..MAX_HEADS {
+            assert!(g_multi.head_w[h][i].abs() >= 0.03);
+        }
+    }
+
+    // 4. alloc_node / free_node zero head_w on recycled slots (zero weight leakage).
+    let slot = g_multi.alloc_node().expect("alloc slot");
+    for h in 0..MAX_HEADS {
+        g_multi.head_w[h][slot] = 1.5;
+    }
+    assert!(g_multi.free_node(slot));
+    for h in 0..MAX_HEADS {
+        assert_eq!(g_multi.head_w[h][slot], 0.0);
+    }
+
+    // 5. MCRP0003 round-trip persists multi-head state and rejects legacy MCRP0002.
+    let dir = std::env::temp_dir().join("morphcore_p2_m1_snap");
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("multi_v3.mcrp");
+    save_snapshot_atomic(&g_multi, &snap).expect("save v3");
+    let loaded = load_snapshot(&snap).expect("load v3");
+    assert_eq!(loaded.head_dim, 4);
+    assert_eq!(loaded.head_w, g_multi.head_w);
+
+    let old_v2 = dir.join("old_v2.mcrp");
+    let mut v2_bytes = vec![0u8; 32];
+    v2_bytes[0..8].copy_from_slice(b"MCRP0002");
+    std::fs::write(&old_v2, &v2_bytes).unwrap();
+    let err = load_snapshot(&old_v2).unwrap_err();
+    assert!(err.contains("MCRP0003"), "Expected v3 magic error, got: {err}");
+
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_file(&old_v2);
+    let _ = std::fs::remove_dir(&dir);
 }

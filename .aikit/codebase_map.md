@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `28`
 - **Total Rust Types**: `44`
-- **Total Rust Public Functions**: `108`
-- **Total Rust Source Lines**: `7854`
+- **Total Rust Public Functions**: `115`
+- **Total Rust Source Lines**: `7943`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`2` module(s)), rust (`24` module(s))
@@ -76,10 +76,10 @@
 - **Types**: `StateMachineLearner`, `FsmTaskReport`
 - **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite`
 
-### `src/graph.rs` (451 lines)
+### `src/graph.rs` (538 lines)
 > L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
-- **Functions**: `dist2`, `new`, `new_recurrent`, `reset_episode_state`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `compute_topology_hash`
+- **Functions**: `dist2`, `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
 
 ### `src/inspect.rs` (501 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
@@ -91,7 +91,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`
 
-### `src/lib.rs` (93 lines)
+### `src/lib.rs` (95 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`

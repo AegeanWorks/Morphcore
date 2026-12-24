@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1798128266.17723,
-    "completed_head": "f0010823a506d9d7b0e422938963db7461631351",
-    "completed_tree": "a12377892e9b6f3da6657c3561fd5e906e1ae8ef",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798135462.0695,
+    "lease_until": 1798139935.74902,
     "owner": "antigravity:eb34c86e",
     "started_by": "antigravity:eb34c86e",
-    "status": "completed",
-    "task_id": "morphcore-branch-and-recurrent-cli-v1",
-    "updated_at": 1798128262.0695,
+    "status": "in_progress",
+    "task_id": "morphcore-multi-output-planning-v1",
+    "updated_at": 1798132735.74902,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,50 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/2] Eliminate ~384 wasted probe_ring forward passes and redundant 15.6 KB copies per rejected try_mutate in src/evolver.rs via lazy eval_probe_mse, reused best_graph Box, and dirty-tracked backup restore (100% bit-identical)",
-      "files_affected": [],
-      "head": "b724d0ffab78af86be16d6ac07dec584b600daec",
-      "impact_assessment": {
-        "benefits": "Cuts rejected mutation latency sharply across bench/train/fsm with 0.0000 MSE change and +0 B Graph state",
-        "mitigation": "Verified by 34/34 unit tests, 5/5 AIKit gates, and bit-identical Before/After release benchmarks across all 4 suites",
-        "risks": "Contract: none; Dependency: none; Concurrency: single-threaded; State: Graph unchanged (15624 B)",
-        "why": "try_mutate unconditionally evaluates 64-sample probe_ring on backup + all 5 candidates even when adj_held >= best_held or is_shift/strong_gain bypasses probe_ok, causing 4-nested-drift (3334 ns/smp) and 2-multi-modal (3086 ns/smp) to burn ~250 us on rejected mutations"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "73b58417d768b7a8130b4cb1e3c9748bb0a1a5e1f2e7456c6bdd8dc9bdef9d57",
-      "status": "in_progress",
-      "task_id": "morphcore-evolver-lazy-probe-v1",
-      "timestamp": 1798013705.08669,
-      "timestamp_str": "2026-12-23 11:15:05",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "Added bit-identical lazy probe_ring eval, reused best_graph Box, and dirty-tracked backup restore in src/evolver.rs; bench 18.10->13.78 ms (-23.9%), scenarios 1-5 -32%..-37% ns/smp, 0.0000 MSE diff, 5/5 gates pass",
-      "files_affected": [],
-      "head": "b724d0ffab78af86be16d6ac07dec584b600daec",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-evolver-lazy-probe-v1",
-      "timestamp": 1798013780.66199,
-      "timestamp_str": "2026-12-23 11:16:20",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "delivery": {
@@ -427,6 +380,50 @@
       "task_id": "morphcore-branch-and-recurrent-cli-v1",
       "timestamp": 1798128266.17723,
       "timestamp_str": "2026-12-24 19:04:26"
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "description": "[1/4] M1: Add MAX_HEADS=4, RingSample.y_extra, symmetric head_w[4][32]+head_b[4], Graph::new_multi/new_recurrent_multi, MCRP0003 snapshot, size_of==18728 B. [2/4] M2: Decoupled-feature-energy multi-head Autostep learner, Stage-1 CUSUM readout decay, and multi-head evolver/ridge-init. [3/4] M3: Tree-shared A=3 H=3 stack DFS planner (src/planner.rs) and 3-task anti-gaming morphcore plan suite (<20 ms). [4/4] M4: Expose head_dim/head_err_ema/y_hat_vec in inspect & serve, update README, pass 5/5 strict gates.",
+      "files_affected": [],
+      "head": "e1da80aff315dbbc1ee77f1fa68a1e492dcab8a1",
+      "impact_assessment": {
+        "benefits": "Unifies up to K=4 outputs over one shared self-reshaping DAG + recurrent working memory (18,728 B, 44% smaller than WorldModel<2>) and adds uncertainty-aware H=3 action-sequence planning while keeping head_dim==1 bit-identical.",
+        "mitigation": "Keep head_dim==1 on exact legacy fast-path, seed head_w via local SplitMix64 only in new_multi/new_recurrent_multi, use decoupled feature energy E_feat for Autostep stability, and verify 0.0000 scalar MSE diff + 5/5 gates per milestone.",
+        "risks": "contract: MCRP0003 bumps snapshot magic (existing MCRP0002 test must update); dependency: zero new deps; concurrency: single-threaded deterministic; state: Graph must stay <=24,576 B and Graph::new must not alter g.rng or scalar MSE.",
+        "why": "Single scalar output forces WorldModel<2> to duplicate two independent 16.6 KB Graphs with zero feature sharing and prevents multi-class or joint (pos,vel,cost) sequence planning inside one L1-resident brain."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "ff9aab2e2a337d76ba20c0cda17f8d0f762502a6e2ab17512b01733e78773e3e",
+      "status": "in_progress",
+      "task_id": "morphcore-multi-output-planning-v1",
+      "timestamp": 1798132418.32608,
+      "timestamp_str": "2026-12-24 20:13:38",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:eb34c86e",
+      "checklists": "passed",
+      "description": "[milestone 1/4] Added MAX_HEADS=4, RingSample.y_extra (48 B), symmetric head_w[4][32]+head_b[4] (exact Graph=18,728 B), new_multi/new_recurrent_multi, slot hygiene, MCRP0003 snapshot, 40/40 tests & 5/5 gates passed with 0.0000 scalar MSE diff.",
+      "files_affected": [],
+      "head": "e1da80aff315dbbc1ee77f1fa68a1e492dcab8a1",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-multi-output-planning-v1",
+      "timestamp": 1798132735.74902,
+      "timestamp_str": "2026-12-24 20:18:55",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
     }
   ],
   "version": 1

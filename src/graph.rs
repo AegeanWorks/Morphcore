@@ -3,8 +3,8 @@
 use crate::prng::SplitMix64;
 use crate::scaler::OnlineScaler;
 use crate::{
-    ALPHA_FLOOR_YOUNG, D, FANIN, LATENT_DIM, LATENT_IN, MAX_EDGES, MAX_NODES, PROBE_RING_CAP,
-    RING_CAP, SKILL_BANK_CAP,
+    ALPHA_FLOOR_YOUNG, D, EXTRA_HEADS, FANIN, LATENT_DIM, LATENT_IN, MAX_EDGES, MAX_HEADS,
+    MAX_NODES, PROBE_RING_CAP, RING_CAP, SKILL_BANK_CAP,
 };
 
 /// Number of paired linear backbone nodes covering all `D = 8` raw features (`4 × 2 = 8`).
@@ -181,6 +181,7 @@ impl SkillMotif {
 pub struct RingSample {
     pub x: [f32; D],
     pub y: f32,
+    pub y_extra: [f32; EXTRA_HEADS],
 }
 
 impl RingSample {
@@ -188,9 +189,12 @@ impl RingSample {
         Self {
             x: [0.0; D],
             y: 0.0,
+            y_extra: [0.0; EXTRA_HEADS],
         }
     }
 }
+
+const _: () = assert!(core::mem::size_of::<RingSample>() == 48);
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 #[repr(C)]
@@ -232,6 +236,13 @@ pub struct Graph {
     pub z_elig_w: [[f32; LATENT_IN]; LATENT_DIM],
     pub z_elig_g: [[f32; LATENT_IN]; LATENT_DIM],
     pub z_enabled: bool,
+    // Shared-trunk multi-output readout (`head_dim == 1` uses exact legacy scalar fast-path).
+    pub head_dim: u8,
+    pub head_w: [[f32; MAX_NODES]; MAX_HEADS],
+    pub head_b: [f32; MAX_HEADS],
+    pub head_mu_y: [f64; EXTRA_HEADS],
+    pub head_m2_y: [f64; EXTRA_HEADS],
+    pub head_err_ema: [f64; EXTRA_HEADS],
 }
 
 // Compile-time L1-cache guarantee (<= 24,576 bytes).
@@ -278,6 +289,12 @@ impl Graph {
             z_elig_w: [[0.0; LATENT_IN]; LATENT_DIM],
             z_elig_g: [[0.0; LATENT_IN]; LATENT_DIM],
             z_enabled: false,
+            head_dim: 1,
+            head_w: [[0.0; MAX_NODES]; MAX_HEADS],
+            head_b: [0.0; MAX_HEADS],
+            head_mu_y: [0.0; EXTRA_HEADS],
+            head_m2_y: [0.0; EXTRA_HEADS],
+            head_err_ema: [0.0; EXTRA_HEADS],
         };
 
         // Symmetry-breaking SplitMix64 init for recurrent drive/gate weights (prevents z===0 deadlock).
@@ -325,6 +342,64 @@ impl Graph {
         g
     }
 
+    /// Cold-start shared-trunk multi-output `Graph` (`head_dim` clamped to `1..=MAX_HEADS`).
+    /// Does not perturb `g.rng`; seeds symmetric `head_w[0..K]` backbone readouts via local PRNG.
+    pub fn new_multi(seed: u64, head_dim: u8) -> Self {
+        let mut g = Self::new(seed);
+        let k = (head_dim as usize).clamp(1, MAX_HEADS);
+        g.head_dim = k as u8;
+        if k > 1 {
+            for i in 0..BACKBONE_NODES {
+                g.head_w[0][i] = 1.0;
+            }
+            let mut hrng = SplitMix64::new(seed ^ 0xBF58_476D_1CE4_E5B9);
+            for h in 1..k {
+                for i in 0..BACKBONE_NODES {
+                    let v = hrng.next_f32_signed() * 0.15;
+                    g.head_w[h][i] = if v.abs() < 0.03 { 0.08 } else { v };
+                }
+            }
+        }
+        g
+    }
+
+    /// Cold-start recurrent + multi-output `Graph` (`z_enabled = true`, `head_dim` in `1..=MAX_HEADS`).
+    pub fn new_recurrent_multi(seed: u64, head_dim: u8) -> Self {
+        let mut g = Self::new_multi(seed, head_dim);
+        g.z_enabled = true;
+        g
+    }
+
+    #[inline]
+    pub fn head_mu_y_at(&self, h: usize) -> f64 {
+        if h == 0 {
+            self.scaler.mu_y
+        } else {
+            self.head_mu_y[(h - 1).min(EXTRA_HEADS - 1)]
+        }
+    }
+
+    #[inline]
+    pub fn head_std_y_at(&self, h: usize) -> f64 {
+        if h == 0 {
+            self.scaler.std_y()
+        } else {
+            let m2 = self.head_m2_y[(h - 1).min(EXTRA_HEADS - 1)];
+            let var = ((m2 + 1.0) / ((self.scaler.count + 2) as f64)).max(0.0);
+            var.sqrt().max(1e-6)
+        }
+    }
+
+    #[inline]
+    pub fn normalize_y_head(&self, h: usize, y: f32) -> f32 {
+        (((y as f64) - self.head_mu_y_at(h)) / self.head_std_y_at(h)) as f32
+    }
+
+    #[inline]
+    pub fn unscale_y_head(&self, h: usize, y_norm: f32) -> f32 {
+        ((y_norm as f64) * self.head_std_y_at(h) + self.head_mu_y_at(h)) as f32
+    }
+
     /// Reset transient recurrent working memory & eligibility traces between independent
     /// episodes while preserving all learned weights, DAG nodes, and Skill Bank motifs.
     pub fn reset_episode_state(&mut self) {
@@ -348,6 +423,9 @@ impl Graph {
         self.nodes[idx] = Node::empty();
         self.nodes[idx].active = true;
         self.nodes[idx].gen = next_gen;
+        for h in 0..MAX_HEADS {
+            self.head_w[h][idx] = 0.0;
+        }
         self.node_count += 1;
         Some(idx)
     }
@@ -358,6 +436,9 @@ impl Graph {
             return false;
         }
         self.nodes[idx].active = false;
+        for h in 0..MAX_HEADS {
+            self.head_w[h][idx] = 0.0;
+        }
         self.node_count -= 1;
         self.free_nodes[self.free_node_count as usize] = idx as u8;
         self.free_node_count += 1;
@@ -406,9 +487,15 @@ impl Graph {
 
     /// Push a normalized sample into `ring` (and capture early anchor samples into `probe_ring`).
     pub fn push_ring(&mut self, x_norm: [f32; D], y_norm: f32) {
+        self.push_ring_multi(x_norm, [y_norm, 0.0, 0.0, 0.0]);
+    }
+
+    /// Push a normalized multi-head sample into `ring` (and `probe_ring`).
+    pub fn push_ring_multi(&mut self, x_norm: [f32; D], y_norm: [f32; MAX_HEADS]) {
         let sample = RingSample {
             x: x_norm,
-            y: y_norm,
+            y: y_norm[0],
+            y_extra: [y_norm[1], y_norm[2], y_norm[3]],
         };
         self.ring[self.ring_head as usize] = sample;
         self.ring_head = ((self.ring_head as usize + 1) % RING_CAP) as u8;
