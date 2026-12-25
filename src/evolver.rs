@@ -114,14 +114,17 @@ fn eval_heldout_mse(graph: &mut Graph, pre_heldout_z: Option<[f32; LATENT_DIM]>)
         if k_heads <= 1 {
             let fwd = graph.forward(&s.x);
             let e = (s.y - fwd.y_norm) as f64;
-            se += e * e;
+            // Huber-cap squared error (`|r| <= 3 sigma`): an isolated target spike in the
+            // 16-sample shadow window (P = 1 - 0.95^16 = 56% on 5% spikes) must not dominate
+            // structural mutation acceptance and admit spurious features.
+            se += (e * e).min(9.0);
         } else {
             let (yh, _) = graph.forward_multi(&s.x);
             let yv = ring_y_vec(&s);
             let mut hse = 0.0f64;
             for h in 0..k_heads {
                 let e = (yv[h] - yh[h]) as f64;
-                hse += e * e;
+                hse += (e * e).min(9.0);
             }
             se += hse / (k_heads as f64);
         }
@@ -335,6 +338,7 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
     let train_len = len.saturating_sub(SHADOW_WINDOW);
     let start = train_len.saturating_sub(16);
     let mut feat_corr = [0.0f64; D];
+    let mut abs_corr = [0.0f64; D];
     let mut prod_corr = [[0.0f64; D]; D];
     let mut centroid = [0.0f64; D];
     let mut w_sum = 0.0f64;
@@ -416,6 +420,7 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
             let xi = s.x[i] as f64;
             centroid[i] += w * xi;
             feat_corr[i] += xi * r;
+            abs_corr[i] += (xi.abs() - 0.8) * r;
             for j in i..D {
                 prod_corr[i][j] += (xi * (s.x[j] as f64)) * r;
             }
@@ -599,7 +604,20 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
             }
         }
     } else {
-        abs_feat = f0;
+        // Scalar Abs candidate: a symmetric magnitude law `|x_i|` has `E[x_i |x_i|] == 0`,
+        // so linear `feat_corr` cannot see it. Switch to the `|x_i|`-correlation winner only
+        // when it clearly dominates the best linear correlation (1.5x bar keeps every
+        // linear-driven suite bit-identical).
+        let mut best_a = 0.0f64;
+        let mut best_ai = f0;
+        for i in 0..D {
+            let v = abs_corr[i].abs();
+            if v > best_a {
+                best_a = v;
+                best_ai = i as u8;
+            }
+        }
+        abs_feat = if best_a > 1.5 * v0 { best_ai } else { f0 };
     }
 
     ResidualAnalysis {

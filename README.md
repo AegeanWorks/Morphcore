@@ -115,14 +115,30 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 
 *On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `18,752 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`37,504 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
+### 🧪 Telemetry Mutation Robustness (`P7`)
+
+Seed-averaged swarm evaluation exposed two feature-discovery weaknesses on noisy real-world streams (2%/5% target spikes, drift):
+- **Huber-capped held-out evaluation (`evolver.rs`):** `eval_heldout_mse` now caps each squared normalized error at `9.0` (`|r| <= 3σ`). A single ±4/±6 target spike lands inside the 16-sample shadow window with probability `1 - 0.95^16 = 56%` on 5% spikes and previously dominated structural acceptance, letting spurious features pass the 8% gate.
+- **Gated `|x|`-correlation Abs selection (`evolver.rs`):** a symmetric magnitude law `|x_i|` has `E[x_i |x_i|] == 0`, so the scalar path's linear `feat_corr` could not see it and `Abs(Raw(4))` was admitted instead of `Abs(Raw(2))` on the drift-sensor task. `analyze_residuals` now tracks `(|x_i| - 0.8) * r` and switches to its winner only when it beats the best linear correlation by `1.5×` (keeps every linear-driven suite bit-identical).
+
+| Metric | Before | **After** |
+| :--- | :---: | :---: |
+| `swarm --worlds 16` `telemetry:1` mean / worst / best | 0.6875 / 0.8962 / 0.5797 | **0.6724 / 0.7928 / 0.5506** |
+| `swarm --worlds 16` `telemetry:1` seed wins vs best linear | 4/16 | **6/16** |
+| `swarm --worlds 16` `telemetry:2` mean / best | 0.5757 / 0.3576 | **0.5599 / 0.3590** |
+| `morphcore telemetry` default task 2 MSE | 0.5926 | **0.5919** |
+| `bench` (35 rows), `train` (44 rows), `world`, `fsm`, `memory`, `plan` | — | **bit-identical (`0.0000` MSE diff)** |
+
+*Task 3 (lagged nonlinear oscillator) and the remaining task-1 seed losses vs scale-normalized linear baselines are unchanged by P7; see `swarm` for the honest per-seed variance.*
+
 ### Shared-Trunk Physics World Model & Action-Sequence MPC (`morphcore world`, ~5 ms)
 
 `WorldModel<S>` now uses one shared-trunk `Graph` (`head_dim = S`, single forward pass per predicted transition) and plans over true action sequences (`|A| = 3`, `H = 4`, `γ = 0.90`, 120 DFS transitions per tick) instead of two independent scalar graphs with a decaying repeated-action rollout.
 
-| Metric | Before (2 graphs, fixed decay rollout) | **After (1 shared trunk + DFS)** |
+| Metric | Before (2 graphs, fixed decay rollout) | **After (1 shared trunk + DFS, P6-hardened)** |
 | :--- | :---: | :---: |
-| Phase1 MSE | 0.0139 | **0.0013** |
-| Post-Flip MSE | 0.0089 | **0.0003** |
+| Phase1 MSE | 0.0139 | **0.0003** |
+| Post-Flip MSE | 0.0089 | **0.0011** |
 | Linear / Zero-Action MPC Post-Flip MSE | 16.0000 | 16.0000 |
 | World-model live state | 37,504 B (`2 × Graph`) | **18,752 B** (`1 × Graph`) |
 | Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
