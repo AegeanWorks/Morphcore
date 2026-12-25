@@ -2102,12 +2102,12 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
     assert_eq!(r.state_bytes, 18_752);
     assert!(
         r.morphcore_phase1_mse < 0.005,
-        "Phase1 MSE {:.4} (expected ~0.0013)",
+        "Phase1 MSE {:.4} (expected ~0.0003)",
         r.morphcore_phase1_mse
     );
     assert!(
         r.morphcore_postflip_mse < 0.002,
-        "Post-Flip MSE {:.4} (expected ~0.0003)",
+        "Post-Flip MSE {:.4} (expected ~0.0011)",
         r.morphcore_postflip_mse
     );
     assert!(
@@ -2416,4 +2416,83 @@ fn p5_m2_recurrent_memory_robust_across_seeds() {
         );
     }
     assert!(cue_worst < 0.30);
+}
+
+#[test]
+fn p6_m1_world_multiseed_robustness_and_collinear_product_guard() {
+    use morphcore::swarm::{run_swarm, world_seed};
+    use morphcore::world::{run_physics_flip_benchmark, WorldModel};
+
+    // 1. Default benchmark seed: local noisy exploration cuts Phase1 MSE again while
+    //    Post-Flip stays ~1e-3 (16,000x better than Linear/Zero-Action MPC at 16.0).
+    let d = run_physics_flip_benchmark(0x5EED_CAFE);
+    assert!(
+        d.morphcore_phase1_mse < 0.001,
+        "default Phase1 MSE {:.4} (expected ~0.0003)",
+        d.morphcore_phase1_mse
+    );
+    assert!(
+        d.morphcore_postflip_mse < 0.002,
+        "default Post-Flip MSE {:.4} (expected ~0.0011)",
+        d.morphcore_postflip_mse
+    );
+    assert_eq!(d.state_bytes, 18_752);
+
+    // 2. Seeds that used to lock into a saturated wall via a spurious collinear
+    //    `Product(Raw(4), Raw(4))` mutation (action^2 over a two-level action window)
+    //    must now solve both phases with zero mutations.
+    let previously_failing = [
+        0x5387_dac1_b02d_3cd4u64,
+        0xe1ef_a687_77cb_f72eu64,
+        0x64ad_1452_430c_5879u64,
+        0x8645_88e6_f64d_f751u64,
+        0xd80f_861d_e089_da23u64,
+        0x5d9c_9c05_ecf9_000du64,
+        534_318_144_393_469_117u64,
+        109_078_031_523_326_155_87u64,
+        7_580_347_398_779_822_248u64,
+    ];
+    for seed in previously_failing {
+        let r = run_physics_flip_benchmark(seed);
+        assert!(
+            r.morphcore_phase1_mse < 0.01,
+            "seed {seed:#x} Phase1 MSE {:.4}",
+            r.morphcore_phase1_mse
+        );
+        assert!(
+            r.morphcore_postflip_mse < 0.01,
+            "seed {seed:#x} Post-Flip MSE {:.4}",
+            r.morphcore_postflip_mse
+        );
+        assert_eq!(
+            r.morphcore_mutations, 0,
+            "seed {seed:#x} should not admit a spurious quadratic action node"
+        );
+    }
+
+    // 3. Swarm-wide robustness: all 16 swarm worlds stay far below chance variance.
+    let mut worst = 0.0f64;
+    for w in 0..16usize {
+        let r = run_physics_flip_benchmark(world_seed(0x5EED_5A3D, w));
+        worst = worst.max(r.morphcore_postflip_mse);
+        assert!(
+            r.morphcore_postflip_mse < 0.01,
+            "swarm w={w} Post-Flip MSE {:.4}",
+            r.morphcore_postflip_mse
+        );
+        assert!(r.morphcore_phase1_mse < 0.01, "swarm w={w} Phase1 MSE {:.4}", r.morphcore_phase1_mse);
+    }
+    assert!(worst < 0.01);
+
+    // 4. Swarm report reflects robust world control across 4 worlds.
+    let sw = run_swarm(0x5EED_5A3D, 4, 1);
+    let wm = sw
+        .metrics
+        .iter()
+        .find(|m| m.name == "world:shifting-physics-flip")
+        .expect("world metric present");
+    assert!(wm.mean < 0.01 && wm.worst < 0.01, "swarm world mean={:.4} worst={:.4}", wm.mean, wm.worst);
+
+    // 5. WorldModel encode layout unchanged.
+    assert_eq!(WorldModel::<2>::encode(&[2.0, -1.0], 0.5), [2.0, 0.0, -1.0, 0.0, 0.5, 0.0, 1.0, 0.0]);
 }

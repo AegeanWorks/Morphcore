@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `51`
 - **Total Rust Public Functions**: `151`
-- **Total Rust Source Lines**: `10802`
+- **Total Rust Source Lines**: `10852`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`28` module(s))
@@ -96,7 +96,7 @@
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 
-### `src/evolver.rs` (992 lines)
+### `src/evolver.rs` (1039 lines)
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
@@ -197,7 +197,7 @@
 - **Types**: `TelemetryTaskReport`
 - **Functions**: `run_drift_sensor_missing`, `run_coupled_multi_sensor`, `run_lag_series_drift`, `run_telemetry_suite_with_workers`, `run_telemetry_suite`
 
-### `src/world.rs` (386 lines)
+### `src/world.rs` (389 lines)
 > Shared-trunk `WorldModel<S>` physics dynamics engine, microsecond action-sequence
 - **Types**: `WorldModel`, `PhysicsControlReport`, `CausalInvarianceReport`
 - **Functions**: `new`, `encode`, `predict_next`, `observe_transition`, `state_bytes`, `total_mutations`, `plan_action`, `run_physics_flip_benchmark`, `run_causal_invariance_benchmark`, `run_world_suite_with_workers`

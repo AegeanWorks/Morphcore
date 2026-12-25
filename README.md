@@ -127,6 +127,23 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | World-model live state | 37,504 B (`2 × Graph`) | **18,752 B** (`1 × Graph`) |
 | Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
 
+### 🛡️ Physics World-Model Seed Robustness (`P6`)
+
+Swarm evaluation exposed seed-dependent failures in shifting-physics control (16-world mean `1.1738`, worst `16.0` pegged at the position wall). Two targeted fixes eliminate them:
+- **On-policy local exploration (`world.rs`):** surprise probes now perturb the greedy plan (`±0.20`) instead of taking uniform global random actions, so exploration excites the dynamics without driving the plant into saturated walls.
+- **Collinear product guard (`evolver.rs`, multi-head):** multi-head feature discovery skips product pairs whose correlation with one of their own factors exceeds `0.98` on the train window. On a two-level action window `a²` is collinear with `a`; admitting `Product(Raw(4), Raw(4))` let a transient linear re-scaling masquerade as a quadratic action law that mispredicted at the wall.
+
+| Metric | Before | **After** |
+| :--- | :---: | :---: |
+| 128 fresh random seeds: Post-Flip MSE mean / worst | 1.6449 / 16.0000 | **0.0006 / 0.0014** |
+| 128 fresh random seeds: failures (`> 0.1` / `> 0.5`) | 30/128 / 21/128 | **0/128 / 0/128** |
+| 128 fresh random seeds: Phase1 MSE mean / worst | 0.1362 / 11.9558 | **0.0006 / 0.0022** |
+| `swarm --worlds 16` `world:shifting-physics-flip` mean / worst | 1.1738 / 16.0000 | **0.0007 / 0.0011** |
+| `morphcore world` default Phase1 / Post-Flip MSE | 0.0013 / 0.0003 | **0.0003 / 0.0011** |
+| `morphcore world` default wall time | 8.81 ms | **5.88 ms** |
+
+*All scalar suites (`bench`, `train`, `fsm`, `memory`, `telemetry` tasks 1 & 3), `plan`, and causal invariance are bit-identical (`0.0000` MSE diff); only the shifting-physics control and swarm world metric changed.*
+
 ### ⚡ Parallel Backend & Multi-World Swarm (`Pillar #4`, zero external crates)
 
 `src/parallel.rs` provides a deterministic, order-preserving scoped-thread executor (`std::thread::scope` + atomic work queue) with no shared mutable state. Every benchmark suite accepts `--workers <N|auto>` (default `1` = single-core contract); results are **bit-identical** regardless of worker count. `morphcore swarm` fans out `worlds × 9` independent `(world, metric)` tasks (4 POMDP memory, 3 telemetry, physics-flip MPC, causal invariance) and reports mean / worst / best per metric across seeds.
@@ -138,10 +155,10 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | `memory` (4 POMDP tasks) | 9.34 ms | **5.52 ms** | **1.7×** |
 | `telemetry` (3 tasks) | 7.55 ms | **6.01 ms** | **1.3×** |
 | `fsm` (3 tasks) | 1.10 ms | **0.89 ms** | **1.2×** |
-| `world` (2 tasks) | 5.59 ms | **5.63 ms** | 1.0× (physics task dominates) |
-| `swarm --worlds 8` (72 independent tasks, 1 vs 16 workers) | 178.64 ms | **33.73 ms** | **5.3×** |
+| `world` (2 tasks) | 6.30 ms | **6.32 ms** | 1.0× (physics task dominates) |
+| `swarm --worlds 8` (72 independent tasks, 1 vs 16 workers) | 196.98 ms | **32.90 ms** | **6.0×** |
 
-*Single-task-heavy suites (`world`, `telemetry`, `memory`) are bounded by their slowest single task (physics MPC ~5.4 ms, coupled multi-sensor ~4.8 ms, delayed-cue recall ~4.6 ms). `morphcore swarm` also exposes honest multi-seed variance — see the next section.*
+*Single-task-heavy suites (`world`, `telemetry`, `memory`) are bounded by their slowest single task (physics MPC ~6 ms, coupled multi-sensor ~4.8 ms, delayed-cue recall ~4.6 ms). `morphcore swarm` also exposes honest multi-seed variance — see the next section.*
 
 ### 🧩 Episodic Memory Correctness & Multi-Seed Robustness (`Pillar #5`)
 
@@ -156,7 +173,7 @@ Two general fixes hardened recurrent working memory across seeds:
 | `swarm --worlds 16` velocity-hidden mean / worst | 0.0561 / 0.2176 | **0.0422 / 0.0686** |
 | Default single-seed suite (`memory`): XOR / Vel / Cue / Flip | 0.0017 / 0.0302 / 0.0211 / 0.0039 | 0.0017 / **0.0199** / 0.0936 / 0.0039 |
 
-*The default-seed `3-delayed-cue-recall` value (`0.0211 → 0.0936`) was a lucky draw: 10/16 seeds previously failed near chance (`~1.2` MSE). After the fix the worst seed is `0.2346` (4.3× better than chance) and the `world` / `bench` / `train` / `fsm` / `plan` / `telemetry` suites are bit-identical in MSE (`0.0000` diff). `swarm --worlds 4` now reports `memory:3-delayed-cue-recall` mean `0.1586` (worst `0.2346`, best `0.0916`) and `world:shifting-physics-flip` mean `0.0339` (worst `0.0603`, best `0.0020`).*
+*The default-seed `3-delayed-cue-recall` value (`0.0211 → 0.0936`) was a lucky draw: 10/16 seeds previously failed near chance (`~1.2` MSE). After the fix the worst seed is `0.2346` (4.3× better than chance) and `bench` / `train` / `fsm` / `plan` / `telemetry` / `world` were all bit-identical in MSE (`0.0000` diff) for this change. `swarm --worlds 4` now reports `memory:3-delayed-cue-recall` mean `0.1586` (worst `0.2346`, best `0.0916`); `world:shifting-physics-flip` (hardened further in P6 below) is mean `0.0006` (worst `0.0010`, best `0.0003`).*
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |

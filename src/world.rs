@@ -232,7 +232,9 @@ pub fn run_physics_flip_benchmark(seed: u64) -> PhysicsControlReport {
 
     // 1. MorphCore WorldModel<2> MPC with surprise-driven active exploration:
     //    when real physics diverges from the learned world model (high prediction error),
-    //    MorphCore actively probes actions instead of repeating a broken policy into a wall.
+    //    MorphCore probes via bounded noise (`±0.20`) around its greedy plan instead of
+    //    taking global random actions. On-policy local probes still excite the dynamics but
+    //    avoid driving the plant into saturated position walls where the model cannot learn.
     let mut wm = WorldModel::<2>::new(seed);
     let mut rng_mc = SplitMix64::new(seed);
     let mut s_mc = [1.0f32, 0.0f32];
@@ -252,10 +254,11 @@ pub fn run_physics_flip_benchmark(seed: u64) -> PhysicsControlReport {
 
     for t in 0..400usize {
         let explore_mc = t < 16 || (mc_pred_err_ema > 0.08 && rng_mc.next_f32_unit() < 0.45);
+        let plan_mc = wm.plan_action(s_mc, target_pos, horizon, &candidates).0;
         let a_mc = if explore_mc {
-            rng_mc.next_f32_signed()
+            (plan_mc + 0.20 * rng_mc.next_f32_signed()).clamp(-1.0, 1.0)
         } else {
-            wm.plan_action(s_mc, target_pos, horizon, &candidates).0
+            plan_mc
         };
         let (pred_mc, _) = wm.predict_next(&s_mc, a_mc);
         let next_mc = physics_step(s_mc, a_mc, t);

@@ -266,6 +266,50 @@ fn find_raw_threshold(graph: &Graph, feat: u8) -> Option<usize> {
     None
 }
 
+/// True iff `x_i * x_j` is near-linearly dependent on one of its own factors over
+/// the cached train window (`|corr| > 0.98` or zero variance). A square such as `a^2`
+/// over a two-level action window is collinear with `a`; admitting it lets a transient
+/// linear re-scaling masquerade as a quadratic law and later mispredicts off-level actions.
+fn pair_collinear_with_factor(xs: &[[f32; D]; 16], n: usize, i: usize, j: usize) -> bool {
+    if n < 4 {
+        return false;
+    }
+    let inv_n = 1.0 / (n as f64);
+    let (mut mean_p, mut mean_i, mut mean_j) = (0.0f64, 0.0f64, 0.0f64);
+    for m in 0..n {
+        let (xi, xj) = (xs[m][i] as f64, xs[m][j] as f64);
+        mean_p += xi * xj;
+        mean_i += xi;
+        mean_j += xj;
+    }
+    mean_p *= inv_n;
+    mean_i *= inv_n;
+    mean_j *= inv_n;
+    let (mut var_p, mut var_i, mut var_j) = (0.0f64, 0.0f64, 0.0f64);
+    let (mut cov_i, mut cov_j) = (0.0f64, 0.0f64);
+    for m in 0..n {
+        let (xi, xj) = (xs[m][i] as f64, xs[m][j] as f64);
+        let dp = xi * xj - mean_p;
+        let di = xi - mean_i;
+        let dj = xj - mean_j;
+        var_p += dp * dp;
+        var_i += di * di;
+        var_j += dj * dj;
+        cov_i += dp * di;
+        cov_j += dp * dj;
+    }
+    if var_p <= 1e-12 {
+        return true;
+    }
+    if var_i > 1e-12 && cov_i * cov_i >= 0.98 * 0.98 * var_p * var_i {
+        return true;
+    }
+    if j != i && var_j > 1e-12 && cov_j * cov_j >= 0.98 * 0.98 * var_p * var_j {
+        return true;
+    }
+    false
+}
+
 /// Returns true iff an active `Product(Node(th_idx), Raw(feat))` already exists.
 fn has_gated_product(graph: &Graph, th_idx: usize, feat: u8) -> bool {
     let p_node = PortRef::Node(th_idx as u8);
@@ -530,6 +574,9 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
         best_p_val = -1.0;
         for i in 0..D {
             for j in i..D {
+                if pair_collinear_with_factor(&xs, n_cached, i, j) {
+                    continue;
+                }
                 let mut f2 = 0.0f64;
                 for h in 0..k_heads {
                     f2 += mh_prod[i][j][h] * mh_prod[i][j][h];
