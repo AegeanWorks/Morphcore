@@ -183,7 +183,7 @@ fn eval_flat_moe_std(xs: &[[f32; D]], ys: &[f32]) -> f64 {
 
 /// 1. Drifting unscaled multi-sensor fusion with 4% missing cells, 2% target spikes,
 ///    and a linear/abs -> product/tanh regime shift at t=180.
-fn run_drift_sensor_missing(seed: u64) -> TelemetryTaskReport {
+pub fn run_drift_sensor_missing(seed: u64) -> TelemetryTaskReport {
     let t0 = Instant::now();
     let n = 420usize;
     let (mut mc_sum, mut lin_sum, mut fmoe_sum) = (0.0f64, 0.0f64, 0.0f64);
@@ -288,7 +288,7 @@ fn eval_two_linear_multi(xs: &[[f32; D]], ys: &[[f32; 2]], reset: bool) -> f64 {
 /// 2. Coupled two-output sensor prediction sharing a nonlinear product (`z0 * z1`):
 ///    1 shared K=2 `Graph` (`18,728 B`) vs 2 independent scalar `Graph`s (`37,456 B`)
 ///    vs 2 scale-normalized linear heads.
-fn run_coupled_multi_sensor(seed: u64) -> TelemetryTaskReport {
+pub fn run_coupled_multi_sensor(seed: u64) -> TelemetryTaskReport {
     let t0 = Instant::now();
     let n = 420usize;
     let (mut mc_sum, mut lin_sum, mut pair_sum) = (0.0f64, 0.0f64, 0.0f64);
@@ -426,7 +426,7 @@ fn eval_lag_persistence(series: &[f32], lags: usize, post_start: usize) -> f64 {
 
 /// 3. Lagged nonlinear-drift time-series (`--lags 4` equivalent): post-shift MSE vs
 ///    scale-normalized linear AR(4) baselines and persistence.
-fn run_lag_series_drift(seed: u64) -> TelemetryTaskReport {
+pub fn run_lag_series_drift(seed: u64) -> TelemetryTaskReport {
     let t0 = Instant::now();
     let n = 420usize;
     let lags = 4usize;
@@ -456,13 +456,19 @@ fn run_lag_series_drift(seed: u64) -> TelemetryTaskReport {
     }
 }
 
+/// Run all 3 real-world telemetry tasks on `workers` threads (`0` = auto).
+pub fn run_telemetry_suite_with_workers(seed: u64, workers: usize) -> (Vec<TelemetryTaskReport>, u64) {
+    use crate::parallel::map_ordered;
+    let t0 = Instant::now();
+    let reports = map_ordered(3, workers, |i| match i {
+        0 => run_drift_sensor_missing(seed),
+        1 => run_coupled_multi_sensor(seed.wrapping_add(1)),
+        _ => run_lag_series_drift(seed.wrapping_add(2)),
+    });
+    (reports, t0.elapsed().as_micros() as u64)
+}
+
 /// Run all 3 real-world telemetry tasks and return `(reports, total_us)`.
 pub fn run_telemetry_suite(seed: u64) -> (Vec<TelemetryTaskReport>, u64) {
-    let t0 = Instant::now();
-    let reports = vec![
-        run_drift_sensor_missing(seed),
-        run_coupled_multi_sensor(seed.wrapping_add(1)),
-        run_lag_series_drift(seed.wrapping_add(2)),
-    ];
-    (reports, t0.elapsed().as_micros() as u64)
+    run_telemetry_suite_with_workers(seed, 1)
 }

@@ -2128,3 +2128,141 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
         r.elapsed_us
     );
 }
+
+#[test]
+fn p4_m2_parallel_ordered_executor_and_swarm_aggregation() {
+    use morphcore::benchmark::{run_full_suite, run_full_suite_with_workers};
+    use morphcore::fsm::{run_fsm_suite, run_fsm_suite_with_workers};
+    use morphcore::parallel::{available_workers, map_ordered, resolve_workers};
+    use morphcore::planner::{run_plan_suite, run_plan_suite_with_workers};
+    use morphcore::pomdp::{run_pomdp_suite, run_pomdp_suite_with_workers};
+    use morphcore::swarm::{run_swarm, world_seed, METRIC_COUNT};
+    use morphcore::telemetry::{run_telemetry_suite, run_telemetry_suite_with_workers};
+    use morphcore::world::{
+        run_causal_invariance_benchmark, run_physics_flip_benchmark,
+        run_world_suite_with_workers,
+    };
+
+    // 1. Ordered scoped-thread map matches sequential output exactly.
+    let seq: Vec<u64> = map_ordered(37, 1, |i| (i as u64).wrapping_mul(0x9E37).wrapping_add(7));
+    let par: Vec<u64> = map_ordered(37, 8, |i| {
+        (i as u64).wrapping_mul(0x9E37).wrapping_add(7)
+    });
+    assert_eq!(seq, par);
+    assert_eq!(seq.len(), 37);
+    assert_eq!(map_ordered(0, 8, |i| i), Vec::<usize>::new());
+    assert!(available_workers() >= 1);
+    assert_eq!(resolve_workers(1), 1);
+    assert_eq!(resolve_workers(0), available_workers());
+    assert_eq!(resolve_workers(4), 4);
+
+    // 2. Suite workers=1 vs workers=4 are bit-identical on every metric field.
+    let (b1, _) = run_full_suite();
+    let (b4, _) = run_full_suite_with_workers(4);
+    assert_eq!(b1.len(), b4.len());
+    for (x, y) in b1.iter().zip(b4.iter()) {
+        assert_eq!(x.scenario, y.scenario);
+        assert_eq!(x.model_name, y.model_name);
+        assert_eq!(x.mean_mse.to_bits(), y.mean_mse.to_bits());
+        assert_eq!(x.worst_mse.to_bits(), y.worst_mse.to_bits());
+        assert_eq!(x.first_phase_mse.to_bits(), y.first_phase_mse.to_bits());
+        assert_eq!(x.last_phase_mse.to_bits(), y.last_phase_mse.to_bits());
+        assert_eq!(x.state_bytes, y.state_bytes);
+        assert_eq!(x.topology_changed, y.topology_changed);
+        assert_eq!(x.mean_mutations.to_bits(), y.mean_mutations.to_bits());
+    }
+
+    let (m1, _) = run_pomdp_suite(0x5EED_909D);
+    let (m4, _) = run_pomdp_suite_with_workers(0x5EED_909D, 4);
+    for (x, y) in m1.iter().zip(m4.iter()) {
+        assert_eq!(x.name, y.name);
+        assert_eq!(x.recurrent_mse.to_bits(), y.recurrent_mse.to_bits());
+        assert_eq!(x.stateless_mc_mse.to_bits(), y.stateless_mc_mse.to_bits());
+        assert_eq!(x.linear_mse.to_bits(), y.linear_mse.to_bits());
+        assert_eq!(x.mutations, y.mutations);
+    }
+
+    let (t1, _) = run_telemetry_suite(0x5EED_7E1E);
+    let (t4, _) = run_telemetry_suite_with_workers(0x5EED_7E1E, 4);
+    for (x, y) in t1.iter().zip(t4.iter()) {
+        assert_eq!(x.name, y.name);
+        assert_eq!(x.morphcore_metric.to_bits(), y.morphcore_metric.to_bits());
+        assert_eq!(x.baseline_metric.to_bits(), y.baseline_metric.to_bits());
+        assert_eq!(x.ablation_metric.to_bits(), y.ablation_metric.to_bits());
+        assert_eq!(x.mutations, y.mutations);
+    }
+
+    let (f1, _) = run_fsm_suite(0x5EED_F511);
+    let (f4, _) = run_fsm_suite_with_workers(0x5EED_F511, 4);
+    for (x, y) in f1.iter().zip(f4.iter()) {
+        assert_eq!(x.morphcore_metric.to_bits(), y.morphcore_metric.to_bits());
+        assert_eq!(x.linear_metric.to_bits(), y.linear_metric.to_bits());
+    }
+
+    let (p1, _) = run_plan_suite(0x5EED_91A4);
+    let (p4, _) = run_plan_suite_with_workers(0x5EED_91A4, 4);
+    for (x, y) in p1.iter().zip(p4.iter()) {
+        assert_eq!(x.morphcore_metric.to_bits(), y.morphcore_metric.to_bits());
+        assert_eq!(
+            x.greedy_or_ablation_metric.to_bits(),
+            y.greedy_or_ablation_metric.to_bits()
+        );
+    }
+
+    // 3. World suite parallel matches sequential physics/causal reports.
+    let (w_phys1, w_caus1, _) = run_world_suite_with_workers(0x5EED_CAFE, 1);
+    let (w_phys4, w_caus4, _) = run_world_suite_with_workers(0x5EED_CAFE, 4);
+    assert_eq!(
+        w_phys1.morphcore_phase1_mse.to_bits(),
+        w_phys4.morphcore_phase1_mse.to_bits()
+    );
+    assert_eq!(
+        w_phys1.morphcore_postflip_mse.to_bits(),
+        w_phys4.morphcore_postflip_mse.to_bits()
+    );
+    assert_eq!(
+        w_phys1.linear_mpc_postflip_mse.to_bits(),
+        w_phys4.linear_mpc_postflip_mse.to_bits()
+    );
+    assert_eq!(
+        w_caus1.morphcore_post_intervention_mse.to_bits(),
+        w_caus4.morphcore_post_intervention_mse.to_bits()
+    );
+
+    // 4. Swarm: single world reproduces suite outputs; workers=1 vs 4 aggregates bit-identical.
+    let base = 0x5EED_909D;
+    let sw1 = run_swarm(base, 1, 1);
+    assert_eq!(sw1.worlds, 1);
+    assert_eq!(sw1.workers, 1);
+    assert_eq!(sw1.metrics.len(), METRIC_COUNT);
+    assert_eq!(sw1.metrics[2].mean.to_bits(), m1[2].recurrent_mse.to_bits());
+    let (tw, _) = run_telemetry_suite(base);
+    assert_eq!(sw1.metrics[4].mean.to_bits(), tw[0].morphcore_metric.to_bits());
+    let phys_base = run_physics_flip_benchmark(base);
+    assert_eq!(
+        sw1.metrics[7].mean.to_bits(),
+        phys_base.morphcore_postflip_mse.to_bits()
+    );
+    let caus_base = run_causal_invariance_benchmark(base);
+    assert_eq!(
+        sw1.metrics[8].mean.to_bits(),
+        caus_base.morphcore_post_intervention_mse.to_bits()
+    );
+
+    let sw_a = run_swarm(base, 2, 1);
+    let sw_b = run_swarm(base, 2, 4);
+    assert_eq!(sw_a.worlds, 2);
+    assert_eq!(sw_b.workers, 4);
+    for (a, b) in sw_a.metrics.iter().zip(sw_b.metrics.iter()) {
+        assert_eq!(a.name, b.name);
+        assert_eq!(a.mean.to_bits(), b.mean.to_bits());
+        assert_eq!(a.worst.to_bits(), b.worst.to_bits());
+        assert_eq!(a.best.to_bits(), b.best.to_bits());
+    }
+    assert_eq!(world_seed(base, 0), base);
+    assert_ne!(world_seed(base, 0), world_seed(base, 1));
+    assert!(sw_a
+        .metrics
+        .iter()
+        .all(|m| m.best <= m.mean && m.mean <= m.worst));
+}

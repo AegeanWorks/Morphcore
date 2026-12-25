@@ -433,13 +433,19 @@ fn run_multi_step_avoidance(seed: u64) -> PlanTaskReport {
     }
 }
 
+/// Run all 3 multi-output & active multi-step planning benchmarks on `workers` threads (`0` = auto).
+pub fn run_plan_suite_with_workers(seed: u64, workers: usize) -> (Vec<PlanTaskReport>, u64) {
+    use crate::parallel::map_ordered;
+    let t0 = Instant::now();
+    let reports = map_ordered(3, workers, |i| match i {
+        0 => run_coupled_2d_physics_flip(seed),
+        1 => run_4class_nonlinear_routing(seed.wrapping_add(1)),
+        _ => run_multi_step_avoidance(seed.wrapping_add(2)),
+    });
+    (reports, t0.elapsed().as_micros() as u64)
+}
+
 /// Run all 3 multi-output & active multi-step planning benchmarks and return `(reports, total_us)`.
 pub fn run_plan_suite(seed: u64) -> (Vec<PlanTaskReport>, u64) {
-    let t0 = Instant::now();
-    let reports = vec![
-        run_coupled_2d_physics_flip(seed),
-        run_4class_nonlinear_routing(seed.wrapping_add(1)),
-        run_multi_step_avoidance(seed.wrapping_add(2)),
-    ];
-    (reports, t0.elapsed().as_micros() as u64)
+    run_plan_suite_with_workers(seed, 1)
 }

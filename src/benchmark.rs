@@ -234,22 +234,31 @@ where
     }
 }
 
-/// Run all 4 baselines + MorphCore across all 7 scenarios and return results + total elapsed microseconds.
-pub fn run_full_suite() -> (Vec<ModelScenarioResult>, u64) {
+/// Run all 4 baselines + MorphCore across all 7 scenarios on `workers` threads
+/// (`0` = auto), preserving deterministic scenario-major model order.
+pub fn run_full_suite_with_workers(workers: usize) -> (Vec<ModelScenarioResult>, u64) {
     use crate::baselines::{
         FixedNlmsBaseline, FlatMoeBaseline, NoOpMeanBaseline, ResetNlmsBaseline,
     };
     use crate::graph::Graph;
+    use crate::parallel::map_ordered;
     let t0 = Instant::now();
-    let mut results = Vec::with_capacity(SCENARIO_COUNT * 5);
-    for &scenario in &ScenarioId::ALL {
-        results.push(evaluate_model(scenario, NoOpMeanBaseline::default));
-        results.push(evaluate_model(scenario, FixedNlmsBaseline::default));
-        results.push(evaluate_model(scenario, ResetNlmsBaseline::default));
-        results.push(evaluate_model(scenario, FlatMoeBaseline::default));
-        results.push(evaluate_model(scenario, || Graph::new(0x5EED_0001)));
-    }
+    let results = map_ordered(SCENARIO_COUNT * 5, workers, |idx| {
+        let scenario = ScenarioId::ALL[idx / 5];
+        match idx % 5 {
+            0 => evaluate_model(scenario, NoOpMeanBaseline::default),
+            1 => evaluate_model(scenario, FixedNlmsBaseline::default),
+            2 => evaluate_model(scenario, ResetNlmsBaseline::default),
+            3 => evaluate_model(scenario, FlatMoeBaseline::default),
+            _ => evaluate_model(scenario, || Graph::new(0x5EED_0001)),
+        }
+    });
     (results, t0.elapsed().as_micros() as u64)
+}
+
+/// Run all 4 baselines + MorphCore across all 7 scenarios and return results + total elapsed microseconds.
+pub fn run_full_suite() -> (Vec<ModelScenarioResult>, u64) {
+    run_full_suite_with_workers(1)
 }
 
 /// Run the 4 baselines across all 7 scenarios and return results + total elapsed microseconds.

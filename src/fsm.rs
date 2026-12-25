@@ -250,13 +250,19 @@ pub fn run_running_minmax_benchmark(seed: u64) -> FsmTaskReport {
     }
 }
 
+/// Run all 3 stateful algorithmic benchmarks on `workers` threads (`0` = auto).
+pub fn run_fsm_suite_with_workers(seed: u64, workers: usize) -> (Vec<FsmTaskReport>, u64) {
+    use crate::parallel::map_ordered;
+    let t0 = Instant::now();
+    let reports = map_ordered(3, workers, |i| match i {
+        0 => run_autonomous_parity_benchmark(seed),
+        1 => run_stack_depth_benchmark(seed),
+        _ => run_running_minmax_benchmark(seed),
+    });
+    (reports, t0.elapsed().as_micros() as u64)
+}
+
 /// Run all 3 stateful algorithmic benchmarks and return reports + total microseconds.
 pub fn run_fsm_suite(seed: u64) -> (Vec<FsmTaskReport>, u64) {
-    let t0 = Instant::now();
-    let reports = vec![
-        run_autonomous_parity_benchmark(seed),
-        run_stack_depth_benchmark(seed),
-        run_running_minmax_benchmark(seed),
-    ];
-    (reports, t0.elapsed().as_micros() as u64)
+    run_fsm_suite_with_workers(seed, 1)
 }

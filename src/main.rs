@@ -3,37 +3,91 @@ use std::io::{self, BufReader};
 use std::path::PathBuf;
 
 use morphcore::backend::{CpuL1Backend, ReasoningBackend};
-use morphcore::benchmark::{run_full_suite, ScenarioId};
+use morphcore::benchmark::{run_full_suite_with_workers, ScenarioId};
 use morphcore::chat::{run_chat_loop, ChatSession};
-use morphcore::fsm::run_fsm_suite;
+use morphcore::fsm::run_fsm_suite_with_workers;
 use morphcore::graph::Graph;
 use morphcore::inspect::{narrate_graph, FeatureSchema};
 use morphcore::llm_bridge::{parse_http_endpoint, run_llm_chat_loop, LlmVoiceBox};
-use morphcore::planner::run_plan_suite;
-use morphcore::pomdp::run_pomdp_suite;
+use morphcore::parallel::resolve_workers;
+use morphcore::planner::run_plan_suite_with_workers;
+use morphcore::pomdp::run_pomdp_suite_with_workers;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::{run_stream_with_policy, MissingPolicy};
-use morphcore::telemetry::run_telemetry_suite;
-use morphcore::world::{run_causal_invariance_benchmark, run_physics_flip_benchmark};
+use morphcore::swarm::run_swarm;
+use morphcore::telemetry::run_telemetry_suite_with_workers;
+use morphcore::world::run_world_suite_with_workers;
 use morphcore::MAX_HEADS;
 
 fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
-    println!("  morphcore bench");
+    println!("  morphcore bench [--workers <N|auto>]");
     println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--recurrent] [--load <snap>] [--save <snap>]");
-    println!("  morphcore world");
-    println!("  morphcore fsm");
-    println!("  morphcore memory");
-    println!("  morphcore plan");
-    println!("  morphcore telemetry");
+    println!("  morphcore world [--workers <N|auto>]");
+    println!("  morphcore fsm [--workers <N|auto>]");
+    println!("  morphcore memory [--workers <N|auto>]");
+    println!("  morphcore plan [--workers <N|auto>]");
+    println!("  morphcore telemetry [--workers <N|auto>]");
+    println!("  morphcore swarm [--worlds <N>] [--workers <N|auto>]");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
     println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
+    println!();
+    println!("--workers: 1 (default, single-core deterministic) .. 256, or 'auto' (all logical cores).");
+}
+
+fn parse_workers_value(raw: &str, cmd: &str) -> Result<usize, i32> {
+    if raw == "auto" {
+        return Ok(0);
+    }
+    match raw.parse::<usize>() {
+        Ok(v) if (1..=256).contains(&v) => Ok(v),
+        _ => {
+            eprintln!(
+                "Invalid --workers value '{raw}'.\nWhy: must be an integer in 1..=256 or 'auto'.\nFix: pass e.g. `{cmd} --workers 4` or `{cmd} --workers auto`."
+            );
+            Err(2)
+        }
+    }
+}
+
+/// Parse `--workers <N|auto>` for a benchmark suite command (default 1 = single-core).
+fn parse_suite_args(args: &[String], cmd: &str) -> Result<usize, i32> {
+    let mut workers = 1usize;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--workers" if i + 1 < args.len() => {
+                workers = parse_workers_value(&args[i + 1], cmd)?;
+                i += 2;
+            }
+            "--workers" => {
+                eprintln!(
+                    "Missing value for --workers.\nWhy: flag requires a count or 'auto'.\nFix: pass e.g. `{cmd} --workers 4`."
+                );
+                return Err(2);
+            }
+            other => {
+                eprintln!("Unknown {cmd} option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                return Err(2);
+            }
+        }
+    }
+    Ok(workers)
+}
+
+fn workers_suffix(workers: usize) -> String {
+    let resolved = resolve_workers(workers);
+    if resolved > 1 {
+        format!(" | workers={resolved}")
+    } else {
+        String::new()
+    }
 }
 
 fn build_graph(seed: u64, recurrent: bool, head_dim: u8) -> Box<Graph> {
@@ -557,6 +611,63 @@ fn run_chat_cli(args: &[String]) -> i32 {
     0
 }
 
+fn run_swarm_cli(args: &[String]) -> i32 {
+    let mut worlds: usize = 4;
+    let mut workers: usize = 0;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--worlds" if i + 1 < args.len() => {
+                match args[i + 1].parse::<usize>() {
+                    Ok(v) if (1..=256).contains(&v) => worlds = v,
+                    _ => {
+                        eprintln!("Invalid --worlds value.\nWhy: must be an integer in 1..=256.\nFix: pass e.g. --worlds 8.");
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
+            "--workers" if i + 1 < args.len() => {
+                match parse_workers_value(&args[i + 1], "swarm") {
+                    Ok(w) => workers = w,
+                    Err(code) => return code,
+                }
+                i += 2;
+            }
+            "--workers" => {
+                eprintln!("Missing value for --workers.\nWhy: flag requires a count or 'auto'.\nFix: pass e.g. `swarm --workers 8`.");
+                return 2;
+            }
+            other => {
+                eprintln!("Unknown swarm option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                return 2;
+            }
+        }
+    }
+
+    let report = run_swarm(0x5EED_5A3D, worlds, workers);
+    println!(
+        "{:<38} {:<20} {:>10} {:>10} {:>10}",
+        "Swarm Metric (across worlds)", "Metric", "Mean", "Worst", "Best"
+    );
+    println!("{}", "-".repeat(92));
+    for m in &report.metrics {
+        println!(
+            "{:<38} {:<20} {:>10.4} {:>10.4} {:>10.4}",
+            m.name, m.metric_label, m.mean, m.worst, m.best
+        );
+    }
+    println!("{}", "-".repeat(92));
+    println!(
+        "Swarm: {} worlds on {} workers in {:.2} ms | state={} B per world",
+        report.worlds,
+        report.workers,
+        (report.elapsed_us as f64) / 1_000.0,
+        core::mem::size_of::<Graph>()
+    );
+    0
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("bench");
@@ -564,7 +675,11 @@ fn main() {
     match cmd {
         "--help" | "-h" | "help" => print_help(),
         "bench" => {
-            let (results, total_us) = run_full_suite();
+            let workers = match parse_suite_args(&args[2..], "bench") {
+                Ok(w) => w,
+                Err(code) => std::process::exit(code),
+            };
+            let (results, total_us) = run_full_suite_with_workers(workers);
             println!(
                 "{:<24} {:<12} {:>9} {:>9} {:>8} {:>6} {:>5} {:>7}",
                 "Scenario", "Model", "MeanMSE", "WorstMSE", "ns/smp", "Muts", "Topo", "Bytes"
@@ -587,8 +702,9 @@ fn main() {
             }
             println!("{}", "-".repeat(88));
             println!(
-                "Full suite total: {:.2} ms (7 scenarios x 5 models x 3 seeds)",
-                (total_us as f64) / 1_000.0
+                "Full suite total: {:.2} ms (7 scenarios x 5 models x 3 seeds){}",
+                (total_us as f64) / 1_000.0,
+                workers_suffix(workers)
             );
         }
         "train" => {
@@ -598,8 +714,11 @@ fn main() {
             }
         }
         "world" => {
-            let phys = run_physics_flip_benchmark(0x5EED_CAFE);
-            let caus = run_causal_invariance_benchmark(0x5EED_CAFE);
+            let workers = match parse_suite_args(&args[2..], "world") {
+                Ok(w) => w,
+                Err(code) => std::process::exit(code),
+            };
+            let (phys, caus, total_us) = run_world_suite_with_workers(0x5EED_CAFE, workers);
             println!("=== Shifting-Physics Gravity & Actuator-Flip MPC Control ===");
             println!(
                 "MorphCore MPC  | Phase1 MSE: {:.4} | Post-Flip MSE: {:.4} | Muts: {} | State: {} B | Time: {:.2} ms",
@@ -628,9 +747,18 @@ fn main() {
                 "Fixed NLMS     | Post-Intervention MSE: {:.4}",
                 caus.linear_post_intervention_mse
             );
+            println!(
+                "World suite wall: {:.2} ms{}",
+                (total_us as f64) / 1_000.0,
+                workers_suffix(workers)
+            );
         }
         "fsm" => {
-            let (reports, total_us) = run_fsm_suite(0x5EED_F511);
+            let workers = match parse_suite_args(&args[2..], "fsm") {
+                Ok(w) => w,
+                Err(code) => std::process::exit(code),
+            };
+            let (reports, total_us) = run_fsm_suite_with_workers(0x5EED_F511, workers);
             println!(
                 "{:<26} {:<12} {:>10} {:>10} {:>6} {:>7}",
                 "Stateful Algorithmic Task", "Metric", "MorphCore", "Linear", "Muts", "ms"
@@ -649,13 +777,18 @@ fn main() {
             }
             println!("{}", "-".repeat(76));
             println!(
-                "FSM suite total: {:.2} ms | state={} B",
+                "FSM suite total: {:.2} ms | state={} B{}",
                 (total_us as f64) / 1_000.0,
-                core::mem::size_of::<Graph>()
+                core::mem::size_of::<Graph>(),
+                workers_suffix(workers)
             );
         }
         "memory" => {
-            let (reports, total_us) = run_pomdp_suite(0x5EED_909D);
+            let workers = match parse_suite_args(&args[2..], "memory") {
+                Ok(w) => w,
+                Err(code) => std::process::exit(code),
+            };
+            let (reports, total_us) = run_pomdp_suite_with_workers(0x5EED_909D, workers);
             println!(
                 "{:<26} {:<11} {:>10} {:>10} {:>10} {:>5} {:>6}",
                 "Hidden-State POMDP Task", "Metric", "Recurrent", "Stateless", "Linear", "Muts", "ms"
@@ -675,13 +808,18 @@ fn main() {
             }
             println!("{}", "-".repeat(84));
             println!(
-                "POMDP memory suite total: {:.2} ms | state={} B",
+                "POMDP memory suite total: {:.2} ms | state={} B{}",
                 (total_us as f64) / 1_000.0,
-                core::mem::size_of::<Graph>()
+                core::mem::size_of::<Graph>(),
+                workers_suffix(workers)
             );
         }
         "plan" => {
-            let (reports, total_us) = run_plan_suite(0x5EED_91A4);
+            let workers = match parse_suite_args(&args[2..], "plan") {
+                Ok(w) => w,
+                Err(code) => std::process::exit(code),
+            };
+            let (reports, total_us) = run_plan_suite_with_workers(0x5EED_91A4, workers);
             println!(
                 "{:<26} {:<12} {:>10} {:>10} {:>10} {:>5} {:>6}",
                 "Multi-Head / Plan Task", "Metric", "MorphCore", "H1/Pre", "Linear", "Muts", "ms"
@@ -701,13 +839,18 @@ fn main() {
             }
             println!("{}", "-".repeat(85));
             println!(
-                "Multi-head plan suite total: {:.2} ms | state={} B",
+                "Multi-head plan suite total: {:.2} ms | state={} B{}",
                 (total_us as f64) / 1_000.0,
-                core::mem::size_of::<Graph>()
+                core::mem::size_of::<Graph>(),
+                workers_suffix(workers)
             );
         }
         "telemetry" => {
-            let (reports, total_us) = run_telemetry_suite(0x5EED_7E1E);
+            let workers = match parse_suite_args(&args[2..], "telemetry") {
+                Ok(w) => w,
+                Err(code) => std::process::exit(code),
+            };
+            let (reports, total_us) = run_telemetry_suite_with_workers(0x5EED_7E1E, workers);
             println!(
                 "{:<26} {:<12} {:>10} {:>10} {:>10} {:>5} {:>6}",
                 "Real-World Telemetry Task", "Metric", "MorphCore", "BestBase", "Alt", "Muts", "ms"
@@ -727,11 +870,18 @@ fn main() {
             }
             println!("{}", "-".repeat(85));
             println!(
-                "Telemetry suite total: {:.2} ms | shared state={} B (2x scalar={} B)",
+                "Telemetry suite total: {:.2} ms | shared state={} B (2x scalar={} B){}",
                 (total_us as f64) / 1_000.0,
                 core::mem::size_of::<Graph>(),
-                2 * core::mem::size_of::<Graph>()
+                2 * core::mem::size_of::<Graph>(),
+                workers_suffix(workers)
             );
+        }
+        "swarm" => {
+            let code = run_swarm_cli(&args[2..]);
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         "inspect" => {
             let code = run_inspect_cli(&args[2..]);
@@ -758,7 +908,7 @@ fn main() {
             }
         }
         other => {
-            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
+            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'telemetry', 'swarm', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
             std::process::exit(2);
         }
     }

@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `26`
+- **Total Rust Modules**: `28`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `49`
-- **Total Rust Public Functions**: `131`
-- **Total Rust Source Lines**: `10320`
+- **Total Rust Types**: `51`
+- **Total Rust Public Functions**: `149`
+- **Total Rust Source Lines**: `10739`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`26` module(s))
+- **Indexed**: python (`3` module(s)), rust (`28` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -82,10 +82,10 @@
 > Comparison baselines sharing the `Predictor` trait:
 - **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`, `StdNlmsBaseline`, `StdResetNlmsBaseline`
 
-### `src/benchmark.rs` (269 lines)
+### `src/benchmark.rs` (278 lines)
 > Seven deterministic, anti-gaming continual-learning benchmark scenarios
 - **Types**: `ScenarioId`, `Sample`, `ModelScenarioResult`
-- **Functions**: `generate_stream`, `evaluate_model`, `run_full_suite`, `run_baselines_suite`
+- **Functions**: `generate_stream`, `evaluate_model`, `run_full_suite_with_workers`, `run_full_suite`, `run_baselines_suite`
 
 ### `src/chat.rs` (454 lines)
 > Offline zero-GPU conversational REPL (`morphcore chat`).
@@ -100,10 +100,10 @@
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
-### `src/fsm.rs` (262 lines)
+### `src/fsm.rs` (268 lines)
 > Stateful algorithmic reasoning engine (`StateMachineLearner`) & closed-loop
 - **Types**: `StateMachineLearner`, `FsmTaskReport`
-- **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite`
+- **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite_with_workers`, `run_fsm_suite`
 
 ### `src/graph.rs` (539 lines)
 > L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
@@ -120,7 +120,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
 
-### `src/lib.rs` (97 lines)
+### `src/lib.rs` (99 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -134,25 +134,29 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (765 lines)
+### `src/main.rs` (915 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
 - **Functions**: `update_consolidation`, `archive_node_to_bank`, `recall_best_from_bank`, `recall_best_by_residual`, `recall_best_by_residual_cached`
 
-### `src/planner.rs` (445 lines)
+### `src/parallel.rs` (82 lines)
+> Deterministic, order-preserving parallel execution backend (Pillar #4).
+- **Functions**: `available_workers`, `resolve_workers`, `map_ordered`
+
+### `src/planner.rs` (451 lines)
 > Active Multi-Step World-Model Planner (`H = 3` tree-shared stack DFS) and
 - **Types**: `PlanTaskReport`
-- **Functions**: `plan_action_dfs`, `run_plan_suite`
+- **Functions**: `plan_action_dfs`, `run_plan_suite_with_workers`, `run_plan_suite`
 
 ### `src/plasticity.rs` (593 lines)
 > Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,
 - **Functions**: `ring_sample_at`, `spawn_feature`, `spawn_feature_for_head`, `spawn_feature_with_residuals`, `ridge_init_node`, `ridge_init_node_for_head`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
 
-### `src/pomdp.rs` (214 lines)
+### `src/pomdp.rs` (220 lines)
 > Hidden-State POMDP & Working-Memory Benchmark Suite (`morphcore memory`).
 - **Types**: `PomdpTaskReport`
-- **Functions**: `run_pomdp_suite`
+- **Functions**: `run_zero_echo_temporal_xor`, `run_velocity_hidden_physics`, `run_delayed_cue_recall`, `run_hidden_rule_flip`, `run_pomdp_suite_with_workers`, `run_pomdp_suite`
 
 ### `src/prng.rs` (54 lines)
 > Zero-dependency deterministic SplitMix64 PRNG.
@@ -183,12 +187,17 @@
 - **Types**: `MissingPolicy`, `StreamSummary`
 - **Functions**: `run_stream`, `run_stream_with_policy`
 
-### `src/telemetry.rs` (468 lines)
+### `src/swarm.rs` (118 lines)
+> Multi-world parallel swarm evaluation (`morphcore swarm`, Pillar #4).
+- **Types**: `SwarmMetric`, `SwarmReport`
+- **Functions**: `world_seed`, `run_swarm`
+
+### `src/telemetry.rs` (474 lines)
 > Real-world telemetry validation suite (`morphcore telemetry`):
 - **Types**: `TelemetryTaskReport`
-- **Functions**: `run_telemetry_suite`
+- **Functions**: `run_drift_sensor_missing`, `run_coupled_multi_sensor`, `run_lag_series_drift`, `run_telemetry_suite_with_workers`, `run_telemetry_suite`
 
-### `src/world.rs` (352 lines)
+### `src/world.rs` (386 lines)
 > Shared-trunk `WorldModel<S>` physics dynamics engine, microsecond action-sequence
 - **Types**: `WorldModel`, `PhysicsControlReport`, `CausalInvarianceReport`
-- **Functions**: `new`, `encode`, `predict_next`, `observe_transition`, `state_bytes`, `total_mutations`, `plan_action`, `run_physics_flip_benchmark`, `run_causal_invariance_benchmark`
+- **Functions**: `new`, `encode`, `predict_next`, `observe_transition`, `state_bytes`, `total_mutations`, `plan_action`, `run_physics_flip_benchmark`, `run_causal_invariance_benchmark`, `run_world_suite_with_workers`

@@ -14,6 +14,7 @@ pub mod learner;
 pub mod llm_bridge;
 pub mod lut;
 pub mod memory;
+pub mod parallel;
 pub mod planner;
 pub mod plasticity;
 pub mod pomdp;
@@ -23,6 +24,7 @@ pub mod scaler;
 pub mod serve;
 pub mod snapshot;
 pub mod stream;
+pub mod swarm;
 pub mod telemetry;
 pub mod world;
 

@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1798157080.73623,
-    "completed_head": "6fbcf2520b5256d041c2ef246798cfb49530438f",
-    "completed_tree": "d89a09254eb494d17a638ec65b195cdc19e45ece",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798164280.36447,
+    "lease_until": 1798189424.59522,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "completed",
-    "task_id": "morphcore-shared-world-planning-v1",
-    "updated_at": 1798157080.36447,
+    "status": "in_progress",
+    "task_id": "morphcore-parallel-swarm-v1",
+    "updated_at": 1798182224.59522,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,50 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/2] M1: Fix product-gated conditional split discovery & Threshold(Product) reuse in src/evolver.rs (with full 5-suite Before/After verification). [2/2] M2: Expose --recurrent, reset_episode, and live z working-memory narration across inspect/serve/chat/stream/main.rs + unit tests.",
-      "files_affected": [],
-      "head": "d1331625bfcc4fcbbbb8a10472c81c50b93fc8ae",
-      "impact_assessment": {
-        "benefits": "Unlocks true Depth-2 product-gated conditional discovery & reuse on reasoning tasks, and makes recurrent working memory usable end-to-end across CLI, JSONL server, chat REPL, and brain narrator.",
-        "mitigation": "Keep JSON additions strictly additive, precompute sign masks with a calibrated 1.65x bar + MDL 1.11x + held-out gate, and verify all 5 suites Before vs After.",
-        "risks": "contract: JSONL/inspect schema additions must be backwards-compatible; dependency: zero new deps; concurrency: single-threaded deterministic; state: Graph stays 16,592 B and 7-stationary-spikes must not over-mutate from scanning 28 pairs.",
-        "why": "3-conditional-branch is stuck at 0.4199 MSE because best_cross_pair uses unconditional E[x_i*x_j*r] which is mathematically zero on zero-mean product-gated branches; meanwhile Pillar 1 recurrent working memory is unreachable from stream/serve/chat/inspect."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "53dedaee196722a3408d0a24ce508f27d93e65665df52bcf10d60d1d45e3a4bf",
-      "status": "in_progress",
-      "task_id": "morphcore-branch-and-recurrent-cli-v1",
-      "timestamp": 1798127937.82961,
-      "timestamp_str": "2026-12-24 18:58:57",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "[milestone 2/2] M1 28-pair scan falsified & reverted (multiple-testing overfit). M2 exposed --recurrent, reset_episode, and live z working-memory narration across backend/inspect/serve/chat/main.rs + test 39 (39/39 tests, 5/5 gates, 0.0000 benchmark diff).",
-      "files_affected": [],
-      "head": "d1331625bfcc4fcbbbb8a10472c81c50b93fc8ae",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-branch-and-recurrent-cli-v1",
-      "timestamp": 1798128262.0695,
-      "timestamp_str": "2026-12-24 19:04:22",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "delivery": {
@@ -461,6 +414,63 @@
       "task_id": "morphcore-shared-world-planning-v1",
       "timestamp": 1798157080.73623,
       "timestamp_str": "2026-12-25 03:04:40"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/4] M1: Zero-dependency deterministic parallel executor (src/parallel.rs, std::thread::scope ordered map) and --workers <N|auto> on bench/world/fsm/memory/plan/telemetry with bit-identical results. [2/4] M2: Multi-world parallel swarm suite (src/swarm.rs + morphcore swarm [--worlds K] [--workers N|auto]) aggregating mean/worst across K seeds for POMDP memory, telemetry, physics-flip control, and causal invariance. [3/4] M3: CLI help/error text, unknown-command list, README docs, and unit test #48 covering ordered parallelism + sequential/parallel equality + swarm aggregation. [4/4] M4: Before/after benchmarks (wall time + MSE invariance), 5/5 strict AIKit gates, ledger completion.",
+      "files_affected": [],
+      "head": "b2396f8c021896785c0bf87da65467b801aa487d",
+      "impact_assessment": {
+        "benefits": "Near-linear wall-time speedup on multi-core hosts when --workers N is passed (single-core remains default and deterministic), new swarm robustness view across K seeds with mean/worst metrics, zero external dependencies, and no change to Graph layout (18,728 B) or any MSE.",
+        "mitigation": "Verify workers=1 vs workers=4 produce bit-identical results across suites in a dedicated unit test, run all 7 before/after release suites, and confirm 5/5 AIKit gates per milestone.",
+        "risks": "contract: new public parallel/swarm modules and suite *_with_workers functions while existing run_*_suite signatures stay bit-identical; dependency: std::thread only; concurrency: scoped threads with per-index isolated Graphs and ordered result merge (no shared mutable state); state: no Graph layout/snapshot changes.",
+        "why": "All 6 benchmark suites are strictly single-threaded (bench 35 independent scenario-model runs ~10 ms, memory 4 tasks ~9.6 ms, telemetry 3 tasks ~7.5 ms, plan 3 tasks ~6.2 ms, world 2 tasks ~5.6 ms, fsm 3 tasks ~1 ms) even though they are embarrassingly parallel, and no multi-seed robustness evaluation exists across worlds; Pillar #4's batched/parallel backend boundary is still unimplemented."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "42545d2b08773e67b3f789c989e55b40c2d785819b0f9b99c88a0f28a4415774",
+      "status": "in_progress",
+      "task_id": "morphcore-parallel-swarm-v1",
+      "timestamp": 1798180150.40863,
+      "timestamp_str": "2026-12-25 09:29:10",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/4] Added zero-dependency ordered parallel executor (src/parallel.rs std::thread::scope + atomic queue), --workers <N|auto> on bench/world/fsm/memory/plan/telemetry with *_with_workers suite entry points (bit-identical results), and multi-world task-parallel swarm (src/swarm.rs + morphcore swarm [--worlds K] [--workers N|auto]); unit test #48 passes (48/48 tests, 5/5 gates).",
+      "files_affected": [
+        "src/parallel.rs",
+        "src/swarm.rs",
+        "src/lib.rs",
+        "src/benchmark.rs",
+        "src/pomdp.rs",
+        "src/fsm.rs",
+        "src/planner.rs",
+        "src/telemetry.rs",
+        "src/world.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "b2396f8c021896785c0bf87da65467b801aa487d",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-parallel-swarm-v1",
+      "timestamp": 1798182224.59522,
+      "timestamp_str": "2026-12-25 10:03:44",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
     }
   ],
   "version": 1

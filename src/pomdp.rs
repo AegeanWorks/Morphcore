@@ -22,7 +22,7 @@ pub struct PomdpTaskReport {
 }
 
 /// 1. Zero-Echo Temporal XOR: `x = [bit_t, 0..0]`, `y_t = bit_t * bit_{t-1}`.
-fn run_zero_echo_temporal_xor(seed: u64) -> PomdpTaskReport {
+pub fn run_zero_echo_temporal_xor(seed: u64) -> PomdpTaskReport {
     let t0 = Instant::now();
     let mut rec = Graph::new_recurrent(seed);
     let mut stat = Graph::new(seed);
@@ -62,7 +62,7 @@ fn run_zero_echo_temporal_xor(seed: u64) -> PomdpTaskReport {
 
 /// 2. Velocity-Hidden Physics: `vel` is hidden from `x = [pos_t, a_t, 0..0]`,
 ///    target `y = vel_{t+1}` must be inferred from temporal position/action history.
-fn run_velocity_hidden_physics(seed: u64) -> PomdpTaskReport {
+pub fn run_velocity_hidden_physics(seed: u64) -> PomdpTaskReport {
     let t0 = Instant::now();
     let mut rec = Graph::new_recurrent(seed);
     let mut stat = Graph::new(seed);
@@ -106,7 +106,7 @@ fn run_velocity_hidden_physics(seed: u64) -> PomdpTaskReport {
 
 /// 3. Delayed-Cue Recall: cue shown at `t % 4 == 0`, distractors on `1..=2`,
 ///    query on `t % 4 == 3` with target `y = cue * query_val` (evaluated on query ticks).
-fn run_delayed_cue_recall(seed: u64) -> PomdpTaskReport {
+pub fn run_delayed_cue_recall(seed: u64) -> PomdpTaskReport {
     let t0 = Instant::now();
     let mut rec = Graph::new_recurrent(seed);
     let mut stat = Graph::new(seed);
@@ -161,7 +161,7 @@ fn run_delayed_cue_recall(seed: u64) -> PomdpTaskReport {
 
 /// 4. Non-Stationary Hidden-Rule Flip: `y_t = +bit_t * bit_{t-1}` flips to `-bit_t * bit_{t-1}`
 ///    mid-stream at `t = 350`; scored on post-flip ticks (`t >= 450`).
-fn run_hidden_rule_flip(seed: u64) -> PomdpTaskReport {
+pub fn run_hidden_rule_flip(seed: u64) -> PomdpTaskReport {
     let t0 = Instant::now();
     let mut rec = Graph::new_recurrent(seed);
     let mut stat = Graph::new(seed);
@@ -200,15 +200,21 @@ fn run_hidden_rule_flip(seed: u64) -> PomdpTaskReport {
     }
 }
 
-/// Run all 4 hidden-state POMDP tasks and return `(reports, total_elapsed_us)`.
-pub fn run_pomdp_suite(seed: u64) -> (Vec<PomdpTaskReport>, u64) {
+/// Run all 4 hidden-state POMDP tasks on `workers` threads (`0` = auto).
+pub fn run_pomdp_suite_with_workers(seed: u64, workers: usize) -> (Vec<PomdpTaskReport>, u64) {
+    use crate::parallel::map_ordered;
     let t0 = Instant::now();
-    let reports = vec![
-        run_zero_echo_temporal_xor(seed),
-        run_velocity_hidden_physics(seed.wrapping_add(1)),
-        run_delayed_cue_recall(seed.wrapping_add(2)),
-        run_hidden_rule_flip(seed.wrapping_add(3)),
-    ];
+    let reports = map_ordered(4, workers, |i| match i {
+        0 => run_zero_echo_temporal_xor(seed),
+        1 => run_velocity_hidden_physics(seed.wrapping_add(1)),
+        2 => run_delayed_cue_recall(seed.wrapping_add(2)),
+        _ => run_hidden_rule_flip(seed.wrapping_add(3)),
+    });
     let _ = D;
     (reports, t0.elapsed().as_micros() as u64)
+}
+
+/// Run all 4 hidden-state POMDP tasks and return `(reports, total_elapsed_us)`.
+pub fn run_pomdp_suite(seed: u64) -> (Vec<PomdpTaskReport>, u64) {
+    run_pomdp_suite_with_workers(seed, 1)
 }

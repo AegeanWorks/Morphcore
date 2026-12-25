@@ -350,3 +350,37 @@ pub fn run_causal_invariance_benchmark(seed: u64) -> CausalInvarianceReport {
         elapsed_us: t0.elapsed().as_micros() as u64,
     }
 }
+
+enum WorldSuiteTask {
+    Physics(PhysicsControlReport),
+    Causal(CausalInvarianceReport),
+}
+
+/// Run both world-model benchmarks concurrently on `workers` threads (`0` = auto).
+pub fn run_world_suite_with_workers(
+    seed: u64,
+    workers: usize,
+) -> (PhysicsControlReport, CausalInvarianceReport, u64) {
+    use crate::parallel::map_ordered;
+    let t0 = Instant::now();
+    let tasks = map_ordered(2, workers, |i| {
+        if i == 0 {
+            WorldSuiteTask::Physics(run_physics_flip_benchmark(seed))
+        } else {
+            WorldSuiteTask::Causal(run_causal_invariance_benchmark(seed))
+        }
+    });
+    let mut phys: Option<PhysicsControlReport> = None;
+    let mut caus: Option<CausalInvarianceReport> = None;
+    for task in tasks {
+        match task {
+            WorldSuiteTask::Physics(r) => phys = Some(r),
+            WorldSuiteTask::Causal(r) => caus = Some(r),
+        }
+    }
+    (
+        phys.expect("physics benchmark missing"),
+        caus.expect("causal benchmark missing"),
+        t0.elapsed().as_micros() as u64,
+    )
+}
