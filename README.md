@@ -109,6 +109,18 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 
 *On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `18,728 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`37,456 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
+### Shared-Trunk Physics World Model & Action-Sequence MPC (`morphcore world`, ~5 ms)
+
+`WorldModel<S>` now uses one shared-trunk `Graph` (`head_dim = S`, single forward pass per predicted transition) and plans over true action sequences (`|A| = 3`, `H = 4`, `γ = 0.90`, 120 DFS transitions per tick) instead of two independent scalar graphs with a decaying repeated-action rollout.
+
+| Metric | Before (2 graphs, fixed decay rollout) | **After (1 shared trunk + DFS)** |
+| :--- | :---: | :---: |
+| Phase1 MSE | 0.0139 | **0.0013** |
+| Post-Flip MSE | 0.0089 | **0.0003** |
+| Linear / Zero-Action MPC Post-Flip MSE | 16.0000 | 16.0000 |
+| World-model live state | 37,456 B (`2 × Graph`) | **18,728 B** (`1 × Graph`) |
+| Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
+
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
 |---|---|

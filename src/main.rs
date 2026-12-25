@@ -23,7 +23,7 @@ fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
     println!("  morphcore bench");
-    println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
+    println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore world");
     println!("  morphcore fsm");
     println!("  morphcore memory");
@@ -31,7 +31,7 @@ fn print_help() {
     println!("  morphcore telemetry");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
-    println!("  morphcore chat [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
+    println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
     println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
 }
@@ -70,7 +70,6 @@ fn run_train_cli(args: &[String]) -> i32 {
     let mut load_path: Option<PathBuf> = None;
     let mut save_path: Option<PathBuf> = None;
     let mut recurrent = false;
-    let mut head_dim_opt: Option<u8> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -116,15 +115,11 @@ fn run_train_cli(args: &[String]) -> i32 {
                 save_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
-            "--head-dim" if i + 1 < args.len() => {
-                match args[i + 1].parse::<u8>() {
-                    Ok(v) if (1..=MAX_HEADS as u8).contains(&v) => head_dim_opt = Some(v),
-                    _ => {
-                        eprintln!("Invalid --head-dim value.\nWhy: must be an integer in 1..={}.\nFix: pass e.g. --head-dim 3.", MAX_HEADS);
-                        return 2;
-                    }
-                }
-                i += 2;
+            "--head-dim" => {
+                eprintln!(
+                    "--head-dim is not supported by train.\nWhy: the reasoning curriculum trains scalar targets, so extra heads would never receive targets.\nFix: use `morphcore serve --head-dim K` or `morphcore stream --head-dim K` for multi-output brains."
+                );
+                return 2;
             }
             "--recurrent" => {
                 recurrent = true;
@@ -140,10 +135,6 @@ fn run_train_cli(args: &[String]) -> i32 {
     let mut graph = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
-                if let Err(e) = check_loaded_head_dim(&g, head_dim_opt) {
-                    eprintln!("{e}");
-                    return 2;
-                }
                 if recurrent {
                     g.z_enabled = true;
                 }
@@ -154,7 +145,7 @@ fn run_train_cli(args: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => build_graph(0x5EED_0001, recurrent, head_dim_opt.unwrap_or(1)),
+        None => build_graph(0x5EED_0001, recurrent, 1),
     };
 
     let summary = train_reasoning_curriculum(&mut graph, suite, rounds, samples, 256);
@@ -475,7 +466,6 @@ fn run_chat_cli(args: &[String]) -> i32 {
     let mut llm_model = "local".to_string();
     let mut quiet = false;
     let mut recurrent = false;
-    let mut head_dim_opt: Option<u8> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -496,15 +486,11 @@ fn run_chat_cli(args: &[String]) -> i32 {
                 llm_model = args[i + 1].clone();
                 i += 2;
             }
-            "--head-dim" if i + 1 < args.len() => {
-                match args[i + 1].parse::<u8>() {
-                    Ok(v) if (1..=MAX_HEADS as u8).contains(&v) => head_dim_opt = Some(v),
-                    _ => {
-                        eprintln!("Invalid --head-dim value.\nWhy: must be an integer in 1..={}.\nFix: pass e.g. --head-dim 3.", MAX_HEADS);
-                        return 2;
-                    }
-                }
-                i += 2;
+            "--head-dim" => {
+                eprintln!(
+                    "--head-dim is not supported by chat.\nWhy: `teach` takes a scalar target; extra heads would never receive targets.\nFix: use `morphcore serve --head-dim K` or `morphcore stream --head-dim K` for multi-output brains."
+                );
+                return 2;
             }
             "--quiet" => {
                 quiet = true;
@@ -524,10 +510,6 @@ fn run_chat_cli(args: &[String]) -> i32 {
     let backend = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
-                if let Err(e) = check_loaded_head_dim(&g, head_dim_opt) {
-                    eprintln!("{e}");
-                    return 2;
-                }
                 if recurrent {
                     g.z_enabled = true;
                 }
@@ -538,11 +520,7 @@ fn run_chat_cli(args: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => CpuL1Backend::from_graph(build_graph(
-            0x5EED_0001,
-            recurrent,
-            head_dim_opt.unwrap_or(1),
-        )),
+        None => CpuL1Backend::from_graph(build_graph(0x5EED_0001, recurrent, 1)),
     };
 
     let mut session = ChatSession::new(backend);

@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798164118.23646,
+    "lease_until": 1798164166.06614,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-shared-world-planning-v1",
-    "updated_at": 1798156918.23646,
+    "updated_at": 1798156966.06614,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,23 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-recurrent-memory-v1' completed successfully.",
-      "head": "8cd86f379e296ca723068b1fc73b2a981e5e5558",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-recurrent-memory-v1",
-      "timestamp": 1798126778.46234,
-      "timestamp_str": "2026-12-24 18:39:38"
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -439,6 +422,32 @@
       "task_id": "morphcore-shared-world-planning-v1",
       "timestamp": 1798156918.23646,
       "timestamp_str": "2026-12-25 03:01:58",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 2/4] Fixed stale 15,624 B/15.6 KB state text in llm_bridge system prompt, chat banner (now dynamic size_of::<Graph>() = 18,728 B), and fsm doc; rejected --head-dim on scalar-only train/chat CLI with Why/Fix guidance while keeping it on serve/stream; updated README world-model table (Phase1 0.0013, Post-Flip 0.0003, 18,728 B).",
+      "files_affected": [
+        "README.md",
+        "src/fsm.rs",
+        "src/llm_bridge.rs",
+        "src/main.rs",
+        ".aikit/project.json",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "7fd681b59dd931d009885d863c227fa40a8b42f4",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-shared-world-planning-v1",
+      "timestamp": 1798156966.06614,
+      "timestamp_str": "2026-12-25 03:02:46",
       "workspaces": [
         {
           "name": "morphcore",

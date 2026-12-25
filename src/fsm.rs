@@ -11,7 +11,7 @@ use crate::graph::Graph;
 use crate::prng::SplitMix64;
 use crate::{Predictor, D};
 
-/// Wraps a single L1-resident `Graph` (`15,624 B`) with an explicit recurrent state scalar
+/// Wraps a single L1-resident `Graph` with an explicit recurrent state scalar
 /// for closed-loop sequential algorithmic execution.
 pub struct StateMachineLearner {
     pub graph: Box<Graph>,

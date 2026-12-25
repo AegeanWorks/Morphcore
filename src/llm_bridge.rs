@@ -18,7 +18,7 @@ const MAX_HISTORY_MSGS: usize = 6;
 const MAX_LLM_STEPS: usize = 2;
 const SOCKET_TIMEOUT_SECS: u64 = 10;
 
-const STATIC_SYSTEM_PROMPT: &str = "You are the natural-language voice box for MorphCore, a 15.6 KB L1-resident self-reshaping continual learning AI. \
+const STATIC_SYSTEM_PROMPT: &str = "You are the natural-language voice box for MorphCore, an 18.7 KB L1-resident self-reshaping continual learning AI. \
 NEVER invent predictions, uncertainty scores, or formulas yourself. \
 When the user asks to predict, teach, bind feature names, inspect/explain, train, save, load, or reset, reply with a SINGLE line starting with `ACTION: ` followed by one command:\n\
 - ACTION: bind <f0>, <f1> -> <target>\n\
@@ -322,8 +322,12 @@ pub fn run_llm_chat_loop<R: BufRead, W: Write, B: ReasoningBackend>(
     if show_prompt {
         writeln!(
             writer,
-            "MorphCore Split-Brain Chat (core=15624 B CPU-L1, voice=http://{}:{}{} model='{}'). Type 'quit' to exit.",
-            voice.endpoint.host, voice.endpoint.port, voice.endpoint.path, voice.model
+            "MorphCore Split-Brain Chat (core={} B CPU-L1, voice=http://{}:{}{} model='{}'). Type 'quit' to exit.",
+            core::mem::size_of::<crate::graph::Graph>(),
+            voice.endpoint.host,
+            voice.endpoint.port,
+            voice.endpoint.path,
+            voice.model
         )?;
         writer.flush()?;
     }
