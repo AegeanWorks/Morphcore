@@ -1,14 +1,17 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1798229688.15414,
+    "completed_head": "d39ca1d76c559b17fb9c341ec91988124527708d",
+    "completed_tree": "7eb57a2d3b23d2285c42c57a4063946c260053e3",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798236824.00711,
+    "lease_until": 1798236887.68638,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "morphcore-telemetry-mutation-robustness-v1",
-    "updated_at": 1798229624.00711,
+    "updated_at": 1798229687.68638,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,54 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/4] Unified WorldModel<S> onto one shared-trunk Graph::new_multi (18,728 B vs 37,456 B) with single-forward predict_multi_with_uncertainty/update_multi, upgraded WorldModel<2>::plan_action to true action-sequence DFS (|A|=3, H=4, gamma=0.90), and added test #47; Phase1 MSE 0.0139->0.0013, Post-Flip MSE 0.0089->0.0003.",
-      "files_affected": [
-        "src/world.rs",
-        "tests/unit_tests.rs"
-      ],
-      "head": "1269a264dade76d8f56c8fcc74ded8ea3db234f2",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-shared-world-planning-v1",
-      "timestamp": 1798156918.23646,
-      "timestamp_str": "2026-12-25 03:01:58",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 2/4] Fixed stale 15,624 B/15.6 KB state text in llm_bridge system prompt, chat banner (now dynamic size_of::<Graph>() = 18,728 B), and fsm doc; rejected --head-dim on scalar-only train/chat CLI with Why/Fix guidance while keeping it on serve/stream; updated README world-model table (Phase1 0.0013, Post-Flip 0.0003, 18,728 B).",
-      "files_affected": [
-        "README.md",
-        "src/fsm.rs",
-        "src/llm_bridge.rs",
-        "src/main.rs",
-        ".aikit/project.json",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "7fd681b59dd931d009885d863c227fa40a8b42f4",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-shared-world-planning-v1",
-      "timestamp": 1798156966.06614,
-      "timestamp_str": "2026-12-25 03:02:46",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -482,6 +437,45 @@
           "path": "projects/morphcore"
         }
       ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 2/3] Verified before/after: bench (35 rows), train (44 rows), world, fsm, memory, plan bit-identical in MSE; default telemetry task2 0.5926->0.5919; swarm-16 telemetry task1 mean 0.6875->0.6724 (worst 0.8962->0.7928, best 0.5797->0.5506, wins 4/16->6/16), task2 mean 0.5757->0.5599; state unchanged 18,752 B; 52/52 tests (timing gates de-flaked with best-of-3), 5/5 gates.",
+      "files_affected": [
+        "README.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "d39ca1d76c559b17fb9c341ec91988124527708d",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-telemetry-mutation-robustness-v1",
+      "timestamp": 1798229687.68638,
+      "timestamp_str": "2026-12-25 23:14:47",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-telemetry-mutation-robustness-v1' completed successfully.",
+      "head": "d39ca1d76c559b17fb9c341ec91988124527708d",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-telemetry-mutation-robustness-v1",
+      "timestamp": 1798229688.15414,
+      "timestamp_str": "2026-12-25 23:14:48"
     }
   ],
   "version": 1
