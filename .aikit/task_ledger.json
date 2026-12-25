@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798243010.56034,
+    "lease_until": 1798244974.03317,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-realdata-encoder-v1",
-    "updated_at": 1798235810.56034,
+    "updated_at": 1798237774.03317,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,31 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/4] M1: Zero-dependency deterministic parallel executor (src/parallel.rs, std::thread::scope ordered map) and --workers <N|auto> on bench/world/fsm/memory/plan/telemetry with bit-identical results. [2/4] M2: Multi-world parallel swarm suite (src/swarm.rs + morphcore swarm [--worlds K] [--workers N|auto]) aggregating mean/worst across K seeds for POMDP memory, telemetry, physics-flip control, and causal invariance. [3/4] M3: CLI help/error text, unknown-command list, README docs, and unit test #48 covering ordered parallelism + sequential/parallel equality + swarm aggregation. [4/4] M4: Before/after benchmarks (wall time + MSE invariance), 5/5 strict AIKit gates, ledger completion.",
-      "files_affected": [],
-      "head": "b2396f8c021896785c0bf87da65467b801aa487d",
-      "impact_assessment": {
-        "benefits": "Near-linear wall-time speedup on multi-core hosts when --workers N is passed (single-core remains default and deterministic), new swarm robustness view across K seeds with mean/worst metrics, zero external dependencies, and no change to Graph layout (18,728 B) or any MSE.",
-        "mitigation": "Verify workers=1 vs workers=4 produce bit-identical results across suites in a dedicated unit test, run all 7 before/after release suites, and confirm 5/5 AIKit gates per milestone.",
-        "risks": "contract: new public parallel/swarm modules and suite *_with_workers functions while existing run_*_suite signatures stay bit-identical; dependency: std::thread only; concurrency: scoped threads with per-index isolated Graphs and ordered result merge (no shared mutable state); state: no Graph layout/snapshot changes.",
-        "why": "All 6 benchmark suites are strictly single-threaded (bench 35 independent scenario-model runs ~10 ms, memory 4 tasks ~9.6 ms, telemetry 3 tasks ~7.5 ms, plan 3 tasks ~6.2 ms, world 2 tasks ~5.6 ms, fsm 3 tasks ~1 ms) even though they are embarrassingly parallel, and no multi-seed robustness evaluation exists across worlds; Pillar #4's batched/parallel backend boundary is still unimplemented."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "42545d2b08773e67b3f789c989e55b40c2d785819b0f9b99c88a0f28a4415774",
-      "status": "in_progress",
-      "task_id": "morphcore-parallel-swarm-v1",
-      "timestamp": 1798180150.40863,
-      "timestamp_str": "2026-12-25 09:29:10",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -479,6 +454,38 @@
       "task_id": "morphcore-realdata-encoder-v1",
       "timestamp": 1798235810.56034,
       "timestamp_str": "2026-12-26 00:56:50",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 2/4] Added vendored real-world datasets (data/diabetes.csv 442x11, data/co2.csv 2284, data/sunspots.csv 309; ASSETS.md provenance), zero-dep baselines (PersistenceBaseline, OnlineRlsBaseline clipped ridge RLS, OnlineMlpBaseline 8->16 tanh SGD), src/realdata.rs prequential suite (20% burn-in, shared Welford scaler), morphcore realdata CLI, README section, and unit test #54 (54/54 tests, 5/5 gates). Honest results: diabetes-8 MC 3986.6 beats StdNLMS 4443.3 and StdReset 4902.2 but loses to RLS 3624.6 / MLP 3547.0; co2-lag4 MC 0.2895 loses to NLMS 0.2478 / RLS 0.2440 / persist 0.2487; sunspots-lag8 MC 752.6 loses to NLMS 424.2 / RLS 401.8 / MLP 336.5 / persist 643.7 (3 mostly spurious muts). Decision: pivot M3 from input encoder to learner consistency/capacity per plan.",
+      "files_affected": [
+        "ASSETS.md",
+        "README.md",
+        "data/diabetes.csv",
+        "data/co2.csv",
+        "data/sunspots.csv",
+        "src/baselines.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/realdata.rs",
+        "src/stream.rs",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "04e631d4c0c0c2afdab8706dcd330f497a62359e",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-realdata-encoder-v1",
+      "timestamp": 1798237774.03317,
+      "timestamp_str": "2026-12-26 01:29:34",
       "workspaces": [
         {
           "name": "morphcore",
