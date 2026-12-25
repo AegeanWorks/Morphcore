@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `56`
-- **Total Rust Public Functions**: `154`
-- **Total Rust Source Lines**: `11520`
+- **Total Rust Public Functions**: `158`
+- **Total Rust Source Lines**: `11818`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`29` module(s))
@@ -106,20 +106,20 @@
 - **Types**: `StateMachineLearner`, `FsmTaskReport`
 - **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite_with_workers`, `run_fsm_suite`
 
-### `src/graph.rs` (570 lines)
+### `src/graph.rs` (604 lines)
 > L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
-- **Functions**: `dist2`, `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `reset_episode_state_transient`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
+- **Functions**: `dist2`, `new`, `new_recurrent`, `new_raw`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `reset_episode_state_transient`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
 
-### `src/inspect.rs` (527 lines)
+### `src/inspect.rs` (552 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (1265 lines)
+### `src/learner.rs` (1412 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
-- **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
+- **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
 ### `src/lib.rs` (102 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
@@ -135,7 +135,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (975 lines)
+### `src/main.rs` (1021 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -188,7 +188,7 @@
 > CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
 - **Functions**: `save_snapshot_atomic`, `load_snapshot`
 
-### `src/stream.rs` (305 lines)
+### `src/stream.rs` (351 lines)
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
 - **Types**: `MissingPolicy`, `StreamSummary`
 - **Functions**: `run_stream`, `run_stream_with_policy`

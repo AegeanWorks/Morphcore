@@ -20,7 +20,7 @@ use morphcore::stream::{run_stream_with_policy, MissingPolicy};
 use morphcore::swarm::run_swarm;
 use morphcore::telemetry::run_telemetry_suite_with_workers;
 use morphcore::world::run_world_suite_with_workers;
-use morphcore::MAX_HEADS;
+use morphcore::{D, MAX_HEADS, MAX_RAW_IN};
 
 fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
@@ -37,7 +37,7 @@ fn print_help() {
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
-    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
+    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
     println!();
     println!("--workers: 1 (default, single-core deterministic) .. 256, or 'auto' (all logical cores).");
@@ -255,6 +255,7 @@ fn run_stream_cli(args: &[String]) -> i32 {
     let mut lags: usize = 0;
     let mut recurrent = false;
     let mut head_dim_opt: Option<u8> = None;
+    let mut raw_dim_opt: Option<usize> = None;
     let mut missing_policy = MissingPolicy::Skip;
 
     let mut i = 0;
@@ -304,6 +305,20 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 }
                 i += 2;
             }
+            "--raw-dim" if i + 1 < args.len() => {
+                match args[i + 1].parse::<usize>() {
+                    Ok(v) if (1..=MAX_RAW_IN).contains(&v) => raw_dim_opt = Some(v),
+                    _ => {
+                        eprintln!("Invalid --raw-dim value.\nWhy: must be an integer in 1..={MAX_RAW_IN} (values > {D} enable the wide raw encoder).\nFix: pass e.g. --raw-dim 12.");
+                        return 2;
+                    }
+                }
+                i += 2;
+            }
+            "--raw-dim" => {
+                eprintln!("Missing value for --raw-dim.\nWhy: flag requires raw feature count.\nFix: pass e.g. --raw-dim 12.");
+                return 2;
+            }
             "--recurrent" => {
                 recurrent = true;
                 i += 1;
@@ -315,12 +330,27 @@ fn run_stream_cli(args: &[String]) -> i32 {
         }
     }
 
+    if raw_dim_opt.map(|rd| rd > D).unwrap_or(false) && head_dim_opt.unwrap_or(1) > 1 {
+        eprintln!("--raw-dim > {D} cannot be combined with multi-head (--head-dim > 1).\nWhy: the wide raw encoder supports scalar graphs only.\nFix: omit --head-dim or use --raw-dim <= {D}.");
+        return 2;
+    }
+
     let mut graph = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
                 if let Err(e) = check_loaded_head_dim(&g, head_dim_opt) {
                     eprintln!("{e}");
                     return 2;
+                }
+                if let Some(rd) = raw_dim_opt {
+                    let want = rd.clamp(D, MAX_RAW_IN);
+                    if g.raw_dim as usize != want {
+                        eprintln!(
+                            "Snapshot raw_dim={} does not match --raw-dim {}.\nWhy: the saved encoder selected different raw inputs.\nFix: omit --raw-dim or load a matching snapshot.",
+                            g.raw_dim, rd
+                        );
+                        return 2;
+                    }
                 }
                 if recurrent {
                     g.z_enabled = true;
@@ -332,13 +362,29 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 return 1;
             }
         },
-        None => build_graph(0x5EED_0001, recurrent, head_dim_opt.unwrap_or(1)),
+        None => match raw_dim_opt {
+            Some(rd) if rd > D => {
+                let mut g = Box::new(Graph::new_raw(0x5EED_0001, rd));
+                if recurrent {
+                    g.z_enabled = true;
+                }
+                g
+            }
+            _ => build_graph(0x5EED_0001, recurrent, head_dim_opt.unwrap_or(1)),
+        },
     };
 
     if lags > 0 && graph.head_dim > 1 {
         eprintln!(
             "--lags cannot be combined with multi-head head_dim={}.\nWhy: lag windows are univariate (head 0 only).\nFix: omit --lags or use --head-dim 1.",
             graph.head_dim
+        );
+        return 2;
+    }
+    if lags > 0 && graph.raw_encoder_active() {
+        eprintln!(
+            "--lags cannot be combined with a wide raw encoder (raw_dim={}).\nWhy: lag windows are univariate 8-wide features.\nFix: omit --lags or omit --raw-dim.",
+            graph.raw_dim
         );
         return 2;
     }

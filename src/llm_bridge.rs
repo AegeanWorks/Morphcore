@@ -18,7 +18,7 @@ const MAX_HISTORY_MSGS: usize = 6;
 const MAX_LLM_STEPS: usize = 2;
 const SOCKET_TIMEOUT_SECS: u64 = 10;
 
-const STATIC_SYSTEM_PROMPT: &str = "You are the natural-language voice box for MorphCore, an 18.8 KB L1-resident self-reshaping continual learning AI. \
+const STATIC_SYSTEM_PROMPT: &str = "You are the natural-language voice box for MorphCore, an 19.8 KB L1-resident self-reshaping continual learning AI. \
 NEVER invent predictions, uncertainty scores, or formulas yourself. \
 When the user asks to predict, teach, bind feature names, inspect/explain, train, save, load, or reset, reply with a SINGLE line starting with `ACTION: ` followed by one command:\n\
 - ACTION: bind <f0>, <f1> -> <target>\n\

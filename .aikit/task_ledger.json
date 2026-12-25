@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798244974.03317,
+    "lease_until": 1798248366.08979,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-realdata-encoder-v1",
-    "updated_at": 1798237774.03317,
+    "updated_at": 1798241166.08979,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,38 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/4] Added zero-dependency ordered parallel executor (src/parallel.rs std::thread::scope + atomic queue), --workers <N|auto> on bench/world/fsm/memory/plan/telemetry with *_with_workers suite entry points (bit-identical results), and multi-world task-parallel swarm (src/swarm.rs + morphcore swarm [--worlds K] [--workers N|auto]); unit test #48 passes (48/48 tests, 5/5 gates).",
-      "files_affected": [
-        "src/parallel.rs",
-        "src/swarm.rs",
-        "src/lib.rs",
-        "src/benchmark.rs",
-        "src/pomdp.rs",
-        "src/fsm.rs",
-        "src/planner.rs",
-        "src/telemetry.rs",
-        "src/world.rs",
-        "src/main.rs",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "b2396f8c021896785c0bf87da65467b801aa487d",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-parallel-swarm-v1",
-      "timestamp": 1798182224.59522,
-      "timestamp_str": "2026-12-25 10:03:44",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -486,6 +454,40 @@
       "task_id": "morphcore-realdata-encoder-v1",
       "timestamp": 1798237774.03317,
       "timestamp_str": "2026-12-26 01:29:34",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 3/4] Shipped opt-in wide raw-input encoder after M2 evidence rejected encoder-for-accuracy and all learner tweaks regressed synthetic suites: Graph::new_raw(seed, raw_dim 9..=32) with raw Welford stats, EWMA relevance moments, one-shot top-8 |corr(x_i,y)| selection at 24 obs before mutations, backbone/ring reset on remap, predict_raw/update_raw; inactive for raw_dim<=D (all 8-wide suites bit-identical). Exposed via stream --raw-dim, inspect text/JSON (raw_dim/raw_encoder_active/raw_selected/raw_sel), snapshot MCRP0005, size 19,808 B. Test #55 covers synthetic 12-feature selection, wide CSV streaming, missing hold, lag rejection, snapshot round-trip. 55/55 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md",
+        "src/backend.rs",
+        "src/graph.rs",
+        "src/inspect.rs",
+        "src/learner.rs",
+        "src/llm_bridge.rs",
+        "src/main.rs",
+        "src/planner.rs",
+        "src/snapshot.rs",
+        "src/stream.rs",
+        "src/telemetry.rs",
+        "src/world.rs",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "b8f2cb0fd03091b61a7c76770972c63531ea0726",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-realdata-encoder-v1",
+      "timestamp": 1798241166.08979,
+      "timestamp_str": "2026-12-26 02:26:06",
       "workspaces": [
         {
           "name": "morphcore",

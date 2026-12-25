@@ -7,9 +7,12 @@ use crate::lut::{tanh_lut, tanh_lut_deriv_from_val};
 use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
-    LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, M_FLOOR, MU, NU, PREFILTER_TOP,
-    V_CAP, V_FLOOR, W_MAX,
+    LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
+    PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
 };
+
+/// Raw observations before the wide-input encoder performs its one-shot relevance selection.
+const RAW_SELECT_AT: usize = 24;
 
 /// Result of a forward pass using separate scratch buffers (zero borrow aliasing).
 pub struct ForwardPass {
@@ -1175,42 +1178,156 @@ impl Graph {
     }
 }
 
-impl Predictor for Graph {
-    fn name(&self) -> &'static str {
-        "morphcore"
+impl Graph {
+    #[inline]
+    pub fn raw_encoder_active(&self) -> bool {
+        (self.raw_dim as usize) > D
     }
 
-    fn predict(&self, x: &[f32; D]) -> f32 {
-        if self.head_dim > 1 {
-            return self.predict_multi(x)[0];
+    #[inline]
+    fn raw_norm_value(&self, v: f32, i: usize) -> f32 {
+        let n = self.raw_count as f64;
+        let sd = ((self.raw_m2[i] + 1.0) / (n + 2.0) + 1e-12).sqrt();
+        (((v as f64) - self.raw_mu[i]) / sd).clamp(-4.0, 4.0) as f32
+    }
+
+    /// Predict from a wide raw input slice (delegates to the exact 8-wide path when `raw_dim <= D`).
+    pub fn predict_raw(&self, raw: &[f32], raw_dim: usize) -> f32 {
+        let rd = raw_dim.clamp(D, MAX_RAW_IN);
+        if rd <= D {
+            if raw.len() < D {
+                return 0.0;
+            }
+            let mut x = [0.0f32; D];
+            x.copy_from_slice(&raw[..D]);
+            return self.predict(&x);
         }
-        let x_norm = self.scaler.normalize_x(x);
+        let mut x_norm = [0.0f32; D];
+        for j in 0..D {
+            let idx = (self.raw_sel[j] as usize).min(rd - 1);
+            x_norm[j] = self.raw_norm_value(raw[idx], idx);
+        }
         let fwd = self.forward(&x_norm);
         self.scaler.unscale_y(fwd.y_norm)
     }
 
-    fn update(&mut self, x: &[f32; D], y: f32) {
-        if !is_finite_sample(x, y) {
+    /// Online update from a wide raw input slice (`raw_dim > D`), or delegates to the
+    /// exact legacy 8-wide update when `raw_dim <= D`.
+    pub fn update_raw(&mut self, raw: &[f32], raw_dim: usize, y: f32) {
+        let rd = raw_dim.clamp(D, MAX_RAW_IN);
+        if rd <= D {
+            if raw.len() < D {
+                return;
+            }
+            let mut x = [0.0f32; D];
+            x.copy_from_slice(&raw[..D]);
+            self.update(&x, y);
             return;
         }
-        if self.head_dim > 1 {
-            let mut y_vec = self.predict_multi(x);
-            y_vec[0] = y;
-            self.update_multi(x, &y_vec);
+        if self.head_dim > 1 || raw.len() < rd || !y.is_finite() {
             return;
         }
-        self.tick = self.tick.saturating_add(1);
-        let x_norm = self.scaler.normalize_x(x);
+        for v in raw.iter().take(rd) {
+            if !v.is_finite() {
+                return;
+            }
+        }
+        let mut rnorm = [0.0f32; MAX_RAW_IN];
+        for i in 0..rd {
+            rnorm[i] = self.raw_norm_value(raw[i], i);
+        }
+        let mut x_norm = [0.0f32; D];
+        let mut x_obs = [0.0f32; D];
+        for j in 0..D {
+            let idx = (self.raw_sel[j] as usize).min(rd - 1);
+            x_norm[j] = rnorm[idx];
+            x_obs[j] = raw[idx];
+        }
         let y_norm = self.scaler.normalize_y(y);
+        self.learn_normalized(&x_norm, &x_obs, y, y_norm);
 
-        self.seed_centroids_if_needed(&x_norm);
-        let fwd = self.forward(&x_norm);
+        let yf = y_norm as f64;
+        let inv = 1.0 / ((self.raw_count + 1) as f64);
+        for i in 0..rd {
+            let v = raw[i] as f64;
+            let dl = v - self.raw_mu[i];
+            self.raw_mu[i] += dl * inv;
+            let dl2 = v - self.raw_mu[i];
+            self.raw_m2[i] = (self.raw_m2[i] + dl * dl2).max(0.0);
+            let xr = rnorm[i] as f64;
+            self.raw_cov[i] = 0.98 * self.raw_cov[i] + xr * yf;
+            self.raw_var[i] = 0.98 * self.raw_var[i] + xr * xr;
+        }
+        self.raw_y_var = 0.98 * self.raw_y_var + yf * yf;
+        self.raw_count = self.raw_count.saturating_add(1);
+        if !self.raw_selected
+            && (self.raw_count as usize) >= RAW_SELECT_AT
+            && (self.ring_len as usize) < crate::MIN_RING_FOR_MUTATION
+            && (self.node_count as usize) <= BACKBONE_NODES
+        {
+            self.select_raw_features(rd);
+        }
+    }
+
+    /// One-shot top-`D` raw-column selection by EWMA |corr(raw_i, y)|, chosen before any
+    /// structural mutation is permitted. If the mapping changes, the backbone and ring are
+    /// reset so subsequent rolls only observe post-selection features.
+    fn select_raw_features(&mut self, rd: usize) {
+        let yv = (self.raw_y_var + 1e-9).sqrt();
+        let mut used = [false; MAX_RAW_IN];
+        let mut new_sel = [0u8; D];
+        for slot in 0..D {
+            let mut best = usize::MAX;
+            let mut best_score = f64::NEG_INFINITY;
+            for i in 0..rd {
+                if used[i] {
+                    continue;
+                }
+                let denom = (self.raw_var[i] + 1e-9).sqrt() * yv;
+                let score = self.raw_cov[i].abs() / denom;
+                if score > best_score {
+                    best_score = score;
+                    best = i;
+                }
+            }
+            if best == usize::MAX {
+                best = slot.min(rd - 1);
+            }
+            used[best] = true;
+            new_sel[slot] = best as u8;
+        }
+        let changed = new_sel != self.raw_sel;
+        self.raw_sel = new_sel;
+        self.raw_selected = true;
+        if changed {
+            for i in 0..BACKBONE_NODES {
+                let n = &mut self.nodes[i];
+                n.w = [0.0, 0.0, 0.0];
+                n.alpha = [0.1, 0.1, 0.05];
+                n.h = [0.0; FANIN + 1];
+                n.v = [0.0; FANIN + 1];
+            }
+            self.ring_head = 0;
+            self.ring_len = 0;
+            self.probe_len = 0;
+            self.ring_ep_start = 0;
+            self.probe_ep_start = 0;
+            self.centroid_seeded = 0;
+            self.cooldown = self.cooldown.max(16);
+        }
+    }
+
+    /// Shared scalar learning core after `x_norm` / `y_norm` have been produced.
+    fn learn_normalized(&mut self, x_norm: &[f32; D], x_obs: &[f32; D], y_raw: f32, y_norm: f32) {
+        self.tick = self.tick.saturating_add(1);
+        self.seed_centroids_if_needed(x_norm);
+        let fwd = self.forward(x_norm);
         let err = (y_norm - fwd.y_norm) as f64;
         self.backward_and_update(&fwd, y_norm);
-        self.push_ring(x_norm, y_norm);
-        self.scaler.observe(x, y);
+        self.push_ring(*x_norm, y_norm);
+        self.scaler.observe(x_obs, y_raw);
         if self.z_enabled {
-            self.step_latent(&x_norm);
+            self.step_latent(x_norm);
         }
 
         crate::memory::update_consolidation(self);
@@ -1249,6 +1366,36 @@ impl Predictor for Graph {
                 let _ = crate::evolver::try_mutate(self);
             }
         }
+    }
+}
+
+impl Predictor for Graph {
+    fn name(&self) -> &'static str {
+        "morphcore"
+    }
+
+    fn predict(&self, x: &[f32; D]) -> f32 {
+        if self.head_dim > 1 {
+            return self.predict_multi(x)[0];
+        }
+        let x_norm = self.scaler.normalize_x(x);
+        let fwd = self.forward(&x_norm);
+        self.scaler.unscale_y(fwd.y_norm)
+    }
+
+    fn update(&mut self, x: &[f32; D], y: f32) {
+        if !is_finite_sample(x, y) {
+            return;
+        }
+        if self.head_dim > 1 {
+            let mut y_vec = self.predict_multi(x);
+            y_vec[0] = y;
+            self.update_multi(x, &y_vec);
+            return;
+        }
+        let x_norm = self.scaler.normalize_x(x);
+        let y_norm = self.scaler.normalize_y(y);
+        self.learn_normalized(&x_norm, x, y, y_norm);
     }
 
     fn state_bytes(&self) -> usize {

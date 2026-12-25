@@ -346,6 +346,10 @@ pub struct BrainReport {
     pub z_state: [f32; LATENT_DIM],
     pub head_dim: u8,
     pub head_err_ema: [f64; EXTRA_HEADS],
+    pub raw_dim: u8,
+    pub raw_encoder_active: bool,
+    pub raw_selected: bool,
+    pub raw_sel: [u8; D],
     pub target_name: String,
     pub nodes: Vec<NodeSummary>,
     pub skills: Vec<SkillSummary>,
@@ -418,6 +422,10 @@ pub fn narrate_graph(graph: &Graph, schema: &FeatureSchema) -> BrainReport {
         z_state: graph.z,
         head_dim: graph.head_dim,
         head_err_ema: graph.head_err_ema,
+        raw_dim: graph.raw_dim,
+        raw_encoder_active: graph.raw_encoder_active(),
+        raw_selected: graph.raw_selected,
+        raw_sel: graph.raw_sel,
         target_name: schema.target.clone(),
         nodes,
         skills,
@@ -446,6 +454,12 @@ impl BrainReport {
                 self.head_dim, self.head_err_ema[0], self.head_err_ema[1], self.head_err_ema[2]
             ));
         }
+        if self.raw_encoder_active {
+            out.push_str(&format!(
+                "Raw Input Encoder: raw_dim={} -> D=8 | selected={:?} | selected_once={}\n",
+                self.raw_dim, self.raw_sel, self.raw_selected
+            ));
+        }
         out.push_str("Active Nodes (standardized z-space):\n");
         for n in &self.nodes {
             let role = if n.is_backbone { "backbone" } else { "specialist" };
@@ -470,7 +484,7 @@ impl BrainReport {
     pub fn render_json(&self) -> String {
         let mut out = String::with_capacity(512);
         out.push_str(&format!(
-            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"head_dim\":{},\"head_err_ema\":[{:.6},{:.6},{:.6}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
+            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"head_dim\":{},\"head_err_ema\":[{:.6},{:.6},{:.6}],\"raw_dim\":{},\"raw_encoder_active\":{},\"raw_selected\":{},\"raw_sel\":[{},{},{},{},{},{},{},{}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
             self.tick,
             self.state_bytes,
             self.active_nodes,
@@ -492,6 +506,17 @@ impl BrainReport {
             self.head_err_ema[0],
             self.head_err_ema[1],
             self.head_err_ema[2],
+            self.raw_dim,
+            self.raw_encoder_active,
+            self.raw_selected,
+            self.raw_sel[0],
+            self.raw_sel[1],
+            self.raw_sel[2],
+            self.raw_sel[3],
+            self.raw_sel[4],
+            self.raw_sel[5],
+            self.raw_sel[6],
+            self.raw_sel[7],
             json_escape(&self.target_name),
             json_escape(&self.summary)
         ));

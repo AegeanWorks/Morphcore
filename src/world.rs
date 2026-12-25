@@ -12,7 +12,7 @@ use crate::{Predictor, D, MAX_HEADS};
 /// Shared-trunk continual world model: one L1-resident `Graph` (`head_dim = S`, `S <= MAX_HEADS`)
 /// predicts next-state components `(s_t, a_t) -> s_{t+1}` through symmetric readouts over a
 /// single self-reshaping trunk with one forward pass and combined epistemic uncertainty.
-/// For `S = 2` (`pos`, `vel`), live state is `18,752 B` (half of two independent scalar graphs).
+/// For `S = 2` (`pos`, `vel`), live state is `19,808 B` (half of two independent scalar graphs).
 pub struct WorldModel<const S: usize> {
     pub graph: Box<Graph>,
 }

@@ -44,7 +44,7 @@ cargo run --release -- chat --load reasoning_brain.mcrp --save reasoning_brain.m
 # Split-Brain mode: attach a local llama-server / Ollama voice box over HTTP
 cargo run --release -- chat --llm http://127.0.0.1:8080 --model local --load reasoning_brain.mcrp
 ```
-- **Multi-Output Shared-Trunk & Active `H=3` World-Model Planning Suite (`18.8 KB`, 1 CPU core, `< 20 ms`)**:
+- **Multi-Output Shared-Trunk & Active `H=3` World-Model Planning Suite (`19.8 KB`, 1 CPU core, `< 20 ms`)**:
 ```bash
 cargo run --release -- plan
 ```
@@ -69,10 +69,11 @@ cargo run --release -- inspect --load reasoning_brain.mcrp
 ```bash
 cargo run --release -- serve --recurrent --load reasoning_brain.mcrp --save reasoning_brain.mcrp
 ```
-- **Stream Any Numeric CSV / Univariate Time-Series (UTF-8 BOM safe; `--head-dim <1..=4>`, `--missing skip|hold|mean`, `--recurrent` supported)**:
+- **Stream Any Numeric CSV / Univariate Time-Series (UTF-8 BOM safe; `--head-dim <1..=4>`, `--raw-dim <9..=32>` wide raw encoder, `--missing skip|hold|mean`, `--recurrent` supported)**:
 ```bash
 cargo run --release -- stream --file data.csv --lags 4 --recurrent --save state.mcrp
 cargo run --release -- stream --file sensors.csv --head-dim 2 --missing hold --save multi.mcrp
+cargo run --release -- stream --file wide12.csv --raw-dim 12 --missing hold --save wide.mcrp
 ```
 - **Thin Zero-Dependency Python Client (`morphcore_client.py`, stdlib only)**:
 ```bash
@@ -88,7 +89,7 @@ with connect(recurrent=True) as mc:
 
 ## 🧠 Architecture & Measured Results
 
-MorphCore is an L1-cache-resident (**~18.8 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory and shared-trunk multi-output heads (`K <= 4`) combining:
+MorphCore is an L1-cache-resident (**~19.8 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory and shared-trunk multi-output heads (`K <= 4`) combining:
 - **Online Welford Input/Target Normalization** (`OnlineScaler`) so arbitrary unscaled streams stay bounded.
 - **Paired Linear Backbone + Sparse Top-K Plastic Specialists** (`Linear`, `Abs`, `TanhLut`, `Product`, `Threshold` up to depth-2 DAG).
 - **Jacobi Reverse-Topological Autostep** (`f64` traces + exact `f64::exp()`, `f32` weights, NaN/Inf firewall).
@@ -114,10 +115,10 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | Telemetry Task | Metric | **`morphcore`** | Best normalized linear | `Alt` |
 | :--- | :---: | :---: | :---: | :---: |
 | `1-drift-sensor-missing` (4% missing, 2% spikes, drift, regime shift) | MSE | **0.7361** | 0.8224 | 1.0831 (`flat-moe`) |
-| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `18,752 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `37,504 B`) |
+| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `19,808 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `39,616 B`) |
 | `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **4.1061** | 4.4974 (AR(4)) | 6.2020 (persistence) |
 
-*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `18,752 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`37,504 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
+*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `19,808 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`39,616 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
 ### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets, ~5 ms)
 
@@ -130,6 +131,21 @@ Protocol: every model predicts then updates online on every row, but MSE is scor
 | `3-sunspots-lag8` (301 / 241) | 752.6 | 424.2 | 432.6 | 401.8 | **336.5** | 643.7 (persist) | 3 |
 
 **Honest verdict:** MorphCore beats both normalized linear baselines and the mean floor on `diabetes-8`, but loses to online RLS/MLP there. On both lagged time series it loses to NLMS/RLS/MLP and even to the persistence floor (the 3 sunspots mutations are mostly spurious and are later recycled). This is exactly the evidence the plan required before investing in a wider input encoder: the 8-D core is not the bottleneck on ≤8-feature real data — the online linear/robust learner and mutation gating are.
+
+### 🧬 Wide Raw-Input Encoder (`P8`, opt-in for >8 raw features, `19,808 B`)
+
+Hard-coded `D = 8` input width was lifted for real schemas without touching any 8-wide benchmark:
+- **Boundary hardening (M1):** `MAX_RAW_IN = 32`; `stream`/`serve`/`chat` reject wider inputs with explicit `Why/Fix` errors instead of silently truncating (stream exits 2; `parse_row_into` counts true CSV columns into a 36-float stack buffer).
+- **Real-data validation (M2):** `morphcore realdata` runs three vendored public datasets against zero-dep baselines (`std-nlms`, `std-reset-nlms`, `online-rls`, `online-mlp`, floor) with a 20% burn-in. Results above: MorphCore wins `diabetes-8` over both NLMS baselines and the mean floor but loses to RLS/MLP; on `co2-lag4` and `sunspots-lag8` it loses to NLMS/RLS/MLP and persistence. Tested learner tweaks (higher `G_MAX`, backbone alpha floor, softer/disabled/rolled-back CUSUM reset, adaptive clip, detector EMA, delayed mutations) all regressed synthetic suites and were reverted — the 8-D learner's robustness trade-off stands, and the encoder was scoped as **input capacity** rather than an accuracy fix.
+- **Wide encoder (M3):** `Graph::new_raw(seed, raw_dim)` (9..=32) stores per-column Welford stats and EWMA relevance moments, selects the top `D = 8` raw columns by `|corr(raw_i, y)|` once at 24 observations (before any structural mutation is allowed), resets the backbone/ring on mapping change, and exposes `predict_raw`/`update_raw`. Inactive when `raw_dim <= D` (all existing suites verified bit-identical, `0.0000` MSE diff).
+- **Exposed via:** `stream --raw-dim K` (CSV with `K` features + targets; `--lags`/`--head-dim > 1` rejected), `inspect` text/JSON (`raw_dim`, `raw_encoder_active`, `raw_selected`, `raw_sel`). Snapshot magic `MCRP0005`; `size_of::<Graph>() = 19,808 B` (4,768 B under the 24 KB L1 cap).
+
+| Wide encoder probe (12 raw features, only cols 9 & 11 informative) | Value |
+| :--- | :---: |
+| Selected columns after 24 observations | `[9, 11, 5, 3, 0, 7, 2, 4]` (includes both informative) |
+| Post-selection online MSE (300 rows, last 200) | `< 0.12` vs `~1.05` zero baseline (test #55) |
+| `stream --raw-dim 12` on 13-col CSV (200 rows) | `rows=200 mse=0.324` (includes 24-obs warmup); reload second pass `mse=0.00009` |
+| Default graph on 13-col CSV / `--lags` / `--head-dim 2` | exit 2 with clear Why/Fix errors |
 
 ### 🧪 Telemetry Mutation Robustness (`P7`)
 
@@ -156,7 +172,7 @@ Seed-averaged swarm evaluation exposed two feature-discovery weaknesses on noisy
 | Phase1 MSE | 0.0139 | **0.0003** |
 | Post-Flip MSE | 0.0089 | **0.0011** |
 | Linear / Zero-Action MPC Post-Flip MSE | 16.0000 | 16.0000 |
-| World-model live state | 37,504 B (`2 × Graph`) | **18,752 B** (`1 × Graph`) |
+| World-model live state | 39,616 B (`2 × Graph`) | **19,808 B** (`1 × Graph`) |
 | Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
 
 ### 🛡️ Physics World-Model Seed Robustness (`P6`)
@@ -195,7 +211,7 @@ Swarm evaluation exposed seed-dependent failures in shifting-physics control (16
 ### 🧩 Episodic Memory Correctness & Multi-Seed Robustness (`Pillar #5`)
 
 Two general fixes hardened recurrent working memory across seeds:
-- **Episode-boundary-aware offline rolls:** `Graph` records a 64-bit `ring_ep_start` / `probe_ep_start` mask when `reset_episode_state()` precedes a pushed sample, and all evolver rolls (`analyze_residuals`, `warmup_train_slice`, `eval_heldout_mse`, pre-train snapshots) reset persistent `z` at those boundaries. Previously offline rolls carried `z` across independent episodes, so latent feature discovery and the held-out gate evaluated the wrong state trajectory (`+24 B` state: `18,728 → 18,752 B`, snapshot `MCRP0004`).
+- **Episode-boundary-aware offline rolls:** `Graph` records a 64-bit `ring_ep_start` / `probe_ep_start` mask when `reset_episode_state()` precedes a pushed sample, and all evolver rolls (`analyze_residuals`, `warmup_train_slice`, `eval_heldout_mse`, pre-train snapshots) reset persistent `z` at those boundaries. Previously offline rolls carried `z` across independent episodes, so latent feature discovery and the held-out gate evaluated the wrong state trajectory (`+24 B` state at that time: `18,728 → 18,752 B`, snapshot `MCRP0004`; current layout `19,808 B`, snapshot `MCRP0005`).
 - **Anti-dead-gate floor (`0.03`):** gated latent registers now clamp `gate ∈ [0.03, 0.97]`, preventing the `g(1-g)` vanishing-gradient trap where a register closes permanently before discovering a temporal cue.
 
 | Multi-seed metric (cue recall `QueryMSE`, lower is better) | Before | **After** |

@@ -114,14 +114,24 @@ pub fn run_stream_with_policy<R: BufRead>(
     policy: MissingPolicy,
 ) -> std::io::Result<StreamSummary> {
     let t0 = Instant::now();
+    let wide_rd = (graph.raw_dim as usize).clamp(D, MAX_RAW_IN);
+    let wide = wide_rd > D;
     let lag_k = lags.min(D);
+    if wide && lag_k > 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "--lags cannot be combined with a wide raw encoder (raw_dim={wide_rd}).\nWhy: lag windows are univariate 8-wide features.\nFix: omit --lags or omit --raw-dim."
+            ),
+        ));
+    }
     let mut lag_buf = [0.0f32; D];
     let mut lag_filled = 0usize;
     let mut last_series: Option<f32> = None;
     let mut series_sum = 0.0f64;
     let mut series_n = 0u64;
-    let mut last_x = [0.0f32; D];
-    let mut x_seen = [false; D];
+    let mut last_x = [0.0f32; MAX_RAW_IN];
+    let mut x_seen = [false; MAX_RAW_IN];
 
     let mut rows = 0u64;
     let mut skipped_bad = 0u64;
@@ -199,7 +209,16 @@ pub fn run_stream_with_policy<R: BufRead>(
         }
 
         let k = (graph.head_dim as usize).clamp(1, MAX_HEADS);
-        let expected = D + k;
+        if wide && k > 1 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "wide raw encoder (raw_dim={wide_rd}) supports scalar graphs only (head_dim={k} is multi-head).\nWhy: the wide encoder is a single-output input stage.\nFix: use a scalar graph (omit --head-dim)."
+                ),
+            ));
+        }
+        let feat_cols = if wide { wide_rd } else { D };
+        let expected = feat_cols + k;
         if got < expected {
             skipped_bad += 1;
             continue;
@@ -208,18 +227,23 @@ pub fn run_stream_with_policy<R: BufRead>(
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!(
-                    "CSV row has {got} columns but this graph expects {D} feature column(s) + {k} target column(s) = {expected}.\nWhy: MorphCore consumes exactly D={D} normalized features; wider raw input needs an encoder (not yet attached).\nFix: pass {expected} columns per row, or use `--lags <K>` for a univariate series."
+                    "CSV row has {got} columns but this graph expects {feat_cols} feature column(s) + {k} target column(s) = {expected}.\nWhy: this graph consumes {feat_cols} raw input column(s){}\nFix: pass {expected} columns per row, use `--raw-dim <9..={MAX_RAW_IN}>` for wider inputs, or use `--lags <K>` for a univariate series.",
+                    if wide {
+                        " via its wide raw encoder"
+                    } else {
+                        " (D=8); wider raw input needs `--raw-dim`"
+                    }
                 ),
             ));
         }
-        let mut x = [0.0f32; D];
+        let mut xf = [0.0f32; MAX_RAW_IN];
         let mut y_vec = [0.0f32; MAX_HEADS];
         let mut target_missing = false;
-        for i in 0..D {
-            x[i] = parsed[i];
+        for i in 0..feat_cols {
+            xf[i] = parsed[i];
         }
         for h in 0..k {
-            y_vec[h] = parsed[D + h];
+            y_vec[h] = parsed[feat_cols + h];
             if !y_vec[h].is_finite() {
                 target_missing = true;
             }
@@ -230,9 +254,9 @@ pub fn run_stream_with_policy<R: BufRead>(
         }
         let mut imputed_cells = 0u64;
         let mut skip_row = false;
-        for i in 0..D {
-            if x[i].is_finite() {
-                last_x[i] = x[i];
+        for i in 0..feat_cols {
+            if xf[i].is_finite() {
+                last_x[i] = xf[i];
                 x_seen[i] = true;
             } else {
                 match policy {
@@ -241,8 +265,14 @@ pub fn run_stream_with_policy<R: BufRead>(
                         break;
                     }
                     MissingPolicy::Hold => {
-                        x[i] = if x_seen[i] {
+                        xf[i] = if x_seen[i] {
                             last_x[i]
+                        } else if wide {
+                            if graph.raw_count > 0 {
+                                graph.raw_mu[i] as f32
+                            } else {
+                                0.0
+                            }
                         } else if graph.scaler.count > 0 {
                             graph.scaler.mu_x[i] as f32
                         } else {
@@ -251,7 +281,13 @@ pub fn run_stream_with_policy<R: BufRead>(
                         imputed_cells += 1;
                     }
                     MissingPolicy::Mean => {
-                        x[i] = if graph.scaler.count > 0 {
+                        xf[i] = if wide {
+                            if graph.raw_count > 0 {
+                                graph.raw_mu[i] as f32
+                            } else {
+                                0.0
+                            }
+                        } else if graph.scaler.count > 0 {
                             graph.scaler.mu_x[i] as f32
                         } else {
                             0.0
@@ -267,7 +303,15 @@ pub fn run_stream_with_policy<R: BufRead>(
         }
         missing_imputed += imputed_cells;
 
-        if k > 1 {
+        if wide {
+            let y = y_vec[0];
+            let y_hat = graph.predict_raw(&xf[..wide_rd], wide_rd);
+            let err = (y - y_hat) as f64;
+            se_sum += err * err;
+            graph.update_raw(&xf[..wide_rd], wide_rd, y);
+        } else if k > 1 {
+            let mut x = [0.0f32; D];
+            x.copy_from_slice(&xf[..D]);
             let y_hat = graph.predict_multi(&x);
             let mut mse = 0.0f64;
             for h in 0..k {
@@ -277,6 +321,8 @@ pub fn run_stream_with_policy<R: BufRead>(
             se_sum += mse / (k as f64);
             graph.update_multi(&x, &y_vec);
         } else {
+            let mut x = [0.0f32; D];
+            x.copy_from_slice(&xf[..D]);
             let y = y_vec[0];
             let y_hat = graph.predict(&x);
             let err = (y - y_hat) as f64;

@@ -1406,7 +1406,7 @@ fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
     v1_bytes[0..8].copy_from_slice(b"MCRP0001");
     std::fs::write(&bad, &v1_bytes).unwrap();
     let err = load_snapshot(&bad).unwrap_err();
-    assert!(err.contains("MCRP0004"), "Expected v4 magic error, got: {err}");
+    assert!(err.contains("MCRP0005"), "Expected v5 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&bad);
@@ -1607,9 +1607,9 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
     use morphcore::MAX_HEADS;
 
-    // 1. Exact L1-cache-resident struct layout pinned by v4 audit.
+    // 1. Exact L1-cache-resident struct layout pinned by v5 audit.
     assert_eq!(core::mem::size_of::<RingSample>(), 48);
-    assert_eq!(core::mem::size_of::<Graph>(), 18_752);
+    assert_eq!(core::mem::size_of::<Graph>(), 19_808);
     assert!(core::mem::size_of::<Graph>() <= 24_576);
 
     // 2. Scalar Graph::new leaves head_dim==1, head_w zeroed, and g.rng pristine.
@@ -1639,12 +1639,12 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
         assert_eq!(g_multi.head_w[h][slot], 0.0);
     }
 
-    // 5. MCRP0004 round-trip persists multi-head state and rejects legacy MCRP0002.
+    // 5. MCRP0005 round-trip persists multi-head state and rejects legacy MCRP0002.
     let dir = std::env::temp_dir().join("morphcore_p2_m1_snap");
     let _ = std::fs::create_dir_all(&dir);
-    let snap = dir.join("multi_v4.mcrp");
-    save_snapshot_atomic(&g_multi, &snap).expect("save v4");
-    let loaded = load_snapshot(&snap).expect("load v4");
+    let snap = dir.join("multi_v5.mcrp");
+    save_snapshot_atomic(&g_multi, &snap).expect("save v5");
+    let loaded = load_snapshot(&snap).expect("load v5");
     assert_eq!(loaded.head_dim, 4);
     assert_eq!(loaded.head_w, g_multi.head_w);
 
@@ -1653,7 +1653,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     v2_bytes[0..8].copy_from_slice(b"MCRP0002");
     std::fs::write(&old_v2, &v2_bytes).unwrap();
     let err = load_snapshot(&old_v2).unwrap_err();
-    assert!(err.contains("MCRP0004"), "Expected v4 magic error, got: {err}");
+    assert!(err.contains("MCRP0005"), "Expected v5 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&old_v2);
@@ -2059,8 +2059,8 @@ fn p3_m3_telemetry_suite_and_multi_head_cold_start_guard() {
         reports[1].morphcore_metric,
         reports[1].ablation_metric
     );
-    assert_eq!(core::mem::size_of::<Graph>(), 18_752);
-    assert_eq!(2 * core::mem::size_of::<Graph>(), 37_504);
+    assert_eq!(core::mem::size_of::<Graph>(), 19_808);
+    assert_eq!(2 * core::mem::size_of::<Graph>(), 39_616);
 
     // Task 3: lagged nonlinear-drift series beats scale-normalized AR(4) linear + persistence.
     assert!(
@@ -2096,8 +2096,8 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
     let mut wm = WorldModel::<2>::new(0x5EED_CAFE);
     assert_eq!(wm.graph.head_dim, 2);
     assert_eq!(wm.state_bytes(), core::mem::size_of::<Graph>());
-    assert_eq!(wm.state_bytes(), 18_752);
-    assert_eq!(wm.state_bytes() * 2, 37_504);
+    assert_eq!(wm.state_bytes(), 19_808);
+    assert_eq!(wm.state_bytes() * 2, 39_616);
 
     // 3. Cold-start multi-head predictions are the zero prior mean and stay finite after updates.
     let (fresh, unc0) = wm.predict_next(&[1.0, 0.0], 0.5);
@@ -2117,7 +2117,7 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
 
     // 4. Action-sequence DFS MPC cuts Phase1 and Post-Flip MSE by >10x / >20x at half state.
     let r = run_physics_flip_benchmark(0x5EED_CAFE);
-    assert_eq!(r.state_bytes, 18_752);
+    assert_eq!(r.state_bytes, 19_808);
     assert!(
         r.morphcore_phase1_mse < 0.005,
         "Phase1 MSE {:.4} (expected ~0.0003)",
@@ -2455,7 +2455,7 @@ fn p6_m1_world_multiseed_robustness_and_collinear_product_guard() {
         "default Post-Flip MSE {:.4} (expected ~0.0011)",
         d.morphcore_postflip_mse
     );
-    assert_eq!(d.state_bytes, 18_752);
+    assert_eq!(d.state_bytes, 19_808);
 
     // 2. Seeds that used to lock into a saturated wall via a spurious collinear
     //    `Product(Raw(4), Raw(4))` mutation (action^2 over a two-level action window)
@@ -2724,8 +2724,108 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
     assert!(mse(s, "morphcore") > mse(s, "online-mlp"));
     assert!(mse(s, "morphcore") > mse(s, "persist"));
 
-    // Baselines are tiny relative to the 18,752 B Graph.
+    // Baselines are tiny relative to the 19,808 B Graph.
     assert!(OnlineMlpBaseline::default().state_bytes() < 2_048);
     assert!(OnlineRlsBaseline::default().state_bytes() < 1_024);
     assert!(total_us < 50_000, "realdata suite took {total_us} us");
+}
+#[test]
+fn p8_m3_wide_raw_encoder_online_relevance_selection() {
+    use morphcore::graph::Graph;
+    use morphcore::prng::SplitMix64;
+    use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+    use morphcore::stream::{run_stream, run_stream_with_policy, MissingPolicy};
+    use morphcore::{D, MAX_RAW_IN};
+    use std::io::Cursor;
+
+    // 1. Default and <=D graphs stay on the exact legacy 8-wide path.
+    assert!(!Graph::new(1).raw_encoder_active());
+    assert!(!Graph::new_raw(1, D).raw_encoder_active());
+    assert_eq!(Graph::new_raw(1, MAX_RAW_IN + 100).raw_dim as usize, MAX_RAW_IN);
+
+    // 2. 12 raw features: only columns 9 and 11 are informative; columns 0..8 are noise.
+    let mut g = Graph::new_raw(0xABCD, 12);
+    assert!(g.raw_encoder_active());
+    assert_eq!(g.raw_dim, 12);
+    assert_eq!(g.raw_sel, [0, 1, 2, 3, 4, 5, 6, 7]);
+    let mut rng = SplitMix64::new(0x55AA);
+    let mut x = [0.0f32; 12];
+    let (mut se_mc, mut se_zero, mut n_eval) = (0.0f64, 0.0f64, 0u64);
+    for t in 0..300usize {
+        for v in x.iter_mut() {
+            *v = rng.next_f32_signed();
+        }
+        let y = 1.4 * x[9] - 1.1 * x[11] + 0.05 * rng.next_f32_signed();
+        let y_hat = g.predict_raw(&x, 12);
+        if t >= 100 {
+            let e = (y - y_hat) as f64;
+            se_mc += e * e;
+            se_zero += (y as f64).powi(2);
+            n_eval += 1;
+        }
+        g.update_raw(&x, 12, y);
+    }
+    assert!(g.raw_selected, "selection must run at RAW_SELECT_AT");
+    assert!(
+        g.raw_sel.contains(&9) && g.raw_sel.contains(&11),
+        "encoder must select informative columns 9 and 11, got {:?}",
+        g.raw_sel
+    );
+    let mse_mc = se_mc / n_eval as f64;
+    let mse_zero = se_zero / n_eval as f64;
+    assert!(
+        mse_mc < 0.12 && mse_mc < 0.15 * mse_zero,
+        "wide encoder MSE {mse_mc:.4} vs zero baseline {mse_zero:.4}"
+    );
+
+    // 3. Wide CSV streaming through run_stream_with_policy (12 features + 1 target = 13 cols).
+    let mut csv = String::new();
+    let mut rng = SplitMix64::new(0x55BB);
+    for _ in 0..120usize {
+        let mut row = [0.0f32; 12];
+        for v in row.iter_mut() {
+            *v = rng.next_f32_signed();
+        }
+        let y = 1.2 * row[8] - 0.9 * row[10];
+        for v in row.iter() {
+            csv.push_str(&format!("{v:.5},"));
+        }
+        csv.push_str(&format!("{y:.5}\n"));
+    }
+    let mut gs = Graph::new_raw(0x1234, 12);
+    let summary = run_stream(&mut gs, Cursor::new(csv.as_bytes()), 0).unwrap();
+    assert_eq!(summary.rows, 120);
+    assert!(summary.mean_mse.is_finite());
+    assert!(summary.mean_mse < 0.40, "wide stream MSE {}", summary.mean_mse);
+    // Missing policy still works on wide rows (a NaN cell gets hold-imputed).
+    let mut csv_missing = csv.clone();
+    csv_missing.push_str("0.1,NaN,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,0.4,0.5,0.1\n");
+    let mut gm = Graph::new_raw(0x1234, 12);
+    let sm = run_stream_with_policy(
+        &mut gm,
+        Cursor::new(csv_missing.as_bytes()),
+        0,
+        MissingPolicy::Hold,
+    )
+    .unwrap();
+    assert_eq!(sm.rows, 121);
+    assert_eq!(sm.missing_imputed, 1);
+
+    // 4. Wide graphs reject lag mode with a clear InvalidData error.
+    let err = run_stream(&mut gm, Cursor::new(csv.as_bytes()), 4).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(err.to_string().contains("wide raw encoder"));
+
+    // 5. Snapshot MCRP0005 round-trips the encoder fields.
+    let dir = std::env::temp_dir().join("morphcore_p8_wide_snap");
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("wide.mcrp");
+    save_snapshot_atomic(&g, &snap).expect("save wide snapshot");
+    let loaded = load_snapshot(&snap).expect("load wide snapshot");
+    assert_eq!(loaded.raw_dim, 12);
+    assert_eq!(loaded.raw_sel, g.raw_sel);
+    assert_eq!(loaded.raw_count, g.raw_count);
+    assert!(loaded.raw_selected);
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_dir(&dir);
 }

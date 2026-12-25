@@ -1,5 +1,5 @@
 //! Pluggable execution backend boundary (PRINCIPLE-009).
-//! Today `CpuL1Backend` runs the `18,752 B` `#[repr(C)] Copy` `Graph` directly
+//! Today `CpuL1Backend` runs the `19,808 B` `#[repr(C)] Copy` `Graph` directly
 //! inside CPU L1 cache; future batched GPU swarms/rollouts can implement
 //! `ReasoningBackend` behind `--features gpu` without touching `inspect`,
 //! `serve`, or `chat`.
@@ -21,7 +21,7 @@ pub trait ReasoningBackend {
 }
 
 /// Default single-core L1-cache-resident CPU backend (`Box<Graph>` keeps the
-/// `18,752 B` state off thread stacks).
+/// `19,808 B` state off thread stacks).
 pub struct CpuL1Backend {
     graph: Box<Graph>,
 }

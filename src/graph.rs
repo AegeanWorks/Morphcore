@@ -4,7 +4,7 @@ use crate::prng::SplitMix64;
 use crate::scaler::OnlineScaler;
 use crate::{
     ALPHA_FLOOR_YOUNG, D, EXTRA_HEADS, FANIN, LATENT_DIM, LATENT_IN, MAX_EDGES, MAX_HEADS,
-    MAX_NODES, PROBE_RING_CAP, RING_CAP, SKILL_BANK_CAP,
+    MAX_NODES, MAX_RAW_IN, PROBE_RING_CAP, RING_CAP, SKILL_BANK_CAP,
 };
 
 /// Number of paired linear backbone nodes covering all `D = 8` raw features (`4 × 2 = 8`).
@@ -247,6 +247,18 @@ pub struct Graph {
     pub head_mu_y: [f64; EXTRA_HEADS],
     pub head_m2_y: [f64; EXTRA_HEADS],
     pub head_err_ema: [f64; EXTRA_HEADS],
+    // Opt-in wide raw-input encoder (inactive while `raw_dim == D`): Welford stats,
+    // EWMA relevance moments, and a one-shot slot->raw-column selection chosen before
+    // the first structural mutation is allowed.
+    pub raw_dim: u8,
+    pub raw_count: u32,
+    pub raw_mu: [f64; MAX_RAW_IN],
+    pub raw_m2: [f64; MAX_RAW_IN],
+    pub raw_cov: [f64; MAX_RAW_IN],
+    pub raw_var: [f64; MAX_RAW_IN],
+    pub raw_y_var: f64,
+    pub raw_sel: [u8; D],
+    pub raw_selected: bool,
 }
 
 // Compile-time L1-cache guarantee (<= 24,576 bytes).
@@ -302,6 +314,15 @@ impl Graph {
             head_mu_y: [0.0; EXTRA_HEADS],
             head_m2_y: [0.0; EXTRA_HEADS],
             head_err_ema: [0.0; EXTRA_HEADS],
+            raw_dim: D as u8,
+            raw_count: 0,
+            raw_mu: [0.0; MAX_RAW_IN],
+            raw_m2: [0.0; MAX_RAW_IN],
+            raw_cov: [0.0; MAX_RAW_IN],
+            raw_var: [0.0; MAX_RAW_IN],
+            raw_y_var: 0.0,
+            raw_sel: [0, 1, 2, 3, 4, 5, 6, 7],
+            raw_selected: false,
         };
 
         // Symmetry-breaking SplitMix64 init for recurrent drive/gate weights (prevents z===0 deadlock).
@@ -346,6 +367,19 @@ impl Graph {
     pub fn new_recurrent(seed: u64) -> Self {
         let mut g = Self::new(seed);
         g.z_enabled = true;
+        g
+    }
+
+    /// Cold-start scalar `Graph` with the wide raw-input encoder enabled when
+    /// `raw_dim > D` (`raw_dim` clamped to `D..=MAX_RAW_IN`; `<= D` stays the exact
+    /// legacy 8-wide path). Uses `predict_raw`/`update_raw` for wide streams.
+    pub fn new_raw(seed: u64, raw_dim: usize) -> Self {
+        let mut g = Self::new(seed);
+        let rd = raw_dim.clamp(D, MAX_RAW_IN);
+        g.raw_dim = rd as u8;
+        for j in 0..D {
+            g.raw_sel[j] = j as u8;
+        }
         g
     }
 

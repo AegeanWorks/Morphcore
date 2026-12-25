@@ -25,7 +25,7 @@ pub struct TelemetryTaskReport {
     pub baseline_metric: f64,
     /// Task-specific comparison:
     /// Task 1: same-capacity `FlatMoeBaseline` on z-scored inputs;
-    /// Task 2: 2x independent scalar `Graph`s (`37,504 B` vs shared `18,752 B`);
+    /// Task 2: 2x independent scalar `Graph`s (`39,616 B` vs shared `19,808 B`);
     /// Task 3: naive persistence `y_hat = y_{t-1}`.
     pub ablation_metric: f64,
     pub mutations: u32,
@@ -286,7 +286,7 @@ fn eval_two_linear_multi(xs: &[[f32; D]], ys: &[[f32; 2]], reset: bool) -> f64 {
 }
 
 /// 2. Coupled two-output sensor prediction sharing a nonlinear product (`z0 * z1`):
-///    1 shared K=2 `Graph` (`18,752 B`) vs 2 independent scalar `Graph`s (`37,504 B`)
+///    1 shared K=2 `Graph` (`19,808 B`) vs 2 independent scalar `Graph`s (`39,616 B`)
 ///    vs 2 scale-normalized linear heads.
 pub fn run_coupled_multi_sensor(seed: u64) -> TelemetryTaskReport {
     let t0 = Instant::now();

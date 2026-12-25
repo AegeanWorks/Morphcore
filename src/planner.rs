@@ -182,7 +182,7 @@ fn plan_linear_mpc(
 }
 
 /// 1. Coupled 2D Euler Physics + Unobserved Actuator Lag + Mid-Episode Actuator Flip.
-///    Single `18,752 B` recurrent multi-output `Graph` (`head_dim=3`, `H=3`) vs
+///    Single `19,808 B` recurrent multi-output `Graph` (`head_dim=3`, `H=3`) vs
 ///    `H=1` greedy MorphCore and 3-head Linear MPC (identical exploration schedule).
 fn run_coupled_2d_physics_flip(seed: u64) -> PlanTaskReport {
     let t0 = Instant::now();
