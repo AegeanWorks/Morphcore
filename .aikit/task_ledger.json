@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1798183013.08643,
+    "completed_head": "1ff733927c98c1cdfe039c2accab78037e7e0846",
+    "completed_tree": "81ce93701412bf09adce4955fb6a3edc57674183",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1798190184.92182,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "morphcore-parallel-swarm-v1",
     "updated_at": 1798182984.92182,
     "workspaces": [
@@ -17,25 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "[milestone 1/4] Added MAX_HEADS=4, RingSample.y_extra (48 B), symmetric head_w[4][32]+head_b[4] (exact Graph=18,728 B), new_multi/new_recurrent_multi, slot hygiene, MCRP0003 snapshot, 40/40 tests & 5/5 gates passed with 0.0000 scalar MSE diff.",
-      "files_affected": [],
-      "head": "e1da80aff315dbbc1ee77f1fa68a1e492dcab8a1",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-multi-output-planning-v1",
-      "timestamp": 1798132735.74902,
-      "timestamp_str": "2026-12-24 20:18:55",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -475,6 +459,23 @@
           "path": "projects/morphcore"
         }
       ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-parallel-swarm-v1' completed successfully.",
+      "head": "1ff733927c98c1cdfe039c2accab78037e7e0846",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-parallel-swarm-v1",
+      "timestamp": 1798183013.08643,
+      "timestamp_str": "2026-12-25 10:16:53"
     }
   ],
   "version": 1
