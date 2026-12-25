@@ -30,6 +30,8 @@ pub mod world;
 
 // Core geometry & arena capacity constants (L1-cache resident).
 pub const D: usize = 8;
+/// Maximum raw input width accepted by parsers (stack buffers are sized to this).
+pub const MAX_RAW_IN: usize = 32;
 pub const MAX_HEADS: usize = 4;
 pub const EXTRA_HEADS: usize = MAX_HEADS - 1;
 pub const LATENT_DIM: usize = 4;

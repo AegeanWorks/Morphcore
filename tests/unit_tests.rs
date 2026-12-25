@@ -2552,3 +2552,86 @@ fn p7_m1_telemetry_seed_robustness_with_huber_holdout_and_abs_corr() {
     assert!(suite[0].morphcore_metric < suite[0].baseline_metric);
     assert!(suite[2].morphcore_metric < suite[2].baseline_metric);
 }
+#[test]
+fn p8_m1_input_width_hardening_no_silent_truncation() {
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::chat::{parse_feature_vector, ChatSession};
+    use morphcore::graph::Graph;
+    use morphcore::inspect::FeatureSchema;
+    use morphcore::serve::{parse_json, ServeSession};
+    use morphcore::stream::run_stream;
+    use morphcore::MAX_RAW_IN;
+    use std::io::Cursor;
+
+    assert!(MAX_RAW_IN >= 32);
+
+    // 1. Stream: an 11-column row (10 features + 1 target) is rejected with a width error.
+    let mut wide = String::new();
+    for t in 0..40 {
+        let z = t as f32 * 0.1;
+        wide.push_str(&format!("{z},{z},{z},{z},{z},{z},{z},{z},{z},{z},{z}\n"));
+    }
+    let mut g = Graph::new(0x81);
+    let err = run_stream(&mut g, Cursor::new(wide.as_bytes()), 0).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    let msg = err.to_string();
+    assert!(
+        msg.contains("11 columns") && msg.contains("8 feature"),
+        "unexpected width error: {msg}"
+    );
+    assert_eq!(g.tick, 0, "must fail before training on misread rows");
+
+    // 2. Stream: 8 features + 1 target still parses unchanged.
+    let mut ok = String::new();
+    for t in 0..40 {
+        let z = t as f32 * 0.1;
+        ok.push_str(&format!("{z},{z},{z},{z},{z},{z},{z},{z},{z}\n"));
+    }
+    let mut g2 = Graph::new(0x82);
+    let s = run_stream(&mut g2, Cursor::new(ok.as_bytes()), 0).unwrap();
+    assert_eq!(s.rows, 40);
+
+    // 3. Serve: x arrays wider than D are rejected for predict/teach/teach_batch/bind.
+    let mut srv = ServeSession::new(CpuL1Backend::new(0x83));
+    let wide_x = "[1,2,3,4,5,6,7,8,9]";
+    let (pred_r, _) = srv.handle_line(&format!(r#"{{"op":"predict","x":{wide_x}}}"#));
+    assert!(pred_r.contains("\"ok\":false") && pred_r.contains("9 values"), "{pred_r}");
+    assert!(parse_json(&pred_r).is_ok(), "error reply must be valid JSON");
+    let (teach_r, _) = srv.handle_line(&format!(r#"{{"op":"teach","x":{wide_x},"y":0.5}}"#));
+    assert!(teach_r.contains("\"ok\":false") && teach_r.contains("9 values"), "{teach_r}");
+    let (batch_r, _) = srv.handle_line(
+        r#"{"op":"teach_batch","rows":[[1,2,3,4,5,6,7,8,9,0.5]]}"#,
+    );
+    assert!(
+        batch_r.contains("\"ok\":false") && batch_r.contains("9 feature values"),
+        "{batch_r}"
+    );
+    let (bind_r, _) = srv.handle_line(
+        r#"{"op":"bind","features":["a","b","c","d","e","f","g","h","i"],"target":"y"}"#,
+    );
+    assert!(
+        bind_r.contains("\"ok\":false") && bind_r.contains("9 feature names"),
+        "{bind_r}"
+    );
+    // Valid widths still work.
+    let (ok_r, _) = srv.handle_line(r#"{"op":"predict","x":[1,2,3,4,5,6,7,8]}"#);
+    assert!(ok_r.contains("\"ok\":true"), "{ok_r}");
+    let (ok_b, _) = srv.handle_line(
+        r#"{"op":"bind","features":["a","b","c","d","e","f","g","h"],"target":"y"}"#,
+    );
+    assert!(ok_b.contains("\"ok\":true"), "{ok_b}");
+
+    // 4. Chat: positional inputs with > D numbers are rejected, not truncated.
+    let schema = FeatureSchema::default_indexed();
+    assert!(parse_feature_vector("1 2 3 4 5 6 7 8", &schema).is_some());
+    assert!(parse_feature_vector("1 2 3 4 5 6 7 8 9", &schema).is_none());
+    let mut chat = ChatSession::new(CpuL1Backend::new(0x84));
+    let (teach_msg, _) = chat.handle_message("teach [1,2,3,4,5,6,7,8,9] -> 1.0");
+    assert!(teach_msg.contains("9 input numbers"), "{teach_msg}");
+    let (pred_msg, _) = chat.handle_message("predict [1,2,3,4,5,6,7,8,9]");
+    assert!(pred_msg.contains("9 input numbers"), "{pred_msg}");
+    let (bind_msg, _) = chat.handle_message("bind a, b, c, d, e, f, g, h, i -> y");
+    assert!(bind_msg.contains("9 feature names"), "{bind_msg}");
+    let (raw_msg, _) = chat.handle_message("[1,2,3,4,5,6,7,8,9]");
+    assert!(raw_msg.contains("9 input numbers"), "{raw_msg}");
+}

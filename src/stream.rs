@@ -6,7 +6,7 @@ use std::io::BufRead;
 use std::time::Instant;
 
 use crate::graph::Graph;
-use crate::{Predictor, D, MAX_HEADS};
+use crate::{Predictor, D, MAX_HEADS, MAX_RAW_IN};
 
 /// Policy for rows/cells containing missing markers (`NaN`, `NA`, `null`, `?`, empty).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -56,38 +56,37 @@ fn parse_cell(tok: &str) -> f32 {
 }
 
 /// Parse a CSV or whitespace-delimited line into `buf` (missing cells as `f32::NAN`),
-/// returning the number of logical columns parsed; `0` means an invalid/unparseable row.
-fn parse_row_into(line: &str, buf: &mut [f32; D + MAX_HEADS]) -> usize {
+/// returning the true number of logical columns parsed (even beyond `buf.len()`);
+/// `0` means an invalid/unparseable row.
+fn parse_row_into(line: &str, buf: &mut [f32; MAX_RAW_IN + MAX_HEADS]) -> usize {
     let trimmed = line.trim();
     if trimmed.is_empty() {
         return 0;
     }
     let mut count = 0usize;
+    let mut push = |tok: &str| -> bool {
+        let missing = is_missing_token(tok);
+        let v = parse_cell(tok);
+        if !missing && !v.is_finite() {
+            return false;
+        }
+        if count < buf.len() {
+            buf[count] = v;
+        }
+        count += 1;
+        true
+    };
     if trimmed.contains(',') {
         for tok in trimmed.split(',') {
-            if count >= buf.len() {
-                break;
-            }
-            let missing = is_missing_token(tok);
-            let v = parse_cell(tok);
-            if !missing && !v.is_finite() {
+            if !push(tok) {
                 return 0;
             }
-            buf[count] = v;
-            count += 1;
         }
     } else {
         for tok in trimmed.split_ascii_whitespace() {
-            if count >= buf.len() {
-                break;
-            }
-            let missing = is_missing_token(tok);
-            let v = parse_cell(tok);
-            if !missing && !v.is_finite() {
+            if !push(tok) {
                 return 0;
             }
-            buf[count] = v;
-            count += 1;
         }
     }
     count
@@ -104,8 +103,10 @@ pub fn run_stream<R: BufRead>(
     run_stream_with_policy(graph, reader, lags, MissingPolicy::Skip)
 }
 
-/// Stream with an explicit missing-value policy. When `lags == 0` and `graph.head_dim > 1`,
-/// each row is read as `D` features followed by `head_dim` targets and trained via `update_multi`.
+/// Stream with an explicit missing-value policy. When `lags == 0`, each row is read as
+/// `D` features followed by `head_dim` targets (trained via `update_multi` when
+/// `head_dim > 1`). Rows wider than `D + head_dim` return an `InvalidData` error instead
+/// of silently truncating extra columns.
 pub fn run_stream_with_policy<R: BufRead>(
     graph: &mut Graph,
     reader: R,
@@ -126,7 +127,7 @@ pub fn run_stream_with_policy<R: BufRead>(
     let mut skipped_bad = 0u64;
     let mut missing_imputed = 0u64;
     let mut se_sum = 0.0f64;
-    let mut parsed = [0.0f32; D + MAX_HEADS];
+    let mut parsed = [0.0f32; MAX_RAW_IN + MAX_HEADS];
 
     let mut line = String::new();
     let mut br = reader;
@@ -198,9 +199,18 @@ pub fn run_stream_with_policy<R: BufRead>(
         }
 
         let k = (graph.head_dim as usize).clamp(1, MAX_HEADS);
-        if got < D + k {
+        let expected = D + k;
+        if got < expected {
             skipped_bad += 1;
             continue;
+        }
+        if got > expected {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "CSV row has {got} columns but this graph expects {D} feature column(s) + {k} target column(s) = {expected}.\nWhy: MorphCore consumes exactly D={D} normalized features; wider raw input needs an encoder (not yet attached).\nFix: pass {expected} columns per row, or use `--lags <K>` for a univariate series."
+                ),
+            ));
         }
         let mut x = [0.0f32; D];
         let mut y_vec = [0.0f32; MAX_HEADS];

@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `51`
 - **Total Rust Public Functions**: `151`
-- **Total Rust Source Lines**: `10870`
+- **Total Rust Source Lines**: `10975`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`28` module(s))
@@ -87,7 +87,7 @@
 - **Types**: `ScenarioId`, `Sample`, `ModelScenarioResult`
 - **Functions**: `generate_stream`, `evaluate_model`, `run_full_suite_with_workers`, `run_full_suite`, `run_baselines_suite`
 
-### `src/chat.rs` (454 lines)
+### `src/chat.rs` (494 lines)
 > Offline zero-GPU conversational REPL (`morphcore chat`).
 - **Types**: `ChatSession`
 - **Functions**: `new`, `handle_message`, `parse_feature_vector`, `run_chat_loop`
@@ -120,7 +120,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
 
-### `src/lib.rs` (99 lines)
+### `src/lib.rs` (101 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -134,7 +134,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (915 lines)
+### `src/main.rs` (920 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -173,7 +173,7 @@
 - **Types**: `OnlineScaler`
 - **Functions**: `std_x`, `std_y`, `normalize_x`, `normalize_y`, `unscale_y`, `observe`
 
-### `src/serve.rs` (814 lines)
+### `src/serve.rs` (862 lines)
 > Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)
 - **Types**: `JsonVal`, `ServeSession`
 - **Functions**: `get`, `as_str`, `as_f64`, `as_arr`, `as_obj`, `parse_json`, `new`, `handle_line`, `run_serve`
@@ -182,7 +182,7 @@
 > CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
 - **Functions**: `save_snapshot_atomic`, `load_snapshot`
 
-### `src/stream.rs` (295 lines)
+### `src/stream.rs` (305 lines)
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
 - **Types**: `MissingPolicy`, `StreamSummary`
 - **Functions**: `run_stream`, `run_stream_with_policy`

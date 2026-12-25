@@ -165,6 +165,9 @@ impl<B: ReasoningBackend> ChatSession<B> {
         }
 
         // Fallback: if the user pasted raw numbers, treat it as a prediction query.
+        if let Some(msg) = positional_too_wide(trimmed, &self.schema) {
+            return (msg, false);
+        }
         if let Some(x) = parse_feature_vector(trimmed, &self.schema) {
             return (self.predict_and_narrate(&x), false);
         }
@@ -189,6 +192,15 @@ impl<B: ReasoningBackend> ChatSession<B> {
             .split(|c: char| c == ',' || c.is_ascii_whitespace())
             .filter(|s| !s.is_empty())
             .collect();
+        if names.len() > D {
+            return format!(
+                "Got {} feature names but this brain accepts at most D={} features.\nWhy: the graph input width is fixed at {} without an encoder.\nFix: bind at most {} names (extra input columns cannot be consumed yet).",
+                names.len(),
+                D,
+                D,
+                D
+            );
+        }
         self.schema.bind(&names, target_part);
         format!(
             "Bound schema: features=[{}] -> target='{}'.",
@@ -208,6 +220,9 @@ impl<B: ReasoningBackend> ChatSession<B> {
             return "To teach an example, give inputs and target, e.g. `teach [1, -1] -> -1` or `teach temp=30, humidity=80 -> 4.2`.".to_string();
         };
 
+        if let Some(msg) = positional_too_wide(x_part, &self.schema) {
+            return msg;
+        }
         let x = match parse_feature_vector(x_part, &self.schema) {
             Some(v) => v,
             None => return "Could not parse input features before '->'. Try `teach [1, -1, 0.5] -> -0.5`.".to_string(),
@@ -282,6 +297,9 @@ impl<B: ReasoningBackend> ChatSession<B> {
     }
 
     fn handle_predict(&mut self, input: &str) -> String {
+        if let Some(msg) = positional_too_wide(input, &self.schema) {
+            return msg;
+        }
         match parse_feature_vector(input, &self.schema) {
             Some(x) => self.predict_and_narrate(&x),
             None => "Give me numbers to predict on, e.g. `predict [1, -1, 0.5]` or `predict temp=30, humidity=80`.".to_string(),
@@ -353,8 +371,30 @@ impl<B: ReasoningBackend> ChatSession<B> {
     }
 }
 
+/// Return a clear error when positional input has more than `D` numbers (never truncate).
+fn positional_too_wide(text: &str, schema: &FeatureSchema) -> Option<String> {
+    let has_named = text
+        .split(|c: char| matches!(c, ',' | ';' | '[' | ']' | '(' | ')' | '{' | '}') || c.is_ascii_whitespace())
+        .any(|tok| {
+            tok.split_once('=')
+                .is_some_and(|(k, _)| schema.resolve_feature(k).is_some())
+        });
+    if has_named {
+        return None;
+    }
+    let n = extract_numbers(text).len();
+    if n > D {
+        Some(format!(
+            "Got {n} input numbers but this brain accepts at most D={D} features.\nWhy: the graph input width is fixed at {D} without an encoder.\nFix: pass at most {D} numbers (in x0..x7 order) or use named `feature=value` pairs."
+        ))
+    } else {
+        None
+    }
+}
+
 /// Parse either named `key=value` pairs (resolved via `schema`) or positional floats
-/// (auto-padded to `D = 8` with `0.0`).
+/// (auto-padded to `D = 8` with `0.0`). Returns `None` when more than `D` positional
+/// numbers are given (callers report the width error via `positional_too_wide`).
 pub fn parse_feature_vector(text: &str, schema: &FeatureSchema) -> Option<[f32; D]> {
     let mut x = [0.0f32; D];
     let mut named_hits = 0usize;
@@ -376,10 +416,10 @@ pub fn parse_feature_vector(text: &str, schema: &FeatureSchema) -> Option<[f32; 
     }
 
     let nums = extract_numbers(text);
-    if nums.is_empty() {
+    if nums.is_empty() || nums.len() > D {
         return None;
     }
-    for (i, &v) in nums.iter().take(D).enumerate() {
+    for (i, &v) in nums.iter().enumerate() {
         x[i] = v;
     }
     Some(x)

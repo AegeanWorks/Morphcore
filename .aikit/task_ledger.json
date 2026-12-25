@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1798229688.15414,
-    "completed_head": "d39ca1d76c559b17fb9c341ec91988124527708d",
-    "completed_tree": "7eb57a2d3b23d2285c42c57a4063946c260053e3",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798236887.68638,
+    "lease_until": 1798243010.56034,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "completed",
-    "task_id": "morphcore-telemetry-mutation-robustness-v1",
-    "updated_at": 1798229687.68638,
+    "status": "in_progress",
+    "task_id": "morphcore-realdata-encoder-v1",
+    "updated_at": 1798235810.56034,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,46 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 3/4] Verified all 47 tests and 5/5 AIKit gates; release benchmarks confirm world Phase1 0.0139->0.0013 (10.7x), Post-Flip 0.0089->0.0003 (29.7x), state 37,456->18,728 B (-50%), and exact 0.0000 MSE diff on bench/train/fsm/memory/plan/telemetry; Python self-test exits 0.",
-      "files_affected": [
-        "README.md",
-        ".aikit/codebase_map.md",
-        ".aikit/task_ledger.json"
-      ],
-      "head": "6fbcf2520b5256d041c2ef246798cfb49530438f",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-shared-world-planning-v1",
-      "timestamp": 1798157080.36447,
-      "timestamp_str": "2026-12-25 03:04:40",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-shared-world-planning-v1' completed successfully.",
-      "head": "6fbcf2520b5256d041c2ef246798cfb49530438f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-shared-world-planning-v1",
-      "timestamp": 1798157080.73623,
-      "timestamp_str": "2026-12-25 03:04:40"
-    },
     {
       "agent": "kilo",
       "description": "[1/4] M1: Zero-dependency deterministic parallel executor (src/parallel.rs, std::thread::scope ordered map) and --workers <N|auto> on bench/world/fsm/memory/plan/telemetry with bit-identical results. [2/4] M2: Multi-world parallel swarm suite (src/swarm.rs + morphcore swarm [--worlds K] [--workers N|auto]) aggregating mean/worst across K seeds for POMDP memory, telemetry, physics-flip control, and causal invariance. [3/4] M3: CLI help/error text, unknown-command list, README docs, and unit test #48 covering ordered parallelism + sequential/parallel equality + swarm aggregation. [4/4] M4: Before/after benchmarks (wall time + MSE invariance), 5/5 strict AIKit gates, ledger completion.",
@@ -476,6 +433,58 @@
       "task_id": "morphcore-telemetry-mutation-robustness-v1",
       "timestamp": 1798229688.15414,
       "timestamp_str": "2026-12-25 23:14:48"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/4] M1: Boundary hardening - MAX_RAW_IN=32, stream/serve/chat/teach_batch explicit width errors instead of silent truncation (stream InvalidData exit 2), unit test. [2/4] M2: Vendor license-clean small public datasets (provenance in ASSETS.md) and add morphcore realdata suite with zero-dep baselines (std-nlms, std-reset-nlms, online RLS, MLP, mean/persistence) + unit test. [3/4] M3: Evidence-gated input layer - fixed MAX_RAW_IN=32 RawInputScaler + online top-8 relevance selection inside Graph (~20.4 KB, snapshot MCRP0005, inspect raw_dim) if M2 shows wide-input need, else pivot to learner consistency. [4/4] M4: Integration, README, before/after benchmarks, 5/5 strict gates.",
+      "files_affected": [],
+      "head": "d0d93d3c7fbac59ba6f24fc3b8d8961568985700",
+      "impact_assessment": {
+        "benefits": "Removes silent data corruption at input boundaries with clear Why/Fix errors; adds transparent prequential real-data benchmarks with faithful baselines; decides the input-layer investment from measured evidence rather than assumptions; keeps every synthetic suite bit-identical.",
+        "mitigation": "Keep <=D behavior unchanged and verify 0.0000 MSE diff on bench/train/world/fsm/memory/plan/telemetry; add focused unit tests; run single-threaded test profile only to limit host load; document dataset licenses in ASSETS.md.",
+        "risks": "contract: stream returns InvalidData on rows wider than D+k, serve rejects x arrays > D and bind names > D, chat rejects > D positional numbers; dependency: zero new crates; concurrency: single-threaded deterministic; state: Graph layout unchanged in M1/M2 (18,752 B), only M3 may add encoder bytes.",
+        "why": "Verified in analysis: D=8 is hard-coded across Predictor, OnlineScaler, ring, centroids and backbone; stream/serve/chat silently truncate wider inputs (stream parse buffer is D+MAX_HEADS=12, serve .take(D)); no real-world (non-synthetic) validation suite or strong zero-dep linear/MLP baselines exist; real probes suggest MorphCore loses to linear/MLP on some <=8-feature real tasks, so the encoder must be evidence-gated."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "68e3a285b2a58aefc312fde7396de859cf721a8bcd57af0570a2fe6ee8a3c778",
+      "status": "in_progress",
+      "task_id": "morphcore-realdata-encoder-v1",
+      "timestamp": 1798235238.43594,
+      "timestamp_str": "2026-12-26 00:47:18",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/4] Input width hardening: MAX_RAW_IN=32 constant; stream parse_row_into counts true columns into a 36-float buffer and returns InvalidData (CLI exit 2) when a row has more than D+head_dim columns; serve rejects x arrays >D, bind >D names, teach_batch arrays >D features; chat rejects >D positional numbers/bind names; unit test #53 added (53/53 tests, 5/5 gates).",
+      "files_affected": [
+        "src/lib.rs",
+        "src/stream.rs",
+        "src/main.rs",
+        "src/serve.rs",
+        "src/chat.rs",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "d0d93d3c7fbac59ba6f24fc3b8d8961568985700",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-realdata-encoder-v1",
+      "timestamp": 1798235810.56034,
+      "timestamp_str": "2026-12-26 00:56:50",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
     }
   ],
   "version": 1

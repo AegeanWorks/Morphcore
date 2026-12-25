@@ -379,8 +379,13 @@ fn run_stream_cli(args: &[String]) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("Stream read failed: {e}\nWhy: I/O error while reading input.\nFix: verify input stream.");
-            1
+            if e.kind() == io::ErrorKind::InvalidData {
+                eprintln!("{e}");
+                2
+            } else {
+                eprintln!("Stream read failed: {e}\nWhy: I/O error while reading input.\nFix: verify input stream.");
+                1
+            }
         }
     }
 }

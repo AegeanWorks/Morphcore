@@ -272,13 +272,21 @@ fn err_json(msg: &str, fix: &str) -> String {
 /// Extract a `[f32; D]` vector from `"x": [...]` or `"features": {"name": val, ...}`
 /// using `schema`. Missing entries (`null`, omitted keys, short arrays) are represented
 /// as `f32::NAN` so callers can mean-impute or predict with mean-imputation.
+/// Arrays wider than `D` are rejected with an explicit error (no silent truncation).
 fn extract_x(obj: &JsonVal, schema: &FeatureSchema) -> Result<[f32; D], String> {
     let mut x = [f32::NAN; D];
     if let Some(arr) = obj.get("x").and_then(JsonVal::as_arr) {
         if arr.is_empty() {
             return Err("empty feature array 'x'".to_string());
         }
-        for (i, item) in arr.iter().take(D).enumerate() {
+        if arr.len() > D {
+            return Err(format!(
+                "'x' has {} values but this graph accepts at most D={} features",
+                arr.len(),
+                D
+            ));
+        }
+        for (i, item) in arr.iter().enumerate() {
             if *item == JsonVal::Null {
                 x[i] = f32::NAN;
                 continue;
@@ -419,7 +427,15 @@ impl<B: ReasoningBackend> ServeSession<B> {
             "predict" => {
                 let x = match extract_x(&val, &self.schema) {
                     Ok(x) => x,
-                    Err(e) => return (err_json(&e, "pass {\"op\":\"predict\",\"x\":[1.0,-1.0]}"), false),
+                    Err(e) => {
+                        return (
+                            err_json(
+                                &e,
+                                "pass at most D=8 finite numeric values in 'x' or a 'features' map",
+                            ),
+                            false,
+                        )
+                    }
                 };
                 let g = self.backend.graph();
                 let trace = explain_prediction(g, &x, &self.schema);
@@ -460,7 +476,15 @@ impl<B: ReasoningBackend> ServeSession<B> {
             "teach" => {
                 let x_raw = match extract_x(&val, &self.schema) {
                     Ok(x) => x,
-                    Err(e) => return (err_json(&e, "pass {\"op\":\"teach\",\"x\":[1.0,-1.0],\"y\":-1.0}"), false),
+                    Err(e) => {
+                        return (
+                            err_json(
+                                &e,
+                                "pass at most D=8 finite numeric values in 'x' or a 'features' map",
+                            ),
+                            false,
+                        )
+                    }
                 };
                 let k = (self.backend.graph().head_dim as usize).clamp(1, MAX_HEADS);
                 let y_vec = match parse_y_vec(val.get("y"), k) {
@@ -563,8 +587,19 @@ impl<B: ReasoningBackend> ServeSession<B> {
                         if arr.len() < 2 {
                             continue;
                         }
+                        let n_feat = arr.len() - 1;
+                        if n_feat > D {
+                            return (
+                                err_json(
+                                    &format!(
+                                        "teach_batch array row has {n_feat} feature values but this graph accepts at most D={D}"
+                                    ),
+                                    "pass rows with at most D=8 feature values followed by target(s)",
+                                ),
+                                false,
+                            );
+                        }
                         let mut xv = [f32::NAN; D];
-                        let n_feat = (arr.len() - 1).min(D);
                         let mut ok = true;
                         for (i, item) in arr.iter().take(n_feat).enumerate() {
                             if *item == JsonVal::Null {
@@ -644,11 +679,24 @@ impl<B: ReasoningBackend> ServeSession<B> {
             "bind" => {
                 let mut names: Vec<&str> = Vec::new();
                 if let Some(arr) = val.get("features").and_then(JsonVal::as_arr) {
-                    for item in arr.iter().take(D) {
+                    for item in arr.iter() {
                         if let Some(s) = item.as_str() {
                             names.push(s);
                         }
                     }
+                }
+                if names.len() > D {
+                    return (
+                        err_json(
+                            &format!(
+                                "bind has {} feature names but this graph accepts at most D={} features",
+                                names.len(),
+                                D
+                            ),
+                            "bind at most D=8 feature names",
+                        ),
+                        false,
+                    );
                 }
                 let target = val.get("target").and_then(JsonVal::as_str);
                 self.schema.bind(&names, target);
