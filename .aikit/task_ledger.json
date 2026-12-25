@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798196569.91723,
+    "lease_until": 1798196604.38358,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-episodic-memory-robustness-v1",
-    "updated_at": 1798189369.91723,
+    "updated_at": 1798189404.38358,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,34 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "continued_from": "antigravity:eb34c86e",
-      "description": "[milestone 4/4] Exposed multi-output protocol (head_dim + head_err_ema in inspect JSON/text, y_hat_vec + vector y + reset head_dim in serve, vector teach_batch) and made scalar Graph APIs delegate to head 0 on multi-head graphs; verified 43/43 tests, 5/5 gates, 18,728 B state, plan 12.30 ms, 0.0000 MSE diff on all scalar suites.",
-      "files_affected": [
-        "README.md",
-        "src/backend.rs",
-        "src/inspect.rs",
-        "src/learner.rs",
-        "src/serve.rs",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "72bf61d80f3dafe7d7f83251de18d3df9b165cf3",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-multi-output-planning-v1",
-      "timestamp": 1798136971.87126,
-      "timestamp_str": "2026-12-24 21:29:31",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "delivery": {
@@ -481,6 +453,33 @@
       "task_id": "morphcore-episodic-memory-robustness-v1",
       "timestamp": 1798189369.91723,
       "timestamp_str": "2026-12-25 12:02:49",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 2/3] Synced 18,752 B / 37,504 B state sizes across src comments (backend/planner/telemetry/world), llm_bridge 18.8 KB prompt, and README (sizes, Pillar #5 robustness table, refreshed parallel timings and train quick-ref).",
+      "files_affected": [
+        "README.md",
+        "src/backend.rs",
+        "src/llm_bridge.rs",
+        "src/planner.rs",
+        "src/telemetry.rs",
+        "src/world.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "930996f80b66c1721826b57f9aac793ee69cff81",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-episodic-memory-robustness-v1",
+      "timestamp": 1798189404.38358,
+      "timestamp_str": "2026-12-25 12:03:24",
       "workspaces": [
         {
           "name": "morphcore",

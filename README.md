@@ -15,12 +15,12 @@ L1-cache-resident, zero-dependency Rust self-reshaping compositional feature gra
 ```bash
 cargo test --quiet -- --test-threads=1
 ```
-- **Run Full Benchmark Suite (~10 ms single-core, ~4.3 ms with `--workers auto`; 7 scenarios × 5 models × 3 seeds)**:
+- **Run Full Benchmark Suite (~10.6 ms single-core, ~4.7 ms with `--workers auto`; 7 scenarios × 5 models × 3 seeds)**:
 ```bash
 cargo run --release -- bench
 cargo run --release -- bench --workers auto
 ```
-- **Train Pure Logic, Math & Coding Curriculum (~53 ms, 22,000 problems)**:
+- **Train Pure Logic, Math & Coding Curriculum (~26 ms, 22,000 problems)**:
 ```bash
 cargo run --release -- train --suite all --rounds 4 --samples 500 --save reasoning_brain.mcrp
 ```
@@ -44,7 +44,7 @@ cargo run --release -- chat --load reasoning_brain.mcrp --save reasoning_brain.m
 # Split-Brain mode: attach a local llama-server / Ollama voice box over HTTP
 cargo run --release -- chat --llm http://127.0.0.1:8080 --model local --load reasoning_brain.mcrp
 ```
-- **Multi-Output Shared-Trunk & Active `H=3` World-Model Planning Suite (`18.7 KB`, 1 CPU core, `< 20 ms`)**:
+- **Multi-Output Shared-Trunk & Active `H=3` World-Model Planning Suite (`18.8 KB`, 1 CPU core, `< 20 ms`)**:
 ```bash
 cargo run --release -- plan
 ```
@@ -54,7 +54,7 @@ cargo run --release -- telemetry
 ```
 - **Parallel Backend & Multi-World Swarm (`--workers <N|auto>` on every suite; K-seed robustness with mean/worst/best)**:
 ```bash
-cargo run --release -- swarm --worlds 8 --workers auto   # ~197 ms -> ~38 ms on 16 logical cores
+cargo run --release -- swarm --worlds 8 --workers auto   # ~179 ms -> ~34 ms on 16 logical cores
 cargo run --release -- telemetry --workers 4             # deterministic, bit-identical to single-core
 ```
 - **Inspect Live DAG Formulas & Skill Bank (`--json` supported)**:
@@ -84,7 +84,7 @@ with connect(recurrent=True) as mc:
 
 ## 🧠 Architecture & Measured Results
 
-MorphCore is an L1-cache-resident (**~18.7 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory and shared-trunk multi-output heads (`K <= 4`) combining:
+MorphCore is an L1-cache-resident (**~18.8 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory and shared-trunk multi-output heads (`K <= 4`) combining:
 - **Online Welford Input/Target Normalization** (`OnlineScaler`) so arbitrary unscaled streams stay bounded.
 - **Paired Linear Backbone + Sparse Top-K Plastic Specialists** (`Linear`, `Abs`, `TanhLut`, `Product`, `Threshold` up to depth-2 DAG).
 - **Jacobi Reverse-Topological Autostep** (`f64` traces + exact `f64::exp()`, `f32` weights, NaN/Inf firewall).
@@ -101,7 +101,7 @@ MorphCore is an L1-cache-resident (**~18.7 KB** live state, `<= 24 KB`) composit
 | `6-long-horizon-20` | 0.8565 | 0.5047 | 1.2630 | **0.4644** |
 | `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.4631** (`≤1` mut) |
 
-*Full 7-scenario × 5-model × 3-seed suite runs in **~10 ms** on 1 CPU core (0 GPU), or **~4.3 ms** with `--workers auto`; `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios** and beats every baseline (including `reset-nlms`) on `1-compositional-shift`, `5-revisit-transfer`, `6-long-horizon-20`, and `7-stationary-spikes`.*
+*Full 7-scenario × 5-model × 3-seed suite runs in **~10.6 ms** on 1 CPU core (0 GPU), or **~4.7 ms** with `--workers auto`; `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios** and beats every baseline (including `reset-nlms`) on `1-compositional-shift`, `5-revisit-transfer`, `6-long-horizon-20`, and `7-stationary-spikes`.*
 
 ### Real-World Telemetry (`morphcore telemetry`, unscaled sensors, 3 seeds, ~8 ms)
 
@@ -110,10 +110,10 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | Telemetry Task | Metric | **`morphcore`** | Best normalized linear | `Alt` |
 | :--- | :---: | :---: | :---: | :---: |
 | `1-drift-sensor-missing` (4% missing, 2% spikes, drift, regime shift) | MSE | **0.7361** | 0.8224 | 1.0831 (`flat-moe`) |
-| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `18,728 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `37,456 B`) |
+| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `18,752 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `37,504 B`) |
 | `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **4.1061** | 4.4974 (AR(4)) | 6.2020 (persistence) |
 
-*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `18,728 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`37,456 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
+*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `18,752 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`37,504 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
 ### Shared-Trunk Physics World Model & Action-Sequence MPC (`morphcore world`, ~5 ms)
 
@@ -124,7 +124,7 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | Phase1 MSE | 0.0139 | **0.0013** |
 | Post-Flip MSE | 0.0089 | **0.0003** |
 | Linear / Zero-Action MPC Post-Flip MSE | 16.0000 | 16.0000 |
-| World-model live state | 37,456 B (`2 × Graph`) | **18,728 B** (`1 × Graph`) |
+| World-model live state | 37,504 B (`2 × Graph`) | **18,752 B** (`1 × Graph`) |
 | Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
 
 ### ⚡ Parallel Backend & Multi-World Swarm (`Pillar #4`, zero external crates)
@@ -133,15 +133,30 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 
 | Workload (release, 3-run avg, 16 logical cores) | `--workers 1` | `--workers auto` | Speedup |
 | :--- | :---: | :---: | :---: |
-| `bench` (35 scenario-model runs) | 10.05 ms | **4.26 ms** | **2.4×** |
-| `plan` (3 tasks) | 6.23 ms | **2.98 ms** | **2.1×** |
-| `memory` (4 POMDP tasks) | 13.44 ms | **6.17 ms** | **2.2×** |
-| `telemetry` (3 tasks) | 7.65 ms | **5.92 ms** | **1.3×** |
-| `fsm` (3 tasks) | 1.07 ms | **0.88 ms** | **1.2×** |
-| `world` (2 tasks) | 5.63 ms | **5.71 ms** | 1.0× (physics task dominates) |
-| `swarm --worlds 8` (72 independent tasks, 1 vs 16 workers) | 197.71 ms | **37.13 ms** | **5.3×** |
+| `bench` (35 scenario-model runs) | 10.63 ms | **4.68 ms** | **2.3×** |
+| `plan` (3 tasks) | 6.37 ms | **3.17 ms** | **2.0×** |
+| `memory` (4 POMDP tasks) | 9.34 ms | **5.52 ms** | **1.7×** |
+| `telemetry` (3 tasks) | 7.55 ms | **6.01 ms** | **1.3×** |
+| `fsm` (3 tasks) | 1.10 ms | **0.89 ms** | **1.2×** |
+| `world` (2 tasks) | 5.59 ms | **5.63 ms** | 1.0× (physics task dominates) |
+| `swarm --worlds 8` (72 independent tasks, 1 vs 16 workers) | 178.64 ms | **33.73 ms** | **5.3×** |
 
-*Single-task-heavy suites (`world`, `telemetry`, `memory`) are bounded by their slowest single task (physics MPC ~5.4 ms, coupled multi-sensor ~4.8 ms, delayed-cue recall ~4.6 ms). `morphcore swarm --worlds 4` also exposes honest multi-seed variance: e.g. `memory:3-delayed-cue-recall` mean `0.4597` (worst `1.2641`, best `0.0291`) and `world:shifting-physics-flip` mean `0.0339` (worst `0.0603`, best `0.0020`) — the default single-seed suite runs on one world, while `swarm` quantifies worst-case behavior across seeds.*
+*Single-task-heavy suites (`world`, `telemetry`, `memory`) are bounded by their slowest single task (physics MPC ~5.4 ms, coupled multi-sensor ~4.8 ms, delayed-cue recall ~4.6 ms). `morphcore swarm` also exposes honest multi-seed variance — see the next section.*
+
+### 🧩 Episodic Memory Correctness & Multi-Seed Robustness (`Pillar #5`)
+
+Two general fixes hardened recurrent working memory across seeds:
+- **Episode-boundary-aware offline rolls:** `Graph` records a 64-bit `ring_ep_start` / `probe_ep_start` mask when `reset_episode_state()` precedes a pushed sample, and all evolver rolls (`analyze_residuals`, `warmup_train_slice`, `eval_heldout_mse`, pre-train snapshots) reset persistent `z` at those boundaries. Previously offline rolls carried `z` across independent episodes, so latent feature discovery and the held-out gate evaluated the wrong state trajectory (`+24 B` state: `18,728 → 18,752 B`, snapshot `MCRP0004`).
+- **Anti-dead-gate floor (`0.03`):** gated latent registers now clamp `gate ∈ [0.03, 0.97]`, preventing the `g(1-g)` vanishing-gradient trap where a register closes permanently before discovering a temporal cue.
+
+| Multi-seed metric (cue recall `QueryMSE`, lower is better) | Before | **After** |
+| :--- | :---: | :---: |
+| `swarm --worlds 16` mean / worst / >0.5 failures | 0.6135 / 1.2938 / 10/16 | **0.1437 / 0.2346 / 0/16** |
+| Independent 24-seed set mean / worst / >0.5 failures | 0.3029 / 1.3445 / 6/24 | **0.1106 / 0.4230 / 0/24** |
+| `swarm --worlds 16` velocity-hidden mean / worst | 0.0561 / 0.2176 | **0.0422 / 0.0686** |
+| Default single-seed suite (`memory`): XOR / Vel / Cue / Flip | 0.0017 / 0.0302 / 0.0211 / 0.0039 | 0.0017 / **0.0199** / 0.0936 / 0.0039 |
+
+*The default-seed `3-delayed-cue-recall` value (`0.0211 → 0.0936`) was a lucky draw: 10/16 seeds previously failed near chance (`~1.2` MSE). After the fix the worst seed is `0.2346` (4.3× better than chance) and the `world` / `bench` / `train` / `fsm` / `plan` / `telemetry` suites are bit-identical in MSE (`0.0000` diff). `swarm --worlds 4` now reports `memory:3-delayed-cue-recall` mean `0.1586` (worst `0.2346`, best `0.0916`) and `world:shifting-physics-flip` mean `0.0339` (worst `0.0603`, best `0.0020`).*
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
