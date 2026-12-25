@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798189424.59522,
+    "lease_until": 1798189441.07664,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-parallel-swarm-v1",
-    "updated_at": 1798182224.59522,
+    "updated_at": 1798182241.07664,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,23 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-branch-and-recurrent-cli-v1' completed successfully.",
-      "head": "f0010823a506d9d7b0e422938963db7461631351",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-branch-and-recurrent-cli-v1",
-      "timestamp": 1798128266.17723,
-      "timestamp_str": "2026-12-24 19:04:26"
-    },
     {
       "agent": "antigravity:eb34c86e",
       "description": "[1/4] M1: Add MAX_HEADS=4, RingSample.y_extra, symmetric head_w[4][32]+head_b[4], Graph::new_multi/new_recurrent_multi, MCRP0003 snapshot, size_of==18728 B. [2/4] M2: Decoupled-feature-energy multi-head Autostep learner, Stage-1 CUSUM readout decay, and multi-head evolver/ridge-init. [3/4] M3: Tree-shared A=3 H=3 stack DFS planner (src/planner.rs) and 3-task anti-gaming morphcore plan suite (<20 ms). [4/4] M4: Expose head_dim/head_err_ema/y_hat_vec in inspect & serve, update README, pass 5/5 strict gates.",
@@ -465,6 +448,29 @@
       "task_id": "morphcore-parallel-swarm-v1",
       "timestamp": 1798182224.59522,
       "timestamp_str": "2026-12-25 10:03:44",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 2/4] Normalized tests line endings, documented --workers <N|auto>, swarm suite, and measured parallel scaling table in README; verified 48/48 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md",
+        "tests/unit_tests.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "6460fc53807b1b7d0d4c01cb430bfa8b205f68e0",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-parallel-swarm-v1",
+      "timestamp": 1798182241.07664,
+      "timestamp_str": "2026-12-25 10:04:01",
       "workspaces": [
         {
           "name": "morphcore",

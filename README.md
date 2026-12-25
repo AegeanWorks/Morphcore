@@ -15,9 +15,10 @@ L1-cache-resident, zero-dependency Rust self-reshaping compositional feature gra
 ```bash
 cargo test --quiet -- --test-threads=1
 ```
-- **Run Full Benchmark Suite (~29 ms, 7 scenarios × 5 models × 3 seeds)**:
+- **Run Full Benchmark Suite (~10 ms single-core, ~4.3 ms with `--workers auto`; 7 scenarios × 5 models × 3 seeds)**:
 ```bash
 cargo run --release -- bench
+cargo run --release -- bench --workers auto
 ```
 - **Train Pure Logic, Math & Coding Curriculum (~53 ms, 22,000 problems)**:
 ```bash
@@ -50,6 +51,11 @@ cargo run --release -- plan
 - **Real-World Telemetry Validation Suite (~8 ms: drift/missing/spikes sensor fusion, coupled K=2 multi-sensor, nonlinear lag series)**:
 ```bash
 cargo run --release -- telemetry
+```
+- **Parallel Backend & Multi-World Swarm (`--workers <N|auto>` on every suite; K-seed robustness with mean/worst/best)**:
+```bash
+cargo run --release -- swarm --worlds 8 --workers auto   # ~197 ms -> ~38 ms on 16 logical cores
+cargo run --release -- telemetry --workers 4             # deterministic, bit-identical to single-core
 ```
 - **Inspect Live DAG Formulas & Skill Bank (`--json` supported)**:
 ```bash
@@ -120,6 +126,24 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | Linear / Zero-Action MPC Post-Flip MSE | 16.0000 | 16.0000 |
 | World-model live state | 37,456 B (`2 × Graph`) | **18,728 B** (`1 × Graph`) |
 | Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
+
+### ⚡ Parallel Backend & Multi-World Swarm (`Pillar #4`, zero external crates)
+
+`src/parallel.rs` provides a deterministic, order-preserving scoped-thread executor (`std::thread::scope` + atomic work queue) with no shared mutable state. Every benchmark suite accepts `--workers <N|auto>` (default `1` = single-core contract); results are **bit-identical** regardless of worker count. `morphcore swarm` fans out `worlds × 9` independent `(world, metric)` tasks (4 POMDP memory, 3 telemetry, physics-flip MPC, causal invariance) and reports mean / worst / best per metric across seeds.
+
+| Workload (release, 16 logical cores) | `--workers 1` | `--workers auto` | Speedup |
+| :--- | :---: | :---: | :---: |
+| `bench --workers auto` (35 scenario-model runs) | 9.90 ms | **4.32 ms** | **2.3×** |
+| `plan --workers auto` (3 tasks) | 6.22 ms | **2.91 ms** | **2.1×** |
+| `memory --workers auto` (4 POMDP tasks) | 9.34 ms | **6.13 ms** | **1.5×** |
+| `telemetry --workers auto` (3 tasks) | 7.58 ms | **5.86 ms** | **1.3×** |
+| `fsm --workers auto` (3 tasks) | 1.06 ms | **0.83 ms** | **1.3×** |
+| `world --workers auto` (2 tasks) | 6.12 ms | **5.58 ms** | **1.1×** |
+| `swarm --worlds 4` (36 independent tasks) | 109.16 ms | **21.72 ms** | **5.0×** |
+| `swarm --worlds 8` (72 independent tasks) | 197.40 ms | **38.34 ms** | **5.1×** |
+| `swarm --worlds 16` (144 independent tasks) | 415.65 ms | **63.43 ms** | **6.6×** |
+
+*Single-task-heavy suites (`world`, `telemetry`, `memory`) are bounded by their slowest single task (physics MPC ~5.4 ms, coupled multi-sensor ~4.8 ms, delayed-cue recall ~4.6 ms). `morphcore swarm --worlds 4` also exposes honest multi-seed variance: e.g. `memory:3-delayed-cue-recall` mean `0.4597` (worst `1.2641`, best `0.0291`) and `world:shifting-physics-flip` mean `0.0339` (worst `0.0603`, best `0.0020`) — the default single-seed suite runs on one world, while `swarm` quantifies worst-case behavior across seeds.*
 
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
