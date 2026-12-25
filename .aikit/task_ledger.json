@@ -1,14 +1,17 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1798200424.18214,
+    "completed_head": "214989e7bf06de93a6007fa68e1f73fa3c0d9d47",
+    "completed_tree": "4985f46e9066473bac801d5933e286b4dbfc22bf",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798207548.65489,
+    "lease_until": 1798207623.31635,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "morphcore-world-control-robustness-v1",
-    "updated_at": 1798200348.65489,
+    "updated_at": 1798200423.31635,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,56 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 3/4] Added scale-normalized StdNlmsBaseline/StdResetNlmsBaseline and real-world telemetry suite (morphcore telemetry: drift+missing+spikes sensor fusion 0.7361 vs 0.8224 linear/1.0831 flat-MoE; coupled K=2 multi-sensor 0.5926 vs 1.2135 2x linear at half state; nonlinear lag series 4.1061 vs 4.4974 linear/6.2020 persistence; 7.6 ms) plus multi-head cold-start zero-prior readout guard; 46/46 tests & 5/5 gates passed.",
-      "files_affected": [
-        "src/baselines.rs",
-        "src/lib.rs",
-        "src/main.rs",
-        "src/telemetry.rs",
-        "src/learner.rs",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "94d145922ea79c031f236ddb951132328740268e",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-real-world-telemetry-v1",
-      "timestamp": 1798145310.13743,
-      "timestamp_str": "2026-12-24 23:48:30",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 4/4] Added zero-dependency morphcore_client.py (stdlib JSONL client with bounded connect() cleanup + --self-test), documented telemetry suite, missing-value/head-dim stream+serve flags, and Python client in README; verified 46/46 tests, 5/5 gates, self-test exit 0, and before/after probes.",
-      "files_affected": [
-        "README.md",
-        "morphcore_client.py",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "435d269cd510559b901c4cdc7f5eabbe87a780fb",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-real-world-telemetry-v1",
-      "timestamp": 1798146378.04182,
-      "timestamp_str": "2026-12-25 00:06:18",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "delivery": {
@@ -485,6 +438,46 @@
           "path": "projects/morphcore"
         }
       ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 2/3] Verified before/after: bench/train/fsm/memory/plan/telemetry exact 0.0000 MSE diff; default world Phase1 0.0013->0.0003, Post-Flip 0.0003->0.0011, 8.81->5.97 ms; 128 fresh seeds Post-Flip mean 1.6449->0.0006, worst 16.0->0.0014, fails 21/128->0/128, Phase1 worst 11.9558->0.0022; swarm-16 world mean 1.1738->0.0007 (worst 16.0->0.0011); 51/51 tests; 5/5 gates.",
+      "files_affected": [
+        "README.md",
+        ".aikit/codebase_map.md",
+        ".aikit/task_ledger.json"
+      ],
+      "head": "214989e7bf06de93a6007fa68e1f73fa3c0d9d47",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-world-control-robustness-v1",
+      "timestamp": 1798200423.31635,
+      "timestamp_str": "2026-12-25 15:07:03",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-world-control-robustness-v1' completed successfully.",
+      "head": "214989e7bf06de93a6007fa68e1f73fa3c0d9d47",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-world-control-robustness-v1",
+      "timestamp": 1798200424.18214,
+      "timestamp_str": "2026-12-25 15:07:04"
     }
   ],
   "version": 1
