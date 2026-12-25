@@ -1,14 +1,17 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1798241380.73133,
+    "completed_head": "68c292dfde3aa617927d232d508a9efb14746564",
+    "completed_tree": "cdaed31842cbb2ceb612bc5af756804427f81adb",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798248366.08979,
+    "lease_until": 1798248580.41823,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "morphcore-realdata-encoder-v1",
-    "updated_at": 1798241166.08979,
+    "updated_at": 1798241380.41823,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,52 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 2/4] Normalized tests line endings, documented --workers <N|auto>, swarm suite, and measured parallel scaling table in README; verified 48/48 tests, 5/5 gates.",
-      "files_affected": [
-        "README.md",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "6460fc53807b1b7d0d4c01cb430bfa8b205f68e0",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-parallel-swarm-v1",
-      "timestamp": 1798182241.07664,
-      "timestamp_str": "2026-12-25 10:04:01",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 3/4] README parallel/swarm docs aligned with 3-run averages (bench 10.05->4.26 ms, plan 6.23->2.98 ms, memory 13.44->6.17 ms, telemetry 7.65->5.92 ms, swarm 8 worlds 197.71->37.13 ms); verified 0.0000 metric diff across all pre-existing suites, 48/48 tests, 5/5 gates, CLI error paths exit 2, Python client self-test exit 0.",
-      "files_affected": [
-        "README.md",
-        ".aikit/codebase_map.md",
-        ".aikit/task_ledger.json"
-      ],
-      "head": "883190cdfe1ea9bc34e736d7fe9c52c353f0fc5a",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-parallel-swarm-v1",
-      "timestamp": 1798182984.92182,
-      "timestamp_str": "2026-12-25 10:16:24",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "delivery": {
@@ -494,6 +451,45 @@
           "path": "projects/morphcore"
         }
       ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 4/4] Final verification: 55/55 tests, 5/5 strict AIKit gates (exit 0); 8-wide suites bit-identical before/after P8 (bench 35 rows, train 44 rows, world, fsm, memory, plan, telemetry, swarm 4) via summary probe; realdata suite 3 tasks 5.06 ms; wide encoder stream --raw-dim 12 selects cols [9,11,...] and saves/loads MCRP0005; Graph 19,808 B (4,768 B headroom); README synced with M1/M2/M3 details and honest verdict.",
+      "files_affected": [
+        "README.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "68c292dfde3aa617927d232d508a9efb14746564",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-realdata-encoder-v1",
+      "timestamp": 1798241380.41823,
+      "timestamp_str": "2026-12-26 02:29:40",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-realdata-encoder-v1' completed successfully.",
+      "head": "68c292dfde3aa617927d232d508a9efb14746564",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-realdata-encoder-v1",
+      "timestamp": 1798241380.73133,
+      "timestamp_str": "2026-12-26 02:29:40"
     }
   ],
   "version": 1
