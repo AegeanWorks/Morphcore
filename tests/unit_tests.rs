@@ -2635,3 +2635,97 @@ fn p8_m1_input_width_hardening_no_silent_truncation() {
     let (raw_msg, _) = chat.handle_message("[1,2,3,4,5,6,7,8,9]");
     assert!(raw_msg.contains("9 input numbers"), "{raw_msg}");
 }
+#[test]
+fn p8_m2_realdata_prequential_suite_and_baselines() {
+    use morphcore::baselines::{OnlineMlpBaseline, OnlineRlsBaseline};
+    use morphcore::realdata::{run_realdata_suite, RealDataTaskReport};
+    use morphcore::Predictor;
+
+    let (reports, total_us) = run_realdata_suite(0x5EED_7EA1);
+    assert_eq!(reports.len(), 3);
+    let expected = [
+        ("1-diabetes-8", 442usize, 354usize),
+        ("2-co2-lag4", 2280, 1824),
+        ("3-sunspots-lag8", 301, 241),
+    ];
+    for (r, &(name, rows, eval_rows)) in reports.iter().zip(expected.iter()) {
+        assert_eq!(r.name, name);
+        assert_eq!(r.rows, rows);
+        assert_eq!(r.eval_rows, eval_rows);
+        assert_eq!(r.results.len(), 6);
+        for m in &r.results {
+            assert!(
+                m.mse.is_finite() && m.mse > 0.0,
+                "{} {} mse={}",
+                r.name,
+                m.model,
+                m.mse
+            );
+        }
+    }
+
+    // Determinism: a second run must be bit-identical.
+    let (reports2, _) = run_realdata_suite(0x5EED_7EA1);
+    for (a, b) in reports.iter().zip(reports2.iter()) {
+        for (ma, mb) in a.results.iter().zip(b.results.iter()) {
+            assert_eq!(ma.model, mb.model);
+            assert_eq!(ma.mse.to_bits(), mb.mse.to_bits());
+            assert_eq!(ma.state_bytes, mb.state_bytes);
+        }
+        assert_eq!(a.morphcore_mutations, b.morphcore_mutations);
+    }
+
+    let mse = |r: &RealDataTaskReport, model: &str| {
+        r.results
+            .iter()
+            .find(|x| x.model == model)
+            .map(|x| x.mse)
+            .unwrap_or(f64::NAN)
+    };
+
+    // Baseline sanity: std-nlms and online-rls beat the trivial floor on every task.
+    for r in &reports {
+        let floor_name = if r.name == "1-diabetes-8" {
+            "mean"
+        } else {
+            "persist"
+        };
+        let floor = mse(r, floor_name);
+        assert!(
+            mse(r, "std-nlms") < floor,
+            "{} std-nlms should beat {floor_name}",
+            r.name
+        );
+        assert!(
+            mse(r, "online-rls") < floor,
+            "{} online-rls should beat {floor_name}",
+            r.name
+        );
+    }
+
+    // Honest real-data findings (documented in README):
+    // MorphCore beats both normalized linear baselines on diabetes-8 but loses to
+    // online RLS / MLP there, and loses both lagged time-series tasks to std-nlms /
+    // online-rls / online-mlp and even to the persistence floor.
+    let d = &reports[0];
+    assert!(mse(d, "morphcore") < mse(d, "std-nlms"));
+    assert!(mse(d, "morphcore") < mse(d, "std-reset-nlms"));
+    assert!(mse(d, "morphcore") < mse(d, "mean"));
+    assert!(mse(d, "morphcore") > mse(d, "online-rls"));
+    assert!(mse(d, "morphcore") > mse(d, "online-mlp"));
+
+    let c = &reports[1];
+    assert!(mse(c, "morphcore") > mse(c, "std-nlms"));
+    assert!(mse(c, "morphcore") < mse(c, "std-reset-nlms"));
+    assert!(mse(c, "morphcore") > mse(c, "persist"));
+
+    let s = &reports[2];
+    assert!(mse(s, "morphcore") > mse(s, "std-nlms"));
+    assert!(mse(s, "morphcore") > mse(s, "online-mlp"));
+    assert!(mse(s, "morphcore") > mse(s, "persist"));
+
+    // Baselines are tiny relative to the 18,752 B Graph.
+    assert!(OnlineMlpBaseline::default().state_bytes() < 2_048);
+    assert!(OnlineRlsBaseline::default().state_bytes() < 1_024);
+    assert!(total_us < 50_000, "realdata suite took {total_us} us");
+}

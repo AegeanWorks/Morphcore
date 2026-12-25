@@ -32,7 +32,7 @@ pub struct StreamSummary {
 }
 
 #[inline]
-fn is_missing_token(tok: &str) -> bool {
+pub(crate) fn is_missing_token(tok: &str) -> bool {
     let t = tok.trim();
     t.is_empty()
         || t.eq_ignore_ascii_case("nan")
@@ -44,7 +44,7 @@ fn is_missing_token(tok: &str) -> bool {
 }
 
 #[inline]
-fn parse_cell(tok: &str) -> f32 {
+pub(crate) fn parse_cell(tok: &str) -> f32 {
     let t = tok.trim();
     if is_missing_token(t) {
         return f32::NAN;

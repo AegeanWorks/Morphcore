@@ -52,6 +52,10 @@ cargo run --release -- plan
 ```bash
 cargo run --release -- telemetry
 ```
+- **Real-World Prequential Datasets (`diabetes-8`, `co2-lag4`, `sunspots-lag8`) with zero-dep linear/MLP baselines (~5 ms)**:
+```bash
+cargo run --release -- realdata
+```
 - **Parallel Backend & Multi-World Swarm (`--workers <N|auto>` on every suite; K-seed robustness with mean/worst/best)**:
 ```bash
 cargo run --release -- swarm --worlds 8 --workers auto   # ~179 ms -> ~34 ms on 16 logical cores
@@ -114,6 +118,18 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **4.1061** | 4.4974 (AR(4)) | 6.2020 (persistence) |
 
 *On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `18,752 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`37,504 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
+
+### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets, ~5 ms)
+
+Protocol: every model predicts then updates online on every row, but MSE is scored only after a 20% burn-in (so cold-start scaler priors on unscaled targets do not dominate). All models share the same `OnlineScaler` Welford z-scoring as `Graph`. Baselines are zero-dependency: `std-nlms` (lr 0.25), `std-reset-nlms` (lr 0.35), `online-rls` (ridge RLS, λ=1, P₀=I, residual clipped ±8), `online-mlp` (8→16 tanh→1, SGD lr 0.02, residual clipped ±3), plus the trivial floor (online mean for `diabetes-8`; persistence `y_{t-1}` for lag tasks). Data: see `ASSETS.md`.
+
+| Task (rows / scored) | **MorphCore** | StdNLMS | StdReset | OnlineRLS | OnlineMLP | Floor | MC muts |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `1-diabetes-8` (442 / 354) | **3986.6** | 4443.3 | 4902.2 | 3624.6 | 3547.0 | 6231.9 (mean) | 1 |
+| `2-co2-lag4` (2280 / 1824) | 0.2895 | 0.2478 | 0.7868 | **0.2440** | 0.3251 | 0.2487 (persist) | 0 |
+| `3-sunspots-lag8` (301 / 241) | 752.6 | 424.2 | 432.6 | 401.8 | **336.5** | 643.7 (persist) | 3 |
+
+**Honest verdict:** MorphCore beats both normalized linear baselines and the mean floor on `diabetes-8`, but loses to online RLS/MLP there. On both lagged time series it loses to NLMS/RLS/MLP and even to the persistence floor (the 3 sunspots mutations are mostly spurious and are later recycled). This is exactly the evidence the plan required before investing in a wider input encoder: the 8-D core is not the bottleneck on ≤8-feature real data — the online linear/robust learner and mutation gating are.
 
 ### 🧪 Telemetry Mutation Robustness (`P7`)
 
@@ -219,6 +235,7 @@ morphcore/
 ├── Cargo.toml                <- Zero-dependency Rust crate ([profile.test] opt-level = 2)
 ├── Cargo.lock                <- Reproducible Rust lockfile
 ├── assets/                   <- Brand SVG logo and social preview
+├── data/                     <- Vendored public real-world datasets (see ASSETS.md)
 ├── src/                      <- Core library, baselines, benchmarks & CLI
 ├── tests/                    <- Deterministic unit & benchmark gates
 ├── morphcore_client.py       <- Thin zero-dependency Python JSONL client for `serve`

@@ -4,7 +4,11 @@
 //! 3. `ResetNlmsBaseline` (error-triggered reset / sliding-window NLMS)
 //! 4. `FlatMoeBaseline` (fair same-capacity flat Mixture-of-Linear-Experts ablation)
 //! 5. `StdNlmsBaseline` / `StdResetNlmsBaseline` (scale-normalized NLMS for unscaled telemetry)
+//! 6. `PersistenceBaseline` (lag-series floor: predicts `y_{t-1}`)
+//! 7. `OnlineRlsBaseline` (scale-normalized ridge RLS linear baseline)
+//! 8. `OnlineMlpBaseline` (tiny scale-normalized online MLP baseline)
 
+use crate::prng::SplitMix64;
 use crate::scaler::OnlineScaler;
 use crate::{is_finite_sample, Predictor, D, MAX_NODES};
 
@@ -412,6 +416,253 @@ impl Predictor for StdResetNlmsBaseline {
         let xn = self.scaler.normalize_x(x);
         let yn = self.scaler.normalize_y(y);
         self.inner.update(&xn, yn);
+        self.scaler.observe(x, y);
+    }
+
+    fn state_bytes(&self) -> usize {
+        core::mem::size_of::<Self>()
+    }
+}
+
+/// 6. Persistence baseline for 1-step lag-feature series: predicts `x[0]` (`y_{t-1}`).
+#[derive(Copy, Clone, Debug, Default)]
+pub struct PersistenceBaseline;
+
+impl Predictor for PersistenceBaseline {
+    fn name(&self) -> &'static str {
+        "persistence"
+    }
+
+    fn predict(&self, x: &[f32; D]) -> f32 {
+        x[0]
+    }
+
+    fn update(&mut self, _x: &[f32; D], _y: f32) {}
+
+    fn state_bytes(&self) -> usize {
+        0
+    }
+}
+
+/// 7. Scale-normalized online Recursive Least Squares (ridge RLS, `lam = 1.0`,
+/// prior `P0 = I`). Uses the same Welford z-scoring as `Graph`/`StdNlmsBaseline`
+/// and clips the normalized residual to `[-8, 8]` for robustness to cold-start
+/// scale priors on unscaled real targets.
+#[derive(Copy, Clone, Debug)]
+pub struct OnlineRlsBaseline {
+    scaler: OnlineScaler,
+    w: [f64; D + 1],
+    p: [[f64; D + 1]; D + 1],
+    lam: f64,
+    p0: f64,
+}
+
+impl OnlineRlsBaseline {
+    pub fn new(lam: f64, p0: f64) -> Self {
+        let mut p = [[0.0f64; D + 1]; D + 1];
+        for i in 0..(D + 1) {
+            p[i][i] = p0;
+        }
+        Self {
+            scaler: OnlineScaler::new(),
+            w: [0.0; D + 1],
+            p,
+            lam,
+            p0,
+        }
+    }
+
+    #[inline]
+    fn dot_phi(&self, xn: &[f32; D]) -> f64 {
+        let mut acc = self.w[D];
+        for i in 0..D {
+            acc += self.w[i] * (xn[i] as f64);
+        }
+        acc
+    }
+
+    fn reset_cov(&mut self) {
+        self.p = [[0.0f64; D + 1]; D + 1];
+        for i in 0..(D + 1) {
+            self.p[i][i] = self.p0;
+        }
+    }
+}
+
+impl Default for OnlineRlsBaseline {
+    fn default() -> Self {
+        Self::new(1.0, 1.0)
+    }
+}
+
+impl Predictor for OnlineRlsBaseline {
+    fn name(&self) -> &'static str {
+        "online-rls"
+    }
+
+    fn predict(&self, x: &[f32; D]) -> f32 {
+        let xn = self.scaler.normalize_x(x);
+        self.scaler.unscale_y(self.dot_phi(&xn) as f32)
+    }
+
+    fn update(&mut self, x: &[f32; D], y: f32) {
+        if !is_finite_sample(x, y) {
+            return;
+        }
+        let xn = self.scaler.normalize_x(x);
+        let yn = self.scaler.normalize_y(y) as f64;
+        let mut phi = [0.0f64; D + 1];
+        for i in 0..D {
+            phi[i] = xn[i] as f64;
+        }
+        phi[D] = 1.0;
+        let pred = self.dot_phi(&xn);
+        let e = (yn - pred).clamp(-8.0, 8.0);
+        let mut pp = [0.0f64; D + 1];
+        for i in 0..=D {
+            let mut s = 0.0;
+            for j in 0..=D {
+                s += self.p[i][j] * phi[j];
+            }
+            pp[i] = s;
+        }
+        let mut denom = self.lam;
+        for i in 0..=D {
+            denom += phi[i] * pp[i];
+        }
+        if !denom.is_finite() || denom <= 1e-12 {
+            self.reset_cov();
+        } else {
+            let inv = 1.0 / denom;
+            let step = e * inv;
+            for i in 0..=D {
+                self.w[i] += pp[i] * step;
+            }
+            let inv_lam = 1.0 / self.lam;
+            for i in 0..=D {
+                for j in 0..=D {
+                    self.p[i][j] = (self.p[i][j] - pp[i] * pp[j] * inv) * inv_lam;
+                }
+            }
+            let mut ok = true;
+            for i in 0..=D {
+                for j in (i + 1)..=D {
+                    let s = 0.5 * (self.p[i][j] + self.p[j][i]);
+                    self.p[i][j] = s;
+                    self.p[j][i] = s;
+                }
+                if !self.p[i][i].is_finite() || self.p[i][i] > 1e6 || self.p[i][i] < -1e-9 {
+                    ok = false;
+                }
+            }
+            if !ok {
+                self.reset_cov();
+            }
+            if self.w.iter().any(|v| !v.is_finite()) {
+                self.w = [0.0; D + 1];
+                self.reset_cov();
+            }
+        }
+        self.scaler.observe(x, y);
+    }
+
+    fn state_bytes(&self) -> usize {
+        core::mem::size_of::<Self>()
+    }
+}
+
+/// Hidden width of the tiny online MLP baseline.
+pub const MLP_HIDDEN: usize = 16;
+
+/// 8. Tiny online MLP baseline (`D -> 16 tanh -> 1`) trained with normalized SGD
+/// on Welford-scaled inputs/targets (residual clipped to `[-3, 3]`, lr = 0.02).
+#[derive(Copy, Clone, Debug)]
+pub struct OnlineMlpBaseline {
+    scaler: OnlineScaler,
+    w1: [[f32; D]; MLP_HIDDEN],
+    b1: [f32; MLP_HIDDEN],
+    w2: [f32; MLP_HIDDEN],
+    b2: f32,
+    lr: f32,
+}
+
+impl OnlineMlpBaseline {
+    pub fn new(seed: u64, lr: f32) -> Self {
+        let mut rng = SplitMix64::new(seed);
+        let s1 = 1.0 / (D as f32).sqrt();
+        let s2 = 1.0 / (MLP_HIDDEN as f32).sqrt();
+        let mut w1 = [[0.0f32; D]; MLP_HIDDEN];
+        for row in w1.iter_mut() {
+            for v in row.iter_mut() {
+                *v = rng.next_normal(s1);
+            }
+        }
+        let mut w2 = [0.0f32; MLP_HIDDEN];
+        for v in w2.iter_mut() {
+            *v = rng.next_normal(s2);
+        }
+        Self {
+            scaler: OnlineScaler::new(),
+            w1,
+            b1: [0.0; MLP_HIDDEN],
+            w2,
+            b2: 0.0,
+            lr,
+        }
+    }
+
+    #[inline]
+    fn forward(&self, xn: &[f32; D]) -> ([f32; MLP_HIDDEN], f32) {
+        let mut h = [0.0f32; MLP_HIDDEN];
+        for k in 0..MLP_HIDDEN {
+            let mut acc = self.b1[k];
+            for i in 0..D {
+                acc += self.w1[k][i] * xn[i];
+            }
+            h[k] = acc.tanh();
+        }
+        let mut y = self.b2;
+        for k in 0..MLP_HIDDEN {
+            y += self.w2[k] * h[k];
+        }
+        (h, y)
+    }
+}
+
+impl Default for OnlineMlpBaseline {
+    fn default() -> Self {
+        Self::new(0xBEEF, 0.02)
+    }
+}
+
+impl Predictor for OnlineMlpBaseline {
+    fn name(&self) -> &'static str {
+        "online-mlp"
+    }
+
+    fn predict(&self, x: &[f32; D]) -> f32 {
+        let xn = self.scaler.normalize_x(x);
+        let (_, y_norm) = self.forward(&xn);
+        self.scaler.unscale_y(y_norm)
+    }
+
+    fn update(&mut self, x: &[f32; D], y: f32) {
+        if !is_finite_sample(x, y) {
+            return;
+        }
+        let xn = self.scaler.normalize_x(x);
+        let yn = self.scaler.normalize_y(y);
+        let (h, y_norm) = self.forward(&xn);
+        let e = (yn - y_norm).clamp(-3.0, 3.0);
+        for k in 0..MLP_HIDDEN {
+            let g = e * self.w2[k] * (1.0 - h[k] * h[k]);
+            self.w2[k] += self.lr * e * h[k];
+            self.b1[k] += self.lr * g;
+            for i in 0..D {
+                self.w1[k][i] += self.lr * g * xn[i];
+            }
+        }
+        self.b2 += self.lr * e;
         self.scaler.observe(x, y);
     }
 

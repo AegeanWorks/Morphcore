@@ -19,6 +19,7 @@ pub mod planner;
 pub mod plasticity;
 pub mod pomdp;
 pub mod prng;
+pub mod realdata;
 pub mod reasoning;
 pub mod scaler;
 pub mod serve;

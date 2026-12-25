@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `28`
+- **Total Rust Modules**: `29`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `51`
-- **Total Rust Public Functions**: `151`
-- **Total Rust Source Lines**: `10975`
+- **Total Rust Types**: `56`
+- **Total Rust Public Functions**: `154`
+- **Total Rust Source Lines**: `11520`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`28` module(s))
+- **Indexed**: python (`3` module(s)), rust (`29` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -78,9 +78,10 @@
 - **Types**: `ReasoningBackend`, `CpuL1Backend`
 - **Functions**: `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `from_graph`
 
-### `src/baselines.rs` (421 lines)
+### `src/baselines.rs` (672 lines)
 > Comparison baselines sharing the `Predictor` trait:
-- **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`, `StdNlmsBaseline`, `StdResetNlmsBaseline`
+- **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`, `StdNlmsBaseline`, `StdResetNlmsBaseline`, `PersistenceBaseline`, `OnlineRlsBaseline`, `OnlineMlpBaseline`
+- **Functions**: `new`, `new`
 
 ### `src/benchmark.rs` (278 lines)
 > Seven deterministic, anti-gaming continual-learning benchmark scenarios
@@ -120,7 +121,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`
 
-### `src/lib.rs` (101 lines)
+### `src/lib.rs` (102 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -134,7 +135,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (920 lines)
+### `src/main.rs` (975 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -162,6 +163,11 @@
 > Zero-dependency deterministic SplitMix64 PRNG.
 - **Types**: `SplitMix64`
 - **Functions**: `next_u64`, `next_f32_unit`, `next_f32_signed`, `next_normal`
+
+### `src/realdata.rs` (238 lines)
+> Real-world prequential validation suite (`morphcore realdata`).
+- **Types**: `RealDataModelResult`, `RealDataTaskReport`
+- **Functions**: `run_realdata_suite`
 
 ### `src/reasoning.rs` (330 lines)
 > Pure-reasoning, math, and coding algorithmic curriculum trainer (zero trivia, zero memorization).

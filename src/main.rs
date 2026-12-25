@@ -12,6 +12,7 @@ use morphcore::llm_bridge::{parse_http_endpoint, run_llm_chat_loop, LlmVoiceBox}
 use morphcore::parallel::resolve_workers;
 use morphcore::planner::run_plan_suite_with_workers;
 use morphcore::pomdp::run_pomdp_suite_with_workers;
+use morphcore::realdata::run_realdata_suite;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
@@ -31,6 +32,7 @@ fn print_help() {
     println!("  morphcore memory [--workers <N|auto>]");
     println!("  morphcore plan [--workers <N|auto>]");
     println!("  morphcore telemetry [--workers <N|auto>]");
+    println!("  morphcore realdata");
     println!("  morphcore swarm [--worlds <N>] [--workers <N|auto>]");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
@@ -882,6 +884,59 @@ fn main() {
                 workers_suffix(workers)
             );
         }
+        "realdata" => {
+            let (reports, total_us) = run_realdata_suite(0x5EED_7EA1);
+            println!(
+                "{:<18} {:>5} {:>5} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>5} {:>6}",
+                "Real-World Dataset",
+                "Rows",
+                "Eval",
+                "MorphCore",
+                "StdNLMS",
+                "StdReset",
+                "OnlineRLS",
+                "OnlineMLP",
+                "Floor",
+                "Muts",
+                "ms"
+            );
+            println!("{}", "-".repeat(110));
+            for r in &reports {
+                let get = |name: &str| {
+                    r.results
+                        .iter()
+                        .find(|x| x.model == name)
+                        .map(|x| x.mse)
+                        .unwrap_or(f64::NAN)
+                };
+                let floor = r
+                    .results
+                    .iter()
+                    .find(|x| x.model == "mean" || x.model == "persist")
+                    .map(|x| x.mse)
+                    .unwrap_or(f64::NAN);
+                println!(
+                    "{:<18} {:>5} {:>5} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>5} {:>6.2}",
+                    r.name,
+                    r.rows,
+                    r.eval_rows,
+                    get("morphcore"),
+                    get("std-nlms"),
+                    get("std-reset-nlms"),
+                    get("online-rls"),
+                    get("online-mlp"),
+                    floor,
+                    r.morphcore_mutations,
+                    (r.elapsed_us as f64) / 1_000.0
+                );
+            }
+            println!("{}", "-".repeat(110));
+            println!(
+                "Real-data suite total: {:.2} ms | state={} B | MSE scored on last 80% after 20% online burn-in | Floor = online mean (diabetes-8) or persistence y_(t-1) (lag tasks)",
+                (total_us as f64) / 1_000.0,
+                core::mem::size_of::<Graph>()
+            );
+        }
         "swarm" => {
             let code = run_swarm_cli(&args[2..]);
             if code != 0 {
@@ -913,7 +968,7 @@ fn main() {
             }
         }
         other => {
-            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'telemetry', 'swarm', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
+            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'telemetry', 'realdata', 'swarm', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
             std::process::exit(2);
         }
     }

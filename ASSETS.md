@@ -6,4 +6,6 @@ must have a lawful basis and a dataset-specific notice.
 
 | Path or pattern | Type | Rights holder | License | Personal data | Notes |
 |---|---|---|---|---|---|
-| `data/` | dataset | AegeanWorks | ASL-1.1 | no | Replace with the real inventory |
+| `data/diabetes.csv` | dataset | Efron et al. (2004); bundled via scikit-learn 1.9.1 | BSD-3-Clause | yes (de-identified) | 442 rows × 10 raw features (age, sex, bmi, bp, s1..s6) + disease-progression target; `load_diabetes(scaled=False)` |
+| `data/co2.csv` | dataset | Mauna Loa Observatory / Scripps CO2 program; bundled via statsmodels 0.15.0 | BSD-3-Clause | no | Weekly atmospheric CO2 (1958-03-29..2001-12-29), 2,284 rows; 59 missing weeks marked `NaN` |
+| `data/sunspots.csv` | dataset | Solar Influences Data Analysis Center (SILSO); bundled via statsmodels 0.15.0 | BSD-3-Clause | no | Yearly mean sunspot number (1700-2008), 309 rows |
