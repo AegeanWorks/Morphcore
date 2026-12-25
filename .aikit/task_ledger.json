@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798189441.07664,
+    "lease_until": 1798190184.92182,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "in_progress",
     "task_id": "morphcore-parallel-swarm-v1",
-    "updated_at": 1798182241.07664,
+    "updated_at": 1798182984.92182,
     "workspaces": [
       {
         "name": "morphcore",
@@ -17,31 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "description": "[1/4] M1: Add MAX_HEADS=4, RingSample.y_extra, symmetric head_w[4][32]+head_b[4], Graph::new_multi/new_recurrent_multi, MCRP0003 snapshot, size_of==18728 B. [2/4] M2: Decoupled-feature-energy multi-head Autostep learner, Stage-1 CUSUM readout decay, and multi-head evolver/ridge-init. [3/4] M3: Tree-shared A=3 H=3 stack DFS planner (src/planner.rs) and 3-task anti-gaming morphcore plan suite (<20 ms). [4/4] M4: Expose head_dim/head_err_ema/y_hat_vec in inspect & serve, update README, pass 5/5 strict gates.",
-      "files_affected": [],
-      "head": "e1da80aff315dbbc1ee77f1fa68a1e492dcab8a1",
-      "impact_assessment": {
-        "benefits": "Unifies up to K=4 outputs over one shared self-reshaping DAG + recurrent working memory (18,728 B, 44% smaller than WorldModel<2>) and adds uncertainty-aware H=3 action-sequence planning while keeping head_dim==1 bit-identical.",
-        "mitigation": "Keep head_dim==1 on exact legacy fast-path, seed head_w via local SplitMix64 only in new_multi/new_recurrent_multi, use decoupled feature energy E_feat for Autostep stability, and verify 0.0000 scalar MSE diff + 5/5 gates per milestone.",
-        "risks": "contract: MCRP0003 bumps snapshot magic (existing MCRP0002 test must update); dependency: zero new deps; concurrency: single-threaded deterministic; state: Graph must stay <=24,576 B and Graph::new must not alter g.rng or scalar MSE.",
-        "why": "Single scalar output forces WorldModel<2> to duplicate two independent 16.6 KB Graphs with zero feature sharing and prevents multi-class or joint (pos,vel,cost) sequence planning inside one L1-resident brain."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "ff9aab2e2a337d76ba20c0cda17f8d0f762502a6e2ab17512b01733e78773e3e",
-      "status": "in_progress",
-      "task_id": "morphcore-multi-output-planning-v1",
-      "timestamp": 1798132418.32608,
-      "timestamp_str": "2026-12-24 20:13:38",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "checklists": "passed",
@@ -471,6 +446,29 @@
       "task_id": "morphcore-parallel-swarm-v1",
       "timestamp": 1798182241.07664,
       "timestamp_str": "2026-12-25 10:04:01",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 3/4] README parallel/swarm docs aligned with 3-run averages (bench 10.05->4.26 ms, plan 6.23->2.98 ms, memory 13.44->6.17 ms, telemetry 7.65->5.92 ms, swarm 8 worlds 197.71->37.13 ms); verified 0.0000 metric diff across all pre-existing suites, 48/48 tests, 5/5 gates, CLI error paths exit 2, Python client self-test exit 0.",
+      "files_affected": [
+        "README.md",
+        ".aikit/codebase_map.md",
+        ".aikit/task_ledger.json"
+      ],
+      "head": "883190cdfe1ea9bc34e736d7fe9c52c353f0fc5a",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-parallel-swarm-v1",
+      "timestamp": 1798182984.92182,
+      "timestamp_str": "2026-12-25 10:16:24",
       "workspaces": [
         {
           "name": "morphcore",

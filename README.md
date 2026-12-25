@@ -101,7 +101,7 @@ MorphCore is an L1-cache-resident (**~18.7 KB** live state, `<= 24 KB`) composit
 | `6-long-horizon-20` | 0.8565 | 0.5047 | 1.2630 | **0.4644** |
 | `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.4631** (`≤1` mut) |
 
-*Full 7-scenario × 5-model × 3-seed suite runs in **~21 ms** on 1 CPU core (0 GPU); `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios** and beats every baseline (including `reset-nlms`) on `1-compositional-shift`, `5-revisit-transfer`, `6-long-horizon-20`, and `7-stationary-spikes`.*
+*Full 7-scenario × 5-model × 3-seed suite runs in **~10 ms** on 1 CPU core (0 GPU), or **~4.3 ms** with `--workers auto`; `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios** and beats every baseline (including `reset-nlms`) on `1-compositional-shift`, `5-revisit-transfer`, `6-long-horizon-20`, and `7-stationary-spikes`.*
 
 ### Real-World Telemetry (`morphcore telemetry`, unscaled sensors, 3 seeds, ~8 ms)
 
@@ -131,17 +131,15 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 
 `src/parallel.rs` provides a deterministic, order-preserving scoped-thread executor (`std::thread::scope` + atomic work queue) with no shared mutable state. Every benchmark suite accepts `--workers <N|auto>` (default `1` = single-core contract); results are **bit-identical** regardless of worker count. `morphcore swarm` fans out `worlds × 9` independent `(world, metric)` tasks (4 POMDP memory, 3 telemetry, physics-flip MPC, causal invariance) and reports mean / worst / best per metric across seeds.
 
-| Workload (release, 16 logical cores) | `--workers 1` | `--workers auto` | Speedup |
+| Workload (release, 3-run avg, 16 logical cores) | `--workers 1` | `--workers auto` | Speedup |
 | :--- | :---: | :---: | :---: |
-| `bench --workers auto` (35 scenario-model runs) | 9.90 ms | **4.32 ms** | **2.3×** |
-| `plan --workers auto` (3 tasks) | 6.22 ms | **2.91 ms** | **2.1×** |
-| `memory --workers auto` (4 POMDP tasks) | 9.34 ms | **6.13 ms** | **1.5×** |
-| `telemetry --workers auto` (3 tasks) | 7.58 ms | **5.86 ms** | **1.3×** |
-| `fsm --workers auto` (3 tasks) | 1.06 ms | **0.83 ms** | **1.3×** |
-| `world --workers auto` (2 tasks) | 6.12 ms | **5.58 ms** | **1.1×** |
-| `swarm --worlds 4` (36 independent tasks) | 109.16 ms | **21.72 ms** | **5.0×** |
-| `swarm --worlds 8` (72 independent tasks) | 197.40 ms | **38.34 ms** | **5.1×** |
-| `swarm --worlds 16` (144 independent tasks) | 415.65 ms | **63.43 ms** | **6.6×** |
+| `bench` (35 scenario-model runs) | 10.05 ms | **4.26 ms** | **2.4×** |
+| `plan` (3 tasks) | 6.23 ms | **2.98 ms** | **2.1×** |
+| `memory` (4 POMDP tasks) | 13.44 ms | **6.17 ms** | **2.2×** |
+| `telemetry` (3 tasks) | 7.65 ms | **5.92 ms** | **1.3×** |
+| `fsm` (3 tasks) | 1.07 ms | **0.88 ms** | **1.2×** |
+| `world` (2 tasks) | 5.63 ms | **5.71 ms** | 1.0× (physics task dominates) |
+| `swarm --worlds 8` (72 independent tasks, 1 vs 16 workers) | 197.71 ms | **37.13 ms** | **5.3×** |
 
 *Single-task-heavy suites (`world`, `telemetry`, `memory`) are bounded by their slowest single task (physics MPC ~5.4 ms, coupled multi-sensor ~4.8 ms, delayed-cue recall ~4.6 ms). `morphcore swarm --worlds 4` also exposes honest multi-seed variance: e.g. `memory:3-delayed-cue-recall` mean `0.4597` (worst `1.2641`, best `0.0291`) and `world:shifting-physics-flip` mean `0.0339` (worst `0.0603`, best `0.0020`) — the default single-seed suite runs on one world, while `swarm` quantifies worst-case behavior across seeds.*
 
