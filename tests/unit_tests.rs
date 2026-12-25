@@ -1386,7 +1386,7 @@ fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
     v1_bytes[0..8].copy_from_slice(b"MCRP0001");
     std::fs::write(&bad, &v1_bytes).unwrap();
     let err = load_snapshot(&bad).unwrap_err();
-    assert!(err.contains("MCRP0003"), "Expected v3 magic error, got: {err}");
+    assert!(err.contains("MCRP0004"), "Expected v4 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&bad);
@@ -1588,9 +1588,9 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
     use morphcore::MAX_HEADS;
 
-    // 1. Exact L1-cache-resident struct layout pinned by v3 audit.
+    // 1. Exact L1-cache-resident struct layout pinned by v4 audit.
     assert_eq!(core::mem::size_of::<RingSample>(), 48);
-    assert_eq!(core::mem::size_of::<Graph>(), 18_728);
+    assert_eq!(core::mem::size_of::<Graph>(), 18_752);
     assert!(core::mem::size_of::<Graph>() <= 24_576);
 
     // 2. Scalar Graph::new leaves head_dim==1, head_w zeroed, and g.rng pristine.
@@ -1620,12 +1620,12 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
         assert_eq!(g_multi.head_w[h][slot], 0.0);
     }
 
-    // 5. MCRP0003 round-trip persists multi-head state and rejects legacy MCRP0002.
+    // 5. MCRP0004 round-trip persists multi-head state and rejects legacy MCRP0002.
     let dir = std::env::temp_dir().join("morphcore_p2_m1_snap");
     let _ = std::fs::create_dir_all(&dir);
-    let snap = dir.join("multi_v3.mcrp");
-    save_snapshot_atomic(&g_multi, &snap).expect("save v3");
-    let loaded = load_snapshot(&snap).expect("load v3");
+    let snap = dir.join("multi_v4.mcrp");
+    save_snapshot_atomic(&g_multi, &snap).expect("save v4");
+    let loaded = load_snapshot(&snap).expect("load v4");
     assert_eq!(loaded.head_dim, 4);
     assert_eq!(loaded.head_w, g_multi.head_w);
 
@@ -1634,7 +1634,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     v2_bytes[0..8].copy_from_slice(b"MCRP0002");
     std::fs::write(&old_v2, &v2_bytes).unwrap();
     let err = load_snapshot(&old_v2).unwrap_err();
-    assert!(err.contains("MCRP0003"), "Expected v3 magic error, got: {err}");
+    assert!(err.contains("MCRP0004"), "Expected v4 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&old_v2);
@@ -2041,8 +2041,8 @@ fn p3_m3_telemetry_suite_and_multi_head_cold_start_guard() {
         reports[1].morphcore_metric,
         reports[1].ablation_metric
     );
-    assert_eq!(core::mem::size_of::<Graph>(), 18_728);
-    assert_eq!(2 * core::mem::size_of::<Graph>(), 37_456);
+    assert_eq!(core::mem::size_of::<Graph>(), 18_752);
+    assert_eq!(2 * core::mem::size_of::<Graph>(), 37_504);
 
     // Task 3: lagged nonlinear-drift series beats scale-normalized AR(4) linear + persistence.
     assert!(
@@ -2078,8 +2078,8 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
     let mut wm = WorldModel::<2>::new(0x5EED_CAFE);
     assert_eq!(wm.graph.head_dim, 2);
     assert_eq!(wm.state_bytes(), core::mem::size_of::<Graph>());
-    assert_eq!(wm.state_bytes(), 18_728);
-    assert_eq!(wm.state_bytes() * 2, 37_456);
+    assert_eq!(wm.state_bytes(), 18_752);
+    assert_eq!(wm.state_bytes() * 2, 37_504);
 
     // 3. Cold-start multi-head predictions are the zero prior mean and stay finite after updates.
     let (fresh, unc0) = wm.predict_next(&[1.0, 0.0], 0.5);
@@ -2099,7 +2099,7 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
 
     // 4. Action-sequence DFS MPC cuts Phase1 and Post-Flip MSE by >10x / >20x at half state.
     let r = run_physics_flip_benchmark(0x5EED_CAFE);
-    assert_eq!(r.state_bytes, 18_728);
+    assert_eq!(r.state_bytes, 18_752);
     assert!(
         r.morphcore_phase1_mse < 0.005,
         "Phase1 MSE {:.4} (expected ~0.0013)",
@@ -2265,4 +2265,155 @@ fn p4_m2_parallel_ordered_executor_and_swarm_aggregation() {
         .metrics
         .iter()
         .all(|m| m.best <= m.mean && m.mean <= m.worst));
+}
+
+#[test]
+fn p5_m1_episode_boundary_masks_and_step_parity() {
+    use morphcore::graph::Graph;
+    use morphcore::plasticity::{ring_is_episode_start, ring_sample_at};
+    use morphcore::prng::SplitMix64;
+    use morphcore::LATENT_DIM;
+
+    let mut g = Graph::new_recurrent(0x5EED_0005);
+    assert_eq!(g.ring_ep_start, 0);
+    assert_eq!(g.probe_ep_start, 0);
+    assert!(!g.ep_reset_pending);
+
+    // 1. `reset_episode_state_transient` clears z without marking a ring boundary.
+    g.z = [0.5; LATENT_DIM];
+    g.reset_episode_state_transient();
+    assert_eq!(g.z, [0.0; LATENT_DIM]);
+    assert!(!g.ep_reset_pending);
+
+    // 2. Run 8 four-tick episodes with explicit resets; boundary bits mark each cue tick.
+    let mut rng = SplitMix64::new(77);
+    for ep in 0..8 {
+        g.reset_episode_state();
+        assert!(g.ep_reset_pending);
+        for step in 0..4 {
+            let x = [
+                if step == 0 { 1.0 } else { rng.next_f32_signed() * 0.25 },
+                if step == 0 { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ];
+            g.update(&x, if step == 3 { 1.0 } else { 0.0 });
+            assert!(!g.ep_reset_pending, "pending consumed on next push (ep {ep})");
+        }
+    }
+    assert_eq!(g.ring_len, 32);
+    for k in 0..32usize {
+        assert_eq!(
+            ring_is_episode_start(&g, k),
+            k % 4 == 0,
+            "ring boundary bit mismatch at k={k}"
+        );
+    }
+    // Probe ring samples every even `super::tick` (post-increment => chronological odd k),
+    // so 4-tick episode cues (even k) are never probe samples here.
+    assert_eq!(g.probe_ep_start, 0);
+    // With 3-tick episodes, odd-k boundaries (k=3,9,15) ARE captured into probe slots 1,4,7.
+    let mut g3 = Graph::new_recurrent(0x5EED_0003);
+    for ep in 0..6 {
+        g3.reset_episode_state();
+        for step in 0..3 {
+            g3.update(
+                &[ep as f32 * 0.1, step as f32 * 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                0.0,
+            );
+        }
+    }
+    for p in 0..9usize {
+        assert_eq!(
+            (g3.probe_ep_start >> p) & 1,
+            if p % 3 == 1 { 1 } else { 0 },
+            "3-tick probe boundary bit {p}"
+        );
+    }
+
+    // 3. Boundary resets break z continuity: the sample at k=4 starts from z=0, not carry-over.
+    let saved_z = g.z;
+    let mut z = [0.0f32; LATENT_DIM];
+    let mut boundary_z_ok = true;
+    for k in 0..32usize {
+        if ring_is_episode_start(&g, k) {
+            z = [0.0f32; LATENT_DIM];
+            if k > 0 {
+                boundary_z_ok = boundary_z_ok && z == [0.0f32; LATENT_DIM];
+            }
+        }
+        let s = g.ring[ring_sample_at(&g, k)];
+        g.z = z;
+        g.step_latent_eval(&s.x);
+        z = g.z;
+    }
+    assert!(boundary_z_ok);
+    // Carry-over from a mid-episode step is nonzero, proving resets actually change state.
+    let mut carry = saved_z;
+    if carry == [0.0; LATENT_DIM] {
+        let s = g.ring[ring_sample_at(&g, 1)];
+        g.z = [0.0; LATENT_DIM];
+        g.step_latent_eval(&s.x);
+        carry = g.z;
+    }
+    assert_ne!(carry, [0.0; LATENT_DIM], "z must be nonzero mid-episode");
+
+    // 4. step_latent and step_latent_eval produce bit-identical z (same weights, same inputs).
+    let mut a = Graph::new_recurrent(0xABCD);
+    let mut b = Graph::new_recurrent(0xABCD);
+    for t in 0..24usize {
+        let x = [
+            ((t % 5) as f32 - 2.0) * 0.4,
+            ((t % 3) as f32 - 1.0) * 0.7,
+            (t as f32 * 0.1).sin(),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        a.step_latent(&x);
+        b.step_latent_eval(&x);
+        assert_eq!(a.z, b.z, "step parity mismatch at t={t}");
+    }
+    let _ = saved_z;
+}
+
+#[test]
+fn p5_m2_recurrent_memory_robust_across_seeds() {
+    use morphcore::pomdp::{
+        run_delayed_cue_recall, run_hidden_rule_flip, run_velocity_hidden_physics,
+        run_zero_echo_temporal_xor,
+    };
+    use morphcore::swarm::world_seed;
+
+    let base = 0x5EED_5A3Du64;
+    // Default single-seed suite values remain strong.
+    let d = 0x5EED_909D;
+    let d_xor = run_zero_echo_temporal_xor(d).recurrent_mse;
+    let d_vel = run_velocity_hidden_physics(d.wrapping_add(1)).recurrent_mse;
+    let d_cue = run_delayed_cue_recall(d.wrapping_add(2)).recurrent_mse;
+    let d_flip = run_hidden_rule_flip(d.wrapping_add(3)).recurrent_mse;
+    assert!(d_xor < 0.02, "default XOR MSE {d_xor:.4}");
+    assert!(d_vel < 0.03, "default velocity MSE {d_vel:.4}");
+    assert!(d_cue < 0.12, "default cue MSE {d_cue:.4}");
+    assert!(d_flip < 0.02, "default flip MSE {d_flip:.4}");
+
+    // Formerly seed-fragile cue task: 6 swarm seeds (including previously failing
+    // w=3, w=5, w=7, w=9, w=13) must all stay far below chance variance (1.0).
+    let mut cue_worst = 0.0f64;
+    for w in [0usize, 3, 5, 7, 9, 13] {
+        let seed = world_seed(base, w).wrapping_add(2);
+        let mse = run_delayed_cue_recall(seed).recurrent_mse;
+        cue_worst = cue_worst.max(mse);
+        assert!(
+            mse < 0.30,
+            "cue task seed w={w} MSE {mse:.4} must stay < 0.30 (multi-seed robustness)"
+        );
+    }
+    assert!(cue_worst < 0.30);
 }

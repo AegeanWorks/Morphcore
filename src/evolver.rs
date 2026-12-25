@@ -6,8 +6,8 @@
 use crate::graph::{BasisId, Graph, PortRef, BACKBONE_NODES};
 use crate::memory::{archive_node_to_bank, recall_best_by_residual, recall_best_by_residual_cached};
 use crate::plasticity::{
-    recycle_low_utility, ring_sample_at, spawn_feature, spawn_feature_for_head,
-    spawn_feature_with_residuals, split_region,
+    recycle_low_utility, ring_is_episode_start, ring_sample_at, spawn_feature,
+    spawn_feature_for_head, spawn_feature_with_residuals, split_region,
 };
 use crate::{
     D, LATENT_DIM, LATENT_IN, MAX_HEADS, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN,
@@ -76,12 +76,18 @@ fn eval_heldout_mse(graph: &mut Graph, pre_heldout_z: Option<[f32; LATENT_DIM]>)
         } else {
             graph.z = [0.0; LATENT_DIM];
             for k in 0..start {
+                if ring_is_episode_start(graph, k) {
+                    graph.z = [0.0; LATENT_DIM];
+                }
                 let s = graph.ring[ring_sample_at(graph, k)];
                 graph.step_latent_eval(&s.x);
             }
         }
         let mut se = 0.0f64;
         for k in start..len {
+            if ring_is_episode_start(graph, k) {
+                graph.z = [0.0; LATENT_DIM];
+            }
             let s = graph.ring[ring_sample_at(graph, k)];
             if k_heads <= 1 {
                 let fwd = graph.forward(&s.x);
@@ -176,20 +182,29 @@ fn warmup_train_slice(
                 if tick_idx == 0 || z_weights_unchanged(graph, backup) {
                     snap.restore(graph);
                 } else {
-                    graph.reset_episode_state();
+                    graph.reset_episode_state_transient();
                     for k in 0..start {
+                        if ring_is_episode_start(graph, k) {
+                            graph.reset_episode_state_transient();
+                        }
                         let s = graph.ring[ring_sample_at(graph, k)];
                         graph.step_latent(&s.x);
                     }
                 }
             } else {
-                graph.reset_episode_state();
+                graph.reset_episode_state_transient();
                 for k in 0..start {
+                    if ring_is_episode_start(graph, k) {
+                        graph.reset_episode_state_transient();
+                    }
                     let s = graph.ring[ring_sample_at(graph, k)];
                     graph.step_latent(&s.x);
                 }
             }
             for k in start..train_len {
+                if ring_is_episode_start(graph, k) {
+                    graph.reset_episode_state_transient();
+                }
                 let s = graph.ring[ring_sample_at(graph, k)];
                 if graph.head_dim <= 1 {
                     let fwd = graph.forward(&s.x);
@@ -292,6 +307,9 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
     if graph.z_enabled {
         graph.z = [0.0; LATENT_DIM];
         for k in 0..start {
+            if ring_is_episode_start(graph, k) {
+                graph.z = [0.0; LATENT_DIM];
+            }
             let s = graph.ring[ring_sample_at(graph, k)];
             graph.step_latent_eval(&s.x);
         }
@@ -305,6 +323,9 @@ fn analyze_residuals(graph: &mut Graph) -> ResidualAnalysis {
     let mut mh_head_se = [0.0f64; MAX_HEADS];
 
     for k in start..train_len {
+        if graph.z_enabled && ring_is_episode_start(graph, k) {
+            graph.z = [0.0; LATENT_DIM];
+        }
         let s = graph.ring[ring_sample_at(graph, k)];
         let r = if k_heads <= 1 {
             let fwd = graph.forward(&s.x);
@@ -619,8 +640,11 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         let train_len = len.saturating_sub(SHADOW_WINDOW);
         let start = train_len.saturating_sub(16);
         let saved = LatentSnapshot::capture(graph);
-        graph.reset_episode_state();
+        graph.reset_episode_state_transient();
         for k in 0..start {
+            if ring_is_episode_start(graph, k) {
+                graph.reset_episode_state_transient();
+            }
             let s = graph.ring[ring_sample_at(graph, k)];
             graph.step_latent(&s.x);
         }

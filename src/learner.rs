@@ -616,7 +616,7 @@ impl Graph {
             }
             let cand = tanh_lut((drive as f32).clamp(-B_CLAMP, B_CLAMP));
             let gate = (0.5 * (tanh_lut((gate_logit as f32).clamp(-4.0, 4.0)) + 1.0))
-                .clamp(1e-4, 1.0 - 1e-4);
+                .clamp(0.03, 1.0 - 0.03);
             let zn = (1.0 - gate) * z_old[r] + gate * cand;
             if zn.is_finite() {
                 z_next[r] = zn.clamp(-1.0, 1.0);
@@ -687,7 +687,7 @@ impl Graph {
             }
             let cand = tanh_lut((drive as f32).clamp(-B_CLAMP, B_CLAMP));
             let gate = (0.5 * (tanh_lut((gate_logit as f32).clamp(-4.0, 4.0)) + 1.0))
-                .clamp(1e-4, 1.0 - 1e-4);
+                .clamp(0.03, 1.0 - 0.03);
             let zn = (1.0 - gate) * z_old[r] + gate * cand;
             z_next[r] = if zn.is_finite() {
                 zn.clamp(-1.0, 1.0)

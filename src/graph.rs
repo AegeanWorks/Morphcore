@@ -214,6 +214,10 @@ pub struct Graph {
     pub ring_len: u8,
     pub probe_ring: [RingSample; PROBE_RING_CAP],
     pub probe_len: u8,
+    // Episode-boundary bitmasks (bit i set iff ring/probe slot i starts an episode after reset_episode_state()).
+    pub ring_ep_start: u64,
+    pub probe_ep_start: u64,
+    pub ep_reset_pending: bool,
     pub scaler: OnlineScaler,
     pub centroid_seeded: u8,
     pub cooldown: u32,
@@ -268,6 +272,9 @@ impl Graph {
             ring_len: 0,
             probe_ring: [RingSample::empty(); PROBE_RING_CAP],
             probe_len: 0,
+            ring_ep_start: 0,
+            probe_ep_start: 0,
+            ep_reset_pending: false,
             scaler: OnlineScaler::new(),
             centroid_seeded: 0,
             cooldown: 0,
@@ -403,7 +410,17 @@ impl Graph {
 
     /// Reset transient recurrent working memory & eligibility traces between independent
     /// episodes while preserving all learned weights, DAG nodes, and Skill Bank motifs.
+    /// Also marks the next pushed `ring` sample as an episode boundary so offline
+    /// evolver rolls (`analyze_residuals`, warmup, held-out eval) mirror episode resets.
     pub fn reset_episode_state(&mut self) {
+        self.reset_episode_state_transient();
+        self.ep_reset_pending = true;
+    }
+
+    /// Clear transient recurrent state without marking an episode boundary (used by
+    /// synthetic offline rolls at recorded boundary samples).
+    #[inline]
+    pub fn reset_episode_state_transient(&mut self) {
         self.z = [0.0; LATENT_DIM];
         self.z_prev = [0.0; LATENT_DIM];
         self.z_cand = [0.0; LATENT_DIM];
@@ -498,14 +515,28 @@ impl Graph {
             y: y_norm[0],
             y_extra: [y_norm[1], y_norm[2], y_norm[3]],
         };
-        self.ring[self.ring_head as usize] = sample;
-        self.ring_head = ((self.ring_head as usize + 1) % RING_CAP) as u8;
+        let slot = self.ring_head as usize;
+        self.ring[slot] = sample;
+        let is_ep_start = self.ep_reset_pending;
+        if is_ep_start {
+            self.ring_ep_start |= 1u64 << slot;
+        } else {
+            self.ring_ep_start &= !(1u64 << slot);
+        }
+        self.ep_reset_pending = false;
+        self.ring_head = ((slot + 1) % RING_CAP) as u8;
         if (self.ring_len as usize) < RING_CAP {
             self.ring_len += 1;
         }
         // Capture anchor samples spaced across early stream into fixed probe_ring.
         if (self.probe_len as usize) < PROBE_RING_CAP && (self.tick % 2 == 0) {
-            self.probe_ring[self.probe_len as usize] = sample;
+            let pslot = self.probe_len as usize;
+            self.probe_ring[pslot] = sample;
+            if is_ep_start {
+                self.probe_ep_start |= 1u64 << pslot;
+            } else {
+                self.probe_ep_start &= !(1u64 << pslot);
+            }
             self.probe_len += 1;
         }
     }

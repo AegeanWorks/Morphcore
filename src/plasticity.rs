@@ -17,6 +17,14 @@ pub fn ring_sample_at(graph: &Graph, k: usize) -> usize {
     (start + k) % RING_CAP
 }
 
+/// True iff chronological `ring` sample `k` was pushed immediately after an explicit
+/// `reset_episode_state()` (episode boundary for recurrent working memory).
+#[inline]
+pub fn ring_is_episode_start(graph: &Graph, k: usize) -> bool {
+    let slot = ring_sample_at(graph, k);
+    ((graph.ring_ep_start >> slot) & 1) != 0
+}
+
 /// Spawn a new compositional or nonlinear feature node with 1-step ridge
 /// residual-projection initialization over `ring`'s training slice.
 pub fn spawn_feature(

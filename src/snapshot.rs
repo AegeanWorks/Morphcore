@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::graph::Graph;
 
-const MAGIC: &[u8; 8] = b"MCRP0003";
+const MAGIC: &[u8; 8] = b"MCRP0004";
 
 fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -88,7 +88,7 @@ pub fn load_snapshot(path: &Path) -> Result<Box<Graph>, String> {
     })?;
     if &header[0..8] != MAGIC {
         return Err(
-            "Invalid snapshot magic.\nWhy: file is not a MorphCore v3 snapshot (MCRP0003).\nFix: re-save a fresh snapshot with this MorphCore build.".to_string()
+            "Invalid snapshot magic.\nWhy: file is not a MorphCore v4 snapshot (MCRP0004).\nFix: re-save a fresh snapshot with this MorphCore build.".to_string()
         );
     }
     let expected_len = u64::from_le_bytes(header[8..16].try_into().unwrap()) as usize;

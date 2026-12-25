@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `51`
-- **Total Rust Public Functions**: `149`
-- **Total Rust Source Lines**: `10739`
+- **Total Rust Public Functions**: `151`
+- **Total Rust Source Lines**: `10802`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`28` module(s))
@@ -96,7 +96,7 @@
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 
-### `src/evolver.rs` (968 lines)
+### `src/evolver.rs` (992 lines)
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
@@ -105,10 +105,10 @@
 - **Types**: `StateMachineLearner`, `FsmTaskReport`
 - **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite_with_workers`, `run_fsm_suite`
 
-### `src/graph.rs` (539 lines)
+### `src/graph.rs` (570 lines)
 > L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
-- **Functions**: `dist2`, `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
+- **Functions**: `dist2`, `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `reset_episode_state_transient`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
 
 ### `src/inspect.rs` (527 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
@@ -149,9 +149,9 @@
 - **Types**: `PlanTaskReport`
 - **Functions**: `plan_action_dfs`, `run_plan_suite_with_workers`, `run_plan_suite`
 
-### `src/plasticity.rs` (593 lines)
+### `src/plasticity.rs` (601 lines)
 > Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,
-- **Functions**: `ring_sample_at`, `spawn_feature`, `spawn_feature_for_head`, `spawn_feature_with_residuals`, `ridge_init_node`, `ridge_init_node_for_head`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
+- **Functions**: `ring_sample_at`, `ring_is_episode_start`, `spawn_feature`, `spawn_feature_for_head`, `spawn_feature_with_residuals`, `ridge_init_node`, `ridge_init_node_for_head`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
 
 ### `src/pomdp.rs` (220 lines)
 > Hidden-State POMDP & Working-Memory Benchmark Suite (`morphcore memory`).
