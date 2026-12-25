@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `49`
-- **Total Rust Public Functions**: `130`
-- **Total Rust Source Lines**: `10299`
+- **Total Rust Public Functions**: `131`
+- **Total Rust Source Lines**: `10320`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`26` module(s))
@@ -125,7 +125,7 @@
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
 
-### `src/llm_bridge.rs` (357 lines)
+### `src/llm_bridge.rs` (361 lines)
 > Pure-`std` HTTP/1.1 split-brain bridge to OpenAI-compatible local LLM servers
 - **Types**: `HttpEndpoint`, `LlmVoiceBox`
 - **Functions**: `parse_http_endpoint`, `decode_chunked_body`, `post_chat_completion`, `new`, `chat_turn`, `run_llm_chat_loop`
@@ -134,7 +134,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (787 lines)
+### `src/main.rs` (765 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -188,7 +188,7 @@
 - **Types**: `TelemetryTaskReport`
 - **Functions**: `run_telemetry_suite`
 
-### `src/world.rs` (313 lines)
-> Multi-head `WorldModel<S>` physics dynamics engine, microsecond MPC lookahead planner,
+### `src/world.rs` (352 lines)
+> Shared-trunk `WorldModel<S>` physics dynamics engine, microsecond action-sequence
 - **Types**: `WorldModel`, `PhysicsControlReport`, `CausalInvarianceReport`
-- **Functions**: `new`, `predict_next`, `observe_transition`, `state_bytes`, `total_mutations`, `plan_action`, `run_physics_flip_benchmark`, `run_causal_invariance_benchmark`
+- **Functions**: `new`, `encode`, `predict_next`, `observe_transition`, `state_bytes`, `total_mutations`, `plan_action`, `run_physics_flip_benchmark`, `run_causal_invariance_benchmark`

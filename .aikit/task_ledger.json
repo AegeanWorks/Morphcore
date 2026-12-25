@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1798146385.10345,
-    "completed_head": "4e7a4de4c34da3eb94a8eb70536c1f64d8296992",
-    "completed_tree": "d9626c3d9550556ae5ecac9cc459a464b3433141",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798153578.04182,
+    "lease_until": 1798164118.23646,
     "owner": "kilo",
     "started_by": "kilo",
-    "status": "completed",
-    "task_id": "morphcore-real-world-telemetry-v1",
-    "updated_at": 1798146378.04182,
+    "status": "in_progress",
+    "task_id": "morphcore-shared-world-planning-v1",
+    "updated_at": 1798156918.23646,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,44 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "M3 complete: added chronological scratch-z ring-roll in plasticity.rs and evolver.rs, autonomous Latent Candidates 5 & 6, strided probe_ring bypass for recurrent mode, and 37th autonomous temporal XOR unit test; 5/5 gates pass",
-      "files_affected": [],
-      "head": "4ef72fc938af4387047591294a0417d0d709b20e",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-recurrent-memory-v1",
-      "timestamp": 1798126251.99274,
-      "timestamp_str": "2026-12-24 18:30:51",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:eb34c86e",
-      "checklists": "passed",
-      "description": "[milestone 4/4] Added 4-task POMDP memory suite (morphcore memory), zero-alloc step_latent_eval + prefix-snapshot rollout (21.21 ms, 4/4 wins, 0.0000 stateless diff), 38/38 tests and 5/5 gates passed.",
-      "files_affected": [],
-      "head": "3135fe82bf32e7cab637c4de53ecc144adeb6a61",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-recurrent-memory-v1",
-      "timestamp": 1798126776.86274,
-      "timestamp_str": "2026-12-24 18:39:36",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "antigravity:eb34c86e",
       "delivery": {
@@ -439,6 +398,53 @@
       "task_id": "morphcore-real-world-telemetry-v1",
       "timestamp": 1798146385.10345,
       "timestamp_str": "2026-12-25 00:06:25"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/4] M1: Unify WorldModel<S> onto one shared-trunk Graph::new_multi(seed, S) (18,728 B vs 37,456 B), single-forward predict_multi_with_uncertainty and update_multi with physics channel encoding. [2/4] M2: Upgrade WorldModel<2>::plan_action to true action-sequence DFS over candidates (horizon 4, gamma 0.90) and update physics-flip benchmark candidates/unit test. [3/4] M3: Fix stale 15,624 B banner/doc sizes, remove misleading --head-dim from train/chat CLI, update README. [4/4] M4: Full before/after benchmark + probes + 5/5 strict AIKit gates.",
+      "files_affected": [],
+      "head": "1269a264dade76d8f56c8fcc74ded8ea3db234f2",
+      "impact_assessment": {
+        "benefits": "Halves world-model live state (37,456 -> 18,728 B), halves forward passes per predicted transition, improves shifting-physics control (Post-Flip MSE 0.0089 -> ~0.0003, Phase1 0.0139 -> ~0.0013) with microsecond DFS lookahead, removes stale user-visible state-size text, and removes misleading CLI flags.",
+        "mitigation": "Keep scalar Graph and all other modules untouched; verify every suite bit-identical except intentional world improvements, add unit test for layout/DFS planner, and run all 5 AIKit gates per milestone.",
+        "risks": "contract: WorldModel public field changes from heads: Vec<Box<Graph>> to graph: Box<Graph> (only internal call site is world.rs benchmark); dependency: zero new crates; concurrency: single-threaded deterministic; state: Graph remains 18,728 B with unchanged layout/snapshot MCRP0003; all other suites must keep 0.0000 MSE diff.",
+        "why": "Audit found WorldModel<2> still allocates two independent scalar Graph heads (37,456 B) and plans with a decaying repeated-action heuristic (a0, 0.5*a0, ...) instead of true action sequences, despite Pillar 2 adding shared-trunk multi-head graphs and action-sequence DFS; llm_bridge banner and fsm doc also report the stale pre-Pillar-2 15,624 B size, and --head-dim is exposed on scalar-only train/chat."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "9e854df2dc73ba0764f99dcdccc7e7dd3c0df226e750ca499c972a37f6ebae08",
+      "status": "in_progress",
+      "task_id": "morphcore-shared-world-planning-v1",
+      "timestamp": 1798156485.85282,
+      "timestamp_str": "2026-12-25 02:54:45",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/4] Unified WorldModel<S> onto one shared-trunk Graph::new_multi (18,728 B vs 37,456 B) with single-forward predict_multi_with_uncertainty/update_multi, upgraded WorldModel<2>::plan_action to true action-sequence DFS (|A|=3, H=4, gamma=0.90), and added test #47; Phase1 MSE 0.0139->0.0013, Post-Flip MSE 0.0089->0.0003.",
+      "files_affected": [
+        "src/world.rs",
+        "tests/unit_tests.rs"
+      ],
+      "head": "1269a264dade76d8f56c8fcc74ded8ea3db234f2",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-shared-world-planning-v1",
+      "timestamp": 1798156918.23646,
+      "timestamp_str": "2026-12-25 03:01:58",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
     }
   ],
   "version": 1

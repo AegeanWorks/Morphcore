@@ -2062,3 +2062,69 @@ fn p3_m3_telemetry_suite_and_multi_head_cold_start_guard() {
         "Real-world telemetry suite took {total_us} us (gate < 30000 us)"
     );
 }
+
+#[test]
+fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
+    use morphcore::graph::Graph;
+    use morphcore::world::{run_physics_flip_benchmark, WorldModel};
+
+    // 1. Shared-trunk encoding places state on even backbone channels 0, 2, action on 4, bias on 6.
+    let enc = WorldModel::<2>::encode(&[2.0, -1.0], 0.5);
+    assert_eq!(enc, [2.0, 0.0, -1.0, 0.0, 0.5, 0.0, 1.0, 0.0]);
+    let enc3 = WorldModel::<3>::encode(&[1.0, 2.0, 3.0], -0.5);
+    assert_eq!(enc3, [1.0, 0.0, 2.0, 0.0, 3.0, 0.0, -0.5, 0.0]);
+
+    // 2. One shared Graph replaces S independent scalar graphs: half the live state.
+    let mut wm = WorldModel::<2>::new(0x5EED_CAFE);
+    assert_eq!(wm.graph.head_dim, 2);
+    assert_eq!(wm.state_bytes(), core::mem::size_of::<Graph>());
+    assert_eq!(wm.state_bytes(), 18_728);
+    assert_eq!(wm.state_bytes() * 2, 37_456);
+
+    // 3. Cold-start multi-head predictions are the zero prior mean and stay finite after updates.
+    let (fresh, unc0) = wm.predict_next(&[1.0, 0.0], 0.5);
+    assert_eq!(fresh, [0.0, 0.0]);
+    assert!(unc0.is_finite() && unc0 >= 0.0);
+    for t in 0..24 {
+        let s = [1.0 - 0.1 * t as f32, 0.05 * t as f32];
+        let a = ((t % 3) as f32) - 1.0;
+        let (pred, _) = wm.predict_next(&s, a);
+        assert!(pred[0].is_finite() && pred[1].is_finite());
+        let next = [s[0] + 0.1 * s[1], 0.9 * s[1] + 0.2 * a];
+        wm.observe_transition(&s, a, &next);
+    }
+    let (trained, unc1) = wm.predict_next(&[0.5, 0.2], 0.0);
+    assert!(trained[0].is_finite() && trained[1].is_finite());
+    assert!(unc1.is_finite() && unc1 >= 0.0);
+
+    // 4. Action-sequence DFS MPC cuts Phase1 and Post-Flip MSE by >10x / >20x at half state.
+    let r = run_physics_flip_benchmark(0x5EED_CAFE);
+    assert_eq!(r.state_bytes, 18_728);
+    assert!(
+        r.morphcore_phase1_mse < 0.005,
+        "Phase1 MSE {:.4} (expected ~0.0013)",
+        r.morphcore_phase1_mse
+    );
+    assert!(
+        r.morphcore_postflip_mse < 0.002,
+        "Post-Flip MSE {:.4} (expected ~0.0003)",
+        r.morphcore_postflip_mse
+    );
+    assert!(
+        r.morphcore_postflip_mse < r.linear_mpc_postflip_mse * 0.001,
+        "DFS MPC Post-Flip {:.4} vs linear {:.4}",
+        r.morphcore_postflip_mse,
+        r.linear_mpc_postflip_mse
+    );
+    assert!(
+        r.morphcore_postflip_mse < r.zero_action_postflip_mse * 0.001,
+        "DFS MPC Post-Flip {:.4} vs zero-action {:.4}",
+        r.morphcore_postflip_mse,
+        r.zero_action_postflip_mse
+    );
+    assert!(
+        r.elapsed_us < 25_000,
+        "Shared-trunk DFS MPC took {} us (gate < 25000 us)",
+        r.elapsed_us
+    );
+}

@@ -1,81 +1,122 @@
-//! Multi-head `WorldModel<S>` physics dynamics engine, microsecond MPC lookahead planner,
-//! shifting-physics gravity/actuator-flip control benchmark, and multi-environment
-//! causal-invariance benchmark (1 CPU core, 0 GPU, L1-cache resident).
+//! Shared-trunk `WorldModel<S>` physics dynamics engine, microsecond action-sequence
+//! MPC lookahead planner, shifting-physics gravity/actuator-flip control benchmark,
+//! and multi-environment causal-invariance benchmark (1 CPU core, 0 GPU, L1-cache resident).
 
 use std::time::Instant;
 
 use crate::baselines::FixedNlmsBaseline;
 use crate::graph::Graph;
 use crate::prng::SplitMix64;
-use crate::{Predictor, D};
+use crate::{Predictor, D, MAX_HEADS};
 
-/// Multi-head continual world model: `S` independent `Graph` heads predicting
-/// next-state components `(s_t, a_t) -> s_{t+1}` with combined epistemic uncertainty.
-/// For `S = 2` (`pos`, `vel`), total live state is `2 × 15,624 B = 31.2 KB` (L1-resident).
+/// Shared-trunk continual world model: one L1-resident `Graph` (`head_dim = S`, `S <= MAX_HEADS`)
+/// predicts next-state components `(s_t, a_t) -> s_{t+1}` through symmetric readouts over a
+/// single self-reshaping trunk with one forward pass and combined epistemic uncertainty.
+/// For `S = 2` (`pos`, `vel`), live state is `18,728 B` (half of two independent scalar graphs).
 pub struct WorldModel<const S: usize> {
-    pub heads: Vec<Box<Graph>>,
+    pub graph: Box<Graph>,
 }
 
 impl<const S: usize> WorldModel<S> {
     pub fn new(seed: u64) -> Self {
-        let mut heads = Vec::with_capacity(S);
-        for i in 0..S {
-            heads.push(Box::new(Graph::new(seed.wrapping_add((i as u64 + 1) * 1009))));
+        let k = S.clamp(1, MAX_HEADS) as u8;
+        Self {
+            graph: Box::new(Graph::new_multi(seed, k)),
         }
-        Self { heads }
     }
 
+    /// Place independent state variables on distinct backbone channels `0, 2, 4, 6`
+    /// for tick-0 linear access by every readout head; the action follows on the next
+    /// even channel and a constant `1.0` bias on the channel after it (`S <= 2`), or on
+    /// channel `1` when all four even channels hold state (`S >= 4`).
     #[inline]
-    fn encode(state: &[f32; S], action: f32) -> [f32; D] {
+    pub fn encode(state: &[f32; S], action: f32) -> [f32; D] {
         let mut x = [0.0f32; D];
-        for i in 0..S.min(D - 2) {
-            x[i] = state[i];
+        let s_cap = S.min(MAX_HEADS);
+        for i in 0..s_cap {
+            x[2 * i] = state[i];
         }
-        x[S.min(D - 2)] = action;
-        if S + 1 < D {
-            x[S + 1] = action * action;
+        if 2 * s_cap < D {
+            x[2 * s_cap] = action;
+            if 2 * s_cap + 2 < D {
+                x[2 * s_cap + 2] = 1.0;
+            }
+        } else {
+            x[1] = action;
         }
-        if S + 2 < D && S >= 2 {
-            x[S + 2] = state[0] * state[1];
-        }
-        x[D - 1] = 1.0;
         x
     }
 
-    /// Predict next state and combined epistemic uncertainty.
+    /// Predict next state (clamped to `[-10, 10]`) and epistemic uncertainty using a
+    /// single shared-trunk forward pass for all `S` state components.
     pub fn predict_next(&self, state: &[f32; S], action: f32) -> ([f32; S], f32) {
         let x = Self::encode(state, action);
+        let (yv, unc) = self.graph.predict_multi_with_uncertainty(&x);
         let mut next = [0.0f32; S];
-        let mut unc_sum = 0.0f32;
-        for i in 0..S {
-            let (y, u) = self.heads[i].predict_with_uncertainty(&x);
-            next[i] = y.clamp(-10.0, 10.0);
-            unc_sum += u;
+        for i in 0..S.min(MAX_HEADS) {
+            next[i] = yv[i].clamp(-10.0, 10.0);
         }
-        (next, unc_sum / (S.max(1) as f32))
+        (next, unc)
     }
 
     /// Online continual update on observed transition `(state, action) -> next_state`.
     pub fn observe_transition(&mut self, state: &[f32; S], action: f32, next_state: &[f32; S]) {
         let x = Self::encode(state, action);
-        for i in 0..S {
-            self.heads[i].update(&x, next_state[i]);
+        let mut y_vec = [0.0f32; MAX_HEADS];
+        for i in 0..S.min(MAX_HEADS) {
+            y_vec[i] = next_state[i];
         }
+        self.graph.update_multi(&x, &y_vec);
     }
 
     pub fn state_bytes(&self) -> usize {
-        S * core::mem::size_of::<Graph>()
+        core::mem::size_of::<Graph>()
     }
 
     pub fn total_mutations(&self) -> u32 {
-        self.heads.iter().map(|h| h.committed_mutations).sum()
+        self.graph.committed_mutations
     }
 }
 
 impl WorldModel<2> {
-    /// Microsecond Model-Predictive Control (MPC) lookahead planner over `horizon` steps.
-    /// Evaluates candidate actions via simulated rollouts of the learned `WorldModel<2>`,
-    /// penalizing target tracking error, velocity, and epistemic uncertainty.
+    fn dfs_cost(
+        &self,
+        sim: [f32; 2],
+        target_pos: f32,
+        depth: usize,
+        max_depth: usize,
+        discount: f64,
+        candidates: &[f32],
+    ) -> f64 {
+        let mut best = f64::INFINITY;
+        for &a in candidates {
+            let (next, unc) = self.predict_next(&sim, a);
+            let pos_err = (next[0] - target_pos) as f64;
+            let vel = next[1] as f64;
+            let step_cost = pos_err * pos_err + 0.10 * vel * vel + 0.04 * (unc as f64);
+            let mut total = discount * step_cost;
+            if depth + 1 < max_depth {
+                total += self.dfs_cost(
+                    next,
+                    target_pos,
+                    depth + 1,
+                    max_depth,
+                    discount * 0.90,
+                    candidates,
+                );
+            }
+            if total < best {
+                best = total;
+            }
+        }
+        best
+    }
+
+    /// Microsecond Model-Predictive Control (MPC) planner over `horizon` steps of true
+    /// action sequences `(a_0, ..., a_{H-1})` via recursive DFS over `candidates`
+    /// (`A + A^2 + ... + A^H` simulated transitions per call) on the learned
+    /// `WorldModel<2>` dynamics. Penalizes target tracking error, velocity, and
+    /// epistemic uncertainty with discount `0.90`.
     pub fn plan_action(
         &self,
         state: [f32; 2],
@@ -83,22 +124,20 @@ impl WorldModel<2> {
         horizon: usize,
         candidates: &[f32],
     ) -> (f32, f32) {
-        let mut best_action = 0.0f32;
+        let h_cap = horizon.clamp(1, 4);
+        let mut best_action = candidates.first().copied().unwrap_or(0.0);
         let mut best_cost = f64::INFINITY;
-
         for &a0 in candidates {
-            let mut sim = state;
-            let mut cost = 0.0f64;
-            for step in 0..horizon {
-                let a = if step == 0 { a0 } else { a0 * 0.5 };
-                let (next, unc) = self.predict_next(&sim, a);
-                sim = next;
-                let pos_err = (sim[0] - target_pos) as f64;
-                let vel = sim[1] as f64;
-                cost += pos_err * pos_err + 0.10 * vel * vel + 0.04 * (unc as f64);
+            let (next, unc) = self.predict_next(&state, a0);
+            let pos_err = (next[0] - target_pos) as f64;
+            let vel = next[1] as f64;
+            let step_cost = pos_err * pos_err + 0.10 * vel * vel + 0.04 * (unc as f64);
+            let mut total = step_cost;
+            if h_cap > 1 {
+                total += self.dfs_cost(next, target_pos, 1, h_cap, 0.90, candidates);
             }
-            if cost < best_cost {
-                best_cost = cost;
+            if total < best_cost {
+                best_cost = total;
                 best_action = a0;
             }
         }
@@ -187,7 +226,7 @@ pub struct PhysicsControlReport {
 /// MorphCore MPC vs. Static Linear MPC vs. Zero-Action baseline.
 pub fn run_physics_flip_benchmark(seed: u64) -> PhysicsControlReport {
     let t0 = Instant::now();
-    let candidates = [-1.0f32, -0.5, 0.0, 0.5, 1.0];
+    let candidates = [-1.0f32, 0.0, 1.0];
     let target_pos = 0.0f32;
     let horizon = 4usize;
 
