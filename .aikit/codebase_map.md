@@ -13,9 +13,9 @@
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `56`
-- **Total Rust Public Functions**: `158`
-- **Total Rust Source Lines**: `11818`
+- **Total Rust Types**: `58`
+- **Total Rust Public Functions**: `166`
+- **Total Rust Source Lines**: `12173`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`29` module(s))
@@ -78,10 +78,10 @@
 - **Types**: `ReasoningBackend`, `CpuL1Backend`
 - **Functions**: `new`, `new_recurrent`, `new_multi`, `new_recurrent_multi`, `from_graph`
 
-### `src/baselines.rs` (672 lines)
+### `src/baselines.rs` (912 lines)
 > Comparison baselines sharing the `Predictor` trait:
-- **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`, `StdNlmsBaseline`, `StdResetNlmsBaseline`, `PersistenceBaseline`, `OnlineRlsBaseline`, `OnlineMlpBaseline`
-- **Functions**: `new`, `new`
+- **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`, `StdNlmsBaseline`, `StdResetNlmsBaseline`, `PersistenceBaseline`, `OnlineRlsBaseline`, `OnlineMlpBaseline`, `WideStdNlmsBaseline`, `WideOnlineRlsBaseline`
+- **Functions**: `new`, `new`, `new`, `predict_wide`, `update_wide`, `state_bytes`, `new`, `predict_wide`, `update_wide`, `state_bytes`
 
 ### `src/benchmark.rs` (278 lines)
 > Seven deterministic, anti-gaming continual-learning benchmark scenarios
@@ -135,7 +135,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1021 lines)
+### `src/main.rs` (1028 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -164,7 +164,7 @@
 - **Types**: `SplitMix64`
 - **Functions**: `next_u64`, `next_f32_unit`, `next_f32_signed`, `next_normal`
 
-### `src/realdata.rs` (238 lines)
+### `src/realdata.rs` (346 lines)
 > Real-world prequential validation suite (`morphcore realdata`).
 - **Types**: `RealDataModelResult`, `RealDataTaskReport`
 - **Functions**: `run_realdata_suite`
