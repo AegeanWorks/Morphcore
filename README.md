@@ -120,7 +120,7 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 
 *On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `19,808 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`39,616 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
-### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets, ~5 ms)
+### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets / 4 tasks, ~6 ms)
 
 Protocol: every model predicts then updates online on every row, but MSE is scored only after a 20% burn-in (so cold-start scaler priors on unscaled targets do not dominate). All models share the same `OnlineScaler` Welford z-scoring as `Graph`. Baselines are zero-dependency: `std-nlms` (lr 0.25), `std-reset-nlms` (lr 0.35), `online-rls` (ridge RLS, λ=1, P₀=I, residual clipped ±8), `online-mlp` (8→16 tanh→1, SGD lr 0.02, residual clipped ±3), plus the trivial floor (online mean for `diabetes-8`; persistence `y_{t-1}` for lag tasks). `4-diabetes-10-wide` feeds all 10 raw diabetes columns through `Graph::new_raw` against matching wide zero-dep baselines (`WideStdNlmsBaseline` / `WideOnlineRlsBaseline`: same Welford z-scoring and hyperparameters on `raw_dim` columns). Data: see `ASSETS.md`.
 
@@ -129,7 +129,7 @@ Protocol: every model predicts then updates online on every row, but MSE is scor
 | `1-diabetes-8` (442 / 354) | **3986.6** | 4443.3 | 4902.2 | 3624.6 | 3547.0 | 6231.9 (mean) | 1 |
 | `2-co2-lag4` (2280 / 1824) | 0.2895 | 0.2478 | 0.7868 | **0.2440** | 0.3251 | 0.2487 (persist) | 0 |
 | `3-sunspots-lag8` (301 / 241) | 752.6 | 424.2 | 432.6 | 401.8 | **336.5** | 643.7 (persist) | 3 |
-| `4-diabetes-10-wide` (442 / 354) | **3956.8** | 3983.2 (wide) | � | **3408.4** (wide) | � | 6231.9 (mean) | 4 |
+| `4-diabetes-10-wide` (442 / 354) | **3956.8** | 3983.2 (wide) | — | **3408.4** (wide) | — | 6231.9 (mean) | 4 |
 
 **Honest verdict:** MorphCore beats both normalized linear baselines and the mean floor on `diabetes-8`, but loses to online RLS/MLP there; the opt-in wide encoder on all 10 columns beats both the 8-wide task (3956.8 vs 3986.6) and wide NLMS (3983.2) but still loses to wide RLS (3408.4). On both lagged time series it loses to NLMS/RLS/MLP and even to the persistence floor (the 3 sunspots mutations are mostly spurious and are later recycled). Root causes measured on the streams: (a) hard CUSUM forgetting fires on mild sustained drift — `co2-lag4` wipes at 4 ticks (`|r|` 0.45–0.86) and `sunspots-lag8` at 2 ticks (`|r|` 0.87, 1.21), resetting the linear weights to 5%; (b) blocking mutations cuts `sunspots-lag8` MSE from 752.6 to 666.3, confirming the remaining gap is mutation gating. This is exactly the evidence the plan required before investing in a wider input encoder: the 8-D core is not the bottleneck on ≤8-feature real data — the online linear/robust learner and mutation gating are.
 
