@@ -16,11 +16,11 @@ use std::time::Instant;
 
 use crate::baselines::{
     NoOpMeanBaseline, OnlineMlpBaseline, OnlineRlsBaseline, PersistenceBaseline,
-    StdNlmsBaseline, StdResetNlmsBaseline,
+    StdNlmsBaseline, StdResetNlmsBaseline, WideOnlineRlsBaseline, WideStdNlmsBaseline,
 };
 use crate::graph::Graph;
 use crate::stream::{is_missing_token, parse_cell};
-use crate::{Predictor, D};
+use crate::{Predictor, D, MAX_RAW_IN};
 
 const DIABETES_CSV: &str = include_str!("../data/diabetes.csv");
 const CO2_CSV: &str = include_str!("../data/co2.csv");
@@ -86,6 +86,27 @@ fn diabetes_task() -> (Vec<[f32; D]>, Vec<f32>) {
         ys.push(r[r.len() - 1]);
     }
     (xs, ys)
+}
+
+/// All raw diabetes columns as wide vectors: `(xs, ys, raw_dim)` where `raw_dim` is
+/// `columns - 1` (10 features + target in `data/diabetes.csv`).
+fn diabetes_wide_vectors() -> (Vec<[f32; MAX_RAW_IN]>, Vec<f32>, usize) {
+    let rows = parse_table(DIABETES_CSV);
+    let mut xs = Vec::with_capacity(rows.len());
+    let mut ys = Vec::with_capacity(rows.len());
+    let mut dim = 0usize;
+    for r in rows {
+        if r.len() < 2 {
+            continue;
+        }
+        let d = (r.len() - 1).min(MAX_RAW_IN);
+        dim = d;
+        let mut x = [0.0f32; MAX_RAW_IN];
+        x[..d].copy_from_slice(&r[..d]);
+        xs.push(x);
+        ys.push(r[r.len() - 1]);
+    }
+    (xs, ys, dim)
 }
 
 /// One-column CO2 series with forward-fill (hold-last) for missing weeks.
@@ -221,10 +242,90 @@ fn eval_task(
     }
 }
 
-/// Run all three vendored real-world tasks and return `(reports, total_us)`.
+/// Evaluate the wide raw encoder (`raw_dim > D`) against wide linear baselines on the
+/// same 20% burn-in prequential protocol.
+fn eval_wide_task(
+    name: &'static str,
+    xs: &[[f32; MAX_RAW_IN]],
+    ys: &[f32],
+    raw_dim: usize,
+    seed: u64,
+) -> RealDataTaskReport {
+    let t0 = Instant::now();
+    let eval_start = xs.len() / 5;
+    let mut mc = Graph::new_raw(seed, raw_dim);
+    let mut se = 0.0f64;
+    let mut n = 0usize;
+    for (t, (x, &y)) in xs.iter().zip(ys.iter()).enumerate() {
+        let y_hat = mc.predict_raw(&x[..raw_dim], raw_dim);
+        if t >= eval_start {
+            let e = (y - y_hat) as f64;
+            se += e * e;
+            n += 1;
+        }
+        mc.update_raw(&x[..raw_dim], raw_dim, y);
+    }
+    let mc_mse = se / (n.max(1) as f64);
+
+    let mut nlms = WideStdNlmsBaseline::new(raw_dim, 0.25);
+    let mut rls = WideOnlineRlsBaseline::new(raw_dim, 1.0, 1.0);
+    let mut floor = NoOpMeanBaseline::default();
+    let (mut se_n, mut se_r, mut se_f, mut nn) = (0.0f64, 0.0f64, 0.0f64, 0usize);
+    for (t, (x, &y)) in xs.iter().zip(ys.iter()).enumerate() {
+        let xi = &x[..raw_dim];
+        let yn = nlms.predict_wide(xi);
+        let yr = rls.predict_wide(xi);
+        let mut xd = [0.0f32; D];
+        xd.copy_from_slice(&x[..D]);
+        let yf = floor.predict(&xd);
+        if t >= eval_start {
+            se_n += ((y - yn) as f64).powi(2);
+            se_r += ((y - yr) as f64).powi(2);
+            se_f += ((y - yf) as f64).powi(2);
+            nn += 1;
+        }
+        nlms.update_wide(xi, y);
+        rls.update_wide(xi, y);
+        floor.update(&xd, y);
+    }
+
+    RealDataTaskReport {
+        name,
+        metric_label: "MSE",
+        rows: xs.len(),
+        eval_rows: xs.len() - eval_start,
+        results: vec![
+            RealDataModelResult {
+                model: "morphcore",
+                mse: mc_mse,
+                state_bytes: mc.state_bytes(),
+            },
+            RealDataModelResult {
+                model: "std-nlms",
+                mse: se_n / (nn.max(1) as f64),
+                state_bytes: nlms.state_bytes(),
+            },
+            RealDataModelResult {
+                model: "online-rls",
+                mse: se_r / (nn.max(1) as f64),
+                state_bytes: rls.state_bytes(),
+            },
+            RealDataModelResult {
+                model: "mean",
+                mse: se_f / (nn.max(1) as f64),
+                state_bytes: floor.state_bytes(),
+            },
+        ],
+        morphcore_mutations: mc.committed_mutations,
+        elapsed_us: t0.elapsed().as_micros() as u64,
+    }
+}
+
+/// Run all vendored real-world tasks and return `(reports, total_us)`.
 pub fn run_realdata_suite(seed: u64) -> (Vec<RealDataTaskReport>, u64) {
     let t0 = Instant::now();
     let (diab_x, diab_y) = diabetes_task();
+    let (diab_wx, diab_wy, diab_dim) = diabetes_wide_vectors();
     let co2 = co2_series();
     let (co2_x, co2_y) = lag_task(&co2, 4);
     let sun = sunspots_series();
@@ -233,6 +334,13 @@ pub fn run_realdata_suite(seed: u64) -> (Vec<RealDataTaskReport>, u64) {
         eval_task("1-diabetes-8", &diab_x, &diab_y, seed ^ 0xD1AB, "mean"),
         eval_task("2-co2-lag4", &co2_x, &co2_y, seed ^ 0xC02, "persist"),
         eval_task("3-sunspots-lag8", &sun_x, &sun_y, seed ^ 0x50A, "persist"),
+        eval_wide_task(
+            "4-diabetes-10-wide",
+            &diab_wx,
+            &diab_wy,
+            diab_dim,
+            seed ^ 0xD1AB,
+        ),
     ];
     (reports, t0.elapsed().as_micros() as u64)
 }

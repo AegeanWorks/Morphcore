@@ -961,24 +961,31 @@ fn main() {
                     .find(|x| x.model == "mean" || x.model == "persist")
                     .map(|x| x.mse)
                     .unwrap_or(f64::NAN);
+                let col = |v: f64| {
+                    if v.is_finite() {
+                        format!("{:>10.4}", v)
+                    } else {
+                        format!("{:>10}", "-")
+                    }
+                };
                 println!(
-                    "{:<18} {:>5} {:>5} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>5} {:>6.2}",
+                    "{:<18} {:>5} {:>5} {} {} {} {} {} {} {:>5} {:>6.2}",
                     r.name,
                     r.rows,
                     r.eval_rows,
-                    get("morphcore"),
-                    get("std-nlms"),
-                    get("std-reset-nlms"),
-                    get("online-rls"),
-                    get("online-mlp"),
-                    floor,
+                    col(get("morphcore")),
+                    col(get("std-nlms")),
+                    col(get("std-reset-nlms")),
+                    col(get("online-rls")),
+                    col(get("online-mlp")),
+                    col(floor),
                     r.morphcore_mutations,
                     (r.elapsed_us as f64) / 1_000.0
                 );
             }
             println!("{}", "-".repeat(110));
             println!(
-                "Real-data suite total: {:.2} ms | state={} B | MSE scored on last 80% after 20% online burn-in | Floor = online mean (diabetes-8) or persistence y_(t-1) (lag tasks)",
+                "Real-data suite total: {:.2} ms | state={} B | MSE scored on last 80% after 20% online burn-in | Floor = online mean (diabetes-8 tasks) or persistence y_(t-1) (lag tasks); wide task compares 10-feature Graph::new_raw vs wide linear baselines",
                 (total_us as f64) / 1_000.0,
                 core::mem::size_of::<Graph>()
             );

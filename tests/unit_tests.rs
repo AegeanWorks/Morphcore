@@ -2642,17 +2642,18 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
     use morphcore::Predictor;
 
     let (reports, total_us) = run_realdata_suite(0x5EED_7EA1);
-    assert_eq!(reports.len(), 3);
+    assert_eq!(reports.len(), 4);
     let expected = [
-        ("1-diabetes-8", 442usize, 354usize),
-        ("2-co2-lag4", 2280, 1824),
-        ("3-sunspots-lag8", 301, 241),
+        ("1-diabetes-8", 442usize, 354usize, 6usize),
+        ("2-co2-lag4", 2280, 1824, 6),
+        ("3-sunspots-lag8", 301, 241, 6),
+        ("4-diabetes-10-wide", 442, 354, 4),
     ];
-    for (r, &(name, rows, eval_rows)) in reports.iter().zip(expected.iter()) {
+    for (r, &(name, rows, eval_rows, models)) in reports.iter().zip(expected.iter()) {
         assert_eq!(r.name, name);
         assert_eq!(r.rows, rows);
         assert_eq!(r.eval_rows, eval_rows);
-        assert_eq!(r.results.len(), 6);
+        assert_eq!(r.results.len(), models);
         for m in &r.results {
             assert!(
                 m.mse.is_finite() && m.mse > 0.0,
@@ -2685,7 +2686,7 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
 
     // Baseline sanity: std-nlms and online-rls beat the trivial floor on every task.
     for r in &reports {
-        let floor_name = if r.name == "1-diabetes-8" {
+        let floor_name = if r.name == "1-diabetes-8" || r.name == "4-diabetes-10-wide" {
             "mean"
         } else {
             "persist"
@@ -2721,6 +2722,15 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
 
     let s = &reports[2];
     assert!(mse(s, "morphcore") > mse(s, "std-nlms"));
+
+    // Wide encoder on all 10 diabetes features uses the raw-column selection path:
+    // beats the 8-wide task, beats wide NLMS, loses to wide RLS, and never drops below floor.
+    let w = &reports[3];
+    assert!(w.morphcore_mutations > 0);
+    assert!(mse(w, "morphcore") < mse(w, "std-nlms"));
+    assert!(mse(w, "morphcore") < mse(w, "mean"));
+    assert!(mse(w, "morphcore") > mse(w, "online-rls"));
+    assert!(mse(w, "morphcore") < mse(d, "morphcore"));
     assert!(mse(s, "morphcore") > mse(s, "online-mlp"));
     assert!(mse(s, "morphcore") > mse(s, "persist"));
 

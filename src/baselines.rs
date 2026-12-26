@@ -10,7 +10,7 @@
 
 use crate::prng::SplitMix64;
 use crate::scaler::OnlineScaler;
-use crate::{is_finite_sample, Predictor, D, MAX_NODES};
+use crate::{is_finite_sample, Predictor, D, MAX_NODES, MAX_RAW_IN};
 
 /// 1. Online running-mean baseline (sanity floor).
 #[derive(Copy, Clone, Debug)]
@@ -668,5 +668,245 @@ impl Predictor for OnlineMlpBaseline {
 
     fn state_bytes(&self) -> usize {
         core::mem::size_of::<Self>()
+    }
+}
+
+/// 9. Scale-normalized NLMS for wide raw inputs (`raw_dim` in `1..=MAX_RAW_IN`).
+/// Mirrors `StdNlmsBaseline` (Welford z-scoring of inputs & target, lr 0.25) for
+/// apples-to-apples comparison against the opt-in wide raw encoder.
+#[derive(Copy, Clone, Debug)]
+pub struct WideStdNlmsBaseline {
+    dim: usize,
+    mu: [f64; MAX_RAW_IN],
+    m2: [f64; MAX_RAW_IN],
+    mu_y: f64,
+    m2_y: f64,
+    count: u64,
+    w: [f64; MAX_RAW_IN],
+    b: f64,
+    lr: f64,
+}
+
+impl WideStdNlmsBaseline {
+    pub fn new(dim: usize, lr: f64) -> Self {
+        Self {
+            dim: dim.clamp(1, MAX_RAW_IN),
+            mu: [0.0; MAX_RAW_IN],
+            m2: [0.0; MAX_RAW_IN],
+            mu_y: 0.0,
+            m2_y: 0.0,
+            count: 0,
+            w: [0.0; MAX_RAW_IN],
+            b: 0.0,
+            lr,
+        }
+    }
+
+    #[inline]
+    fn std_x(&self, i: usize) -> f64 {
+        let var = ((self.m2[i] + 1.0) / ((self.count + 2) as f64)).max(0.0);
+        var.sqrt().max(1e-6)
+    }
+
+    #[inline]
+    fn std_y(&self) -> f64 {
+        let var = ((self.m2_y + 1.0) / ((self.count + 2) as f64)).max(0.0);
+        var.sqrt().max(1e-6)
+    }
+
+    #[inline]
+    fn normalize_x(&self, x: &[f32]) -> [f32; MAX_RAW_IN] {
+        let mut out = [0.0f32; MAX_RAW_IN];
+        for i in 0..self.dim {
+            if x[i].is_finite() {
+                let z = ((x[i] as f64) - self.mu[i]) / self.std_x(i);
+                out[i] = (z as f32).clamp(-crate::B_CLAMP, crate::B_CLAMP);
+            }
+        }
+        out
+    }
+
+    pub fn predict_wide(&self, x: &[f32]) -> f32 {
+        let xn = self.normalize_x(x);
+        let mut acc = self.b;
+        for i in 0..self.dim {
+            acc += self.w[i] * (xn[i] as f64);
+        }
+        (acc * self.std_y() + self.mu_y) as f32
+    }
+
+    pub fn update_wide(&mut self, x: &[f32], y: f32) {
+        if !y.is_finite() || x.len() < self.dim || !x[..self.dim].iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let xn = self.normalize_x(x);
+        let yn = (((y as f64) - self.mu_y) / self.std_y()) as f64;
+        let mut y_hat = self.b;
+        for i in 0..self.dim {
+            y_hat += self.w[i] * (xn[i] as f64);
+        }
+        let e = yn - y_hat;
+        let mut norm2 = 1.0f64;
+        for i in 0..self.dim {
+            norm2 += (xn[i] as f64) * (xn[i] as f64);
+        }
+        let step = (self.lr * e / norm2).clamp(-1.0, 1.0);
+        for i in 0..self.dim {
+            self.w[i] += step * (xn[i] as f64);
+            if !self.w[i].is_finite() {
+                self.w[i] = 0.0;
+            }
+        }
+        self.b = (self.b + step).clamp(-8.0, 8.0);
+        self.observe(x, y);
+    }
+
+    fn observe(&mut self, x: &[f32], y: f32) {
+        self.count += 1;
+        let inv = 1.0 / (self.count as f64);
+        for i in 0..self.dim {
+            let xi = x[i] as f64;
+            let dl = xi - self.mu[i];
+            self.mu[i] += dl * inv;
+            self.m2[i] = (self.m2[i] + dl * (xi - self.mu[i])).max(0.0);
+        }
+        let yf = y as f64;
+        let dy = yf - self.mu_y;
+        self.mu_y += dy * inv;
+        self.m2_y = (self.m2_y + dy * (yf - self.mu_y)).max(0.0);
+    }
+
+    pub fn state_bytes(&self) -> usize {
+        core::mem::size_of::<Self>()
+    }
+}
+
+/// 10. Scale-normalized ridge RLS for wide raw inputs (`raw_dim` in `1..=MAX_RAW_IN`),
+/// matching `OnlineRlsBaseline` (lam=1, P0=I, normalized residual clipped to +-8).
+#[derive(Clone, Debug)]
+pub struct WideOnlineRlsBaseline {
+    dim: usize,
+    mu: [f64; MAX_RAW_IN],
+    m2: [f64; MAX_RAW_IN],
+    mu_y: f64,
+    m2_y: f64,
+    count: u64,
+    w: [f64; MAX_RAW_IN + 1],
+    p: Box<[[f64; MAX_RAW_IN + 1]; MAX_RAW_IN + 1]>,
+    lam: f64,
+}
+
+impl WideOnlineRlsBaseline {
+    pub fn new(dim: usize, lam: f64, p0: f64) -> Self {
+        let mut p = Box::new([[0.0f64; MAX_RAW_IN + 1]; MAX_RAW_IN + 1]);
+        for i in 0..(MAX_RAW_IN + 1) {
+            p[i][i] = p0;
+        }
+        Self {
+            dim: dim.clamp(1, MAX_RAW_IN),
+            mu: [0.0; MAX_RAW_IN],
+            m2: [0.0; MAX_RAW_IN],
+            mu_y: 0.0,
+            m2_y: 0.0,
+            count: 0,
+            w: [0.0; MAX_RAW_IN + 1],
+            p,
+            lam,
+        }
+    }
+
+    #[inline]
+    fn std_x(&self, i: usize) -> f64 {
+        let var = ((self.m2[i] + 1.0) / ((self.count + 2) as f64)).max(0.0);
+        var.sqrt().max(1e-6)
+    }
+
+    #[inline]
+    fn std_y(&self) -> f64 {
+        let var = ((self.m2_y + 1.0) / ((self.count + 2) as f64)).max(0.0);
+        var.sqrt().max(1e-6)
+    }
+
+    #[inline]
+    fn phi(&self, x: &[f32]) -> [f64; MAX_RAW_IN + 1] {
+        let mut phi = [0.0f64; MAX_RAW_IN + 1];
+        for i in 0..self.dim {
+            if x[i].is_finite() {
+                let z = ((x[i] as f64) - self.mu[i]) / self.std_x(i);
+                phi[i] = z.clamp(-(crate::B_CLAMP as f64), crate::B_CLAMP as f64);
+            }
+        }
+        phi[self.dim] = 1.0;
+        phi
+    }
+
+    pub fn predict_wide(&self, x: &[f32]) -> f32 {
+        let phi = self.phi(x);
+        let mut acc = 0.0f64;
+        for i in 0..=self.dim {
+            acc += self.w[i] * phi[i];
+        }
+        (acc * self.std_y() + self.mu_y) as f32
+    }
+
+    pub fn update_wide(&mut self, x: &[f32], y: f32) {
+        if !y.is_finite() || x.len() < self.dim || !x[..self.dim].iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let phi = self.phi(x);
+        let yn = ((y as f64) - self.mu_y) / self.std_y();
+        let mut y_hat = 0.0f64;
+        for i in 0..=self.dim {
+            y_hat += self.w[i] * phi[i];
+        }
+        let e = (yn - y_hat).clamp(-8.0, 8.0);
+        let mut px = [0.0f64; MAX_RAW_IN + 1];
+        for i in 0..=self.dim {
+            let mut s = 0.0f64;
+            for j in 0..=self.dim {
+                s += self.p[i][j] * phi[j];
+            }
+            px[i] = s;
+        }
+        let mut denom = self.lam;
+        for i in 0..=self.dim {
+            denom += phi[i] * px[i];
+        }
+        if denom.is_finite() && denom.abs() > 1e-12 {
+            let inv = 1.0 / denom;
+            for i in 0..=self.dim {
+                let k_i = px[i] * inv;
+                let w_next = self.w[i] + k_i * e;
+                if w_next.is_finite() {
+                    self.w[i] = w_next.clamp(-8.0, 8.0);
+                }
+                for j in 0..=self.dim {
+                    let p_next = (self.p[i][j] - k_i * px[j]) / self.lam;
+                    if p_next.is_finite() {
+                        self.p[i][j] = p_next.clamp(-1e6, 1e6);
+                    }
+                }
+            }
+        }
+        self.observe(x, y);
+    }
+
+    fn observe(&mut self, x: &[f32], y: f32) {
+        self.count += 1;
+        let inv = 1.0 / (self.count as f64);
+        for i in 0..self.dim {
+            let xi = x[i] as f64;
+            let dl = xi - self.mu[i];
+            self.mu[i] += dl * inv;
+            self.m2[i] = (self.m2[i] + dl * (xi - self.mu[i])).max(0.0);
+        }
+        let yf = y as f64;
+        let dy = yf - self.mu_y;
+        self.mu_y += dy * inv;
+        self.m2_y = (self.m2_y + dy * (yf - self.mu_y)).max(0.0);
+    }
+
+    pub fn state_bytes(&self) -> usize {
+        core::mem::size_of::<Self>() + core::mem::size_of::<[[f64; MAX_RAW_IN + 1]; MAX_RAW_IN + 1]>()
     }
 }
