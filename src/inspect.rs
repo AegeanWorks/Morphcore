@@ -271,6 +271,10 @@ pub fn explain_prediction(
     for h in 0..k {
         y_hat_vec[h] = graph.unscale_y_head(h, y_norm[h]);
     }
+    let rls_on = graph.rls_enabled && graph.head_dim <= 1;
+    if rls_on {
+        y_hat_vec[0] = graph.scaler.unscale_y(graph.rls_predict_norm(&x_norm, &fwd));
+    }
     let y_hat = y_hat_vec[0];
     let uncertainty = graph.uncertainty_from_forward(&fwd, x, &x_norm);
     let mu_y = graph.scaler.mu_y;
@@ -291,6 +295,17 @@ pub fn explain_prediction(
                 contrib_raw: cn * std_y,
             });
         }
+    }
+    if rls_on {
+        let delta_norm = (graph.rls_predict_norm(&x_norm, &fwd) - fwd.y_norm) as f64;
+        contributions.push(NodeContribution {
+            node_idx: MAX_NODES,
+            is_backbone: false,
+            depth: 0,
+            formula: "rls-readout(8 inputs + 3 activations + bias)".to_string(),
+            contrib_norm: delta_norm as f32,
+            contrib_raw: delta_norm * std_y,
+        });
     }
     contributions.sort_by(|a, b| {
         b.contrib_raw
@@ -350,6 +365,7 @@ pub struct BrainReport {
     pub raw_encoder_active: bool,
     pub raw_selected: bool,
     pub raw_sel: [u8; D],
+    pub rls_enabled: bool,
     pub target_name: String,
     pub nodes: Vec<NodeSummary>,
     pub skills: Vec<SkillSummary>,
@@ -426,6 +442,7 @@ pub fn narrate_graph(graph: &Graph, schema: &FeatureSchema) -> BrainReport {
         raw_encoder_active: graph.raw_encoder_active(),
         raw_selected: graph.raw_selected,
         raw_sel: graph.raw_sel,
+        rls_enabled: graph.rls_enabled,
         target_name: schema.target.clone(),
         nodes,
         skills,
@@ -453,6 +470,9 @@ impl BrainReport {
                 "Multi-Head Readout: K={} | extra_err_ema=[{:.4}, {:.4}, {:.4}]\n",
                 self.head_dim, self.head_err_ema[0], self.head_err_ema[1], self.head_err_ema[2]
             ));
+        }
+        if self.rls_enabled {
+            out.push_str("RLS Readout: enabled (8 inputs + 3 node activations + bias, lambda=0.99)\n");
         }
         if self.raw_encoder_active {
             out.push_str(&format!(
@@ -484,7 +504,7 @@ impl BrainReport {
     pub fn render_json(&self) -> String {
         let mut out = String::with_capacity(512);
         out.push_str(&format!(
-            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"head_dim\":{},\"head_err_ema\":[{:.6},{:.6},{:.6}],\"raw_dim\":{},\"raw_encoder_active\":{},\"raw_selected\":{},\"raw_sel\":[{},{},{},{},{},{},{},{}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
+            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"head_dim\":{},\"head_err_ema\":[{:.6},{:.6},{:.6}],\"raw_dim\":{},\"raw_encoder_active\":{},\"rls_enabled\":{},\"raw_selected\":{},\"raw_sel\":[{},{},{},{},{},{},{},{}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
             self.tick,
             self.state_bytes,
             self.active_nodes,
@@ -508,6 +528,7 @@ impl BrainReport {
             self.head_err_ema[2],
             self.raw_dim,
             self.raw_encoder_active,
+            self.rls_enabled,
             self.raw_selected,
             self.raw_sel[0],
             self.raw_sel[1],

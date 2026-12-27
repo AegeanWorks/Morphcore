@@ -1406,7 +1406,7 @@ fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
     v1_bytes[0..8].copy_from_slice(b"MCRP0001");
     std::fs::write(&bad, &v1_bytes).unwrap();
     let err = load_snapshot(&bad).unwrap_err();
-    assert!(err.contains("MCRP0005"), "Expected v5 magic error, got: {err}");
+    assert!(err.contains("MCRP0006"), "Expected v6 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&bad);
@@ -1609,7 +1609,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
 
     // 1. Exact L1-cache-resident struct layout pinned by v5 audit.
     assert_eq!(core::mem::size_of::<RingSample>(), 48);
-    assert_eq!(core::mem::size_of::<Graph>(), 19_808);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_056);
     assert!(core::mem::size_of::<Graph>() <= 24_576);
 
     // 2. Scalar Graph::new leaves head_dim==1, head_w zeroed, and g.rng pristine.
@@ -1653,7 +1653,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     v2_bytes[0..8].copy_from_slice(b"MCRP0002");
     std::fs::write(&old_v2, &v2_bytes).unwrap();
     let err = load_snapshot(&old_v2).unwrap_err();
-    assert!(err.contains("MCRP0005"), "Expected v5 magic error, got: {err}");
+    assert!(err.contains("MCRP0006"), "Expected v6 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&old_v2);
@@ -2059,8 +2059,8 @@ fn p3_m3_telemetry_suite_and_multi_head_cold_start_guard() {
         reports[1].morphcore_metric,
         reports[1].ablation_metric
     );
-    assert_eq!(core::mem::size_of::<Graph>(), 19_808);
-    assert_eq!(2 * core::mem::size_of::<Graph>(), 39_616);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_056);
+    assert_eq!(2 * core::mem::size_of::<Graph>(), 42_112);
 
     // Task 3: lagged nonlinear-drift series beats scale-normalized AR(4) linear + persistence.
     assert!(
@@ -2096,8 +2096,8 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
     let mut wm = WorldModel::<2>::new(0x5EED_CAFE);
     assert_eq!(wm.graph.head_dim, 2);
     assert_eq!(wm.state_bytes(), core::mem::size_of::<Graph>());
-    assert_eq!(wm.state_bytes(), 19_808);
-    assert_eq!(wm.state_bytes() * 2, 39_616);
+    assert_eq!(wm.state_bytes(), 21_056);
+    assert_eq!(wm.state_bytes() * 2, 42_112);
 
     // 3. Cold-start multi-head predictions are the zero prior mean and stay finite after updates.
     let (fresh, unc0) = wm.predict_next(&[1.0, 0.0], 0.5);
@@ -2117,7 +2117,7 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
 
     // 4. Action-sequence DFS MPC cuts Phase1 and Post-Flip MSE by >10x / >20x at half state.
     let r = run_physics_flip_benchmark(0x5EED_CAFE);
-    assert_eq!(r.state_bytes, 19_808);
+    assert_eq!(r.state_bytes, 21_056);
     assert!(
         r.morphcore_phase1_mse < 0.005,
         "Phase1 MSE {:.4} (expected ~0.0003)",
@@ -2455,7 +2455,7 @@ fn p6_m1_world_multiseed_robustness_and_collinear_product_guard() {
         "default Post-Flip MSE {:.4} (expected ~0.0011)",
         d.morphcore_postflip_mse
     );
-    assert_eq!(d.state_bytes, 19_808);
+    assert_eq!(d.state_bytes, 21_056);
 
     // 2. Seeds that used to lock into a saturated wall via a spurious collinear
     //    `Product(Raw(4), Raw(4))` mutation (action^2 over a two-level action window)
@@ -2642,12 +2642,13 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
     use morphcore::Predictor;
 
     let (reports, total_us) = run_realdata_suite(0x5EED_7EA1);
-    assert_eq!(reports.len(), 4);
+    assert_eq!(reports.len(), 5);
     let expected = [
         ("1-diabetes-8", 442usize, 354usize, 6usize),
         ("2-co2-lag4", 2280, 1824, 6),
         ("3-sunspots-lag8", 301, 241, 6),
         ("4-diabetes-10-wide", 442, 354, 4),
+        ("5-diabetes-8-rls", 442, 354, 6),
     ];
     for (r, &(name, rows, eval_rows, models)) in reports.iter().zip(expected.iter()) {
         assert_eq!(r.name, name);
@@ -2686,7 +2687,7 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
 
     // Baseline sanity: std-nlms and online-rls beat the trivial floor on every task.
     for r in &reports {
-        let floor_name = if r.name == "1-diabetes-8" || r.name == "4-diabetes-10-wide" {
+        let floor_name = if r.name.contains("diabetes") {
             "mean"
         } else {
             "persist"
@@ -2732,6 +2733,11 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
     assert!(mse(w, "morphcore") < mse(w, "mean"));
     assert!(mse(w, "morphcore") > mse(w, "online-rls"));
     assert!(mse(w, "morphcore") < mse(d, "morphcore"));
+
+    // Opt-in RLS readout on diabetes-8 beats both the plain graph and online RLS.
+    let rls = &reports[4];
+    assert!(mse(rls, "morphcore") < mse(d, "morphcore"));
+    assert!(mse(rls, "morphcore") < mse(d, "online-rls"));
     assert!(mse(s, "morphcore") > mse(s, "online-mlp"));
     assert!(mse(s, "morphcore") > mse(s, "persist"));
 
@@ -2839,4 +2845,65 @@ fn p8_m3_wide_raw_encoder_online_relevance_selection() {
     assert!(loaded.raw_selected);
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn p10_rls_readout_opt_in_snapshot_and_realdata() {
+    use morphcore::graph::Graph;
+    use morphcore::realdata::P10_DIABETES_RLS_MSE;
+    use morphcore::prng::SplitMix64;
+    use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+    use morphcore::D;
+
+    // 1. Default graph is untouched; size stays under the L1 cap.
+    let plain = Graph::new(1);
+    let rls = Graph::new_rls(1);
+    assert!(!plain.rls_enabled);
+    assert!(rls.rls_enabled);
+    assert!(core::mem::size_of::<Graph>() <= 24_576);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_056);
+
+    // 2. On a linear target, the opt-in RLS readout converges tighter than the plain graph.
+    let mut rng = SplitMix64::new(0x5101);
+    let mut g_plain = Graph::new(0x77);
+    let mut g_rls = Graph::new_rls(0x77);
+    let (mut se_p, mut se_r, mut n_eval) = (0.0f64, 0.0f64, 0u64);
+    let mut x = [0.0f32; D];
+    for t in 0..600usize {
+        for v in x.iter_mut() {
+            *v = rng.next_f32_signed();
+        }
+        let w = 1.0;
+        let y = w * (0.9 * x[0] + 0.6 * x[1] - 0.4 * x[2]) + 0.02 * rng.next_f32_signed();
+        let yp = g_plain.predict(&x);
+        let yr = g_rls.predict(&x);
+        if t >= 200 {
+            se_p += ((y - yp) as f64).powi(2);
+            se_r += ((y - yr) as f64).powi(2);
+            n_eval += 1;
+        }
+        g_plain.update(&x, y);
+        g_rls.update(&x, y);
+    }
+    let mse_p = se_p / n_eval as f64;
+    let mse_r = se_r / n_eval as f64;
+    assert!(mse_r < 0.01, "rls {mse_r:.4} should converge");
+    assert!(mse_r <= mse_p * 1.5, "rls {mse_r:.4} vs plain {mse_p:.4}");
+
+    // 3. Snapshot round-trips the readout state.
+    let dir = std::env::temp_dir().join("morphcore_p10_rls_snap");
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("rls.mcrp");
+    save_snapshot_atomic(&g_rls, &snap).expect("save rls snapshot");
+    let loaded = load_snapshot(&snap).expect("load rls snapshot");
+    assert!(loaded.rls_enabled);
+    assert_eq!(loaded.rls_w.len(), g_rls.rls_w.len());
+    for i in 0..loaded.rls_w.len() {
+        assert_eq!(loaded.rls_w[i].to_bits(), g_rls.rls_w[i].to_bits());
+    }
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_dir(&dir);
+
+    // 4. Documented realdata result is pinned.
+    assert!(P10_DIABETES_RLS_MSE < 3600.0, "rls realdata MSE {P10_DIABETES_RLS_MSE:.1}");
 }

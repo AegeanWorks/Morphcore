@@ -37,7 +37,7 @@ fn print_help() {
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
-    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--load <snap>] [--save <snap>]");
+    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--rls] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
     println!();
     println!("--workers: 1 (default, single-core deterministic) .. 256, or 'auto' (all logical cores).");
@@ -254,6 +254,7 @@ fn run_stream_cli(args: &[String]) -> i32 {
     let mut save_path: Option<PathBuf> = None;
     let mut lags: usize = 0;
     let mut recurrent = false;
+    let mut rls = false;
     let mut head_dim_opt: Option<u8> = None;
     let mut raw_dim_opt: Option<usize> = None;
     let mut missing_policy = MissingPolicy::Skip;
@@ -323,6 +324,10 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 recurrent = true;
                 i += 1;
             }
+            "--rls" => {
+                rls = true;
+                i += 1;
+            }
             other => {
                 eprintln!("Unknown stream option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
                 return 2;
@@ -370,6 +375,7 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 }
                 g
             }
+            _ if rls => Box::new(Graph::new_rls(0x5EED_0001)),
             _ => build_graph(0x5EED_0001, recurrent, head_dim_opt.unwrap_or(1)),
         },
     };

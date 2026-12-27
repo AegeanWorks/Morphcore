@@ -8,6 +8,7 @@ use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
     LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
+    RLS_DIM, RLS_K, RLS_LAMBDA,
     PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
 };
 
@@ -577,7 +578,8 @@ impl Graph {
         }
         let x_norm = self.scaler.normalize_x(x);
         let fwd = self.forward(&x_norm);
-        let y_hat = self.scaler.unscale_y(fwd.y_norm);
+        let y_norm = if self.rls_enabled { self.rls_predict_norm(&x_norm, &fwd) } else { fwd.y_norm };
+        let y_hat = self.scaler.unscale_y(y_norm);
         let unc = self.uncertainty_from_forward(&fwd, x, &x_norm);
         (y_hat, unc)
     }
@@ -1179,6 +1181,96 @@ impl Graph {
 }
 
 impl Graph {
+    /// Build the mixed RLS feature vector `[x_norm(8), top-K node activations, bias]`.
+    pub fn rls_phi(&self, x_norm: &[f32; D], fwd: &ForwardPass) -> [f64; RLS_DIM] {
+        let mut phi = [0.0f64; RLS_DIM];
+        for i in 0..D {
+            phi[i] = if x_norm[i].is_finite() { x_norm[i] as f64 } else { 0.0 };
+        }
+        let mut top_idx = [usize::MAX; RLS_K];
+        let mut top_val = [0.0f64; RLS_K];
+        for i in 0..MAX_NODES {
+            if !fwd.selected[i] || !self.nodes[i].active {
+                continue;
+            }
+            let a = fwd.out[i] as f64;
+            let aa = a.abs();
+            let mut worst = 0usize;
+            for j in 1..RLS_K {
+                if top_val[j].abs() < top_val[worst].abs() {
+                    worst = j;
+                }
+            }
+            if aa > top_val[worst].abs() {
+                top_idx[worst] = i;
+                top_val[worst] = a;
+            }
+        }
+        for j in 0..RLS_K {
+            phi[D + j] = if top_idx[j] == usize::MAX { 0.0 } else { top_val[j] };
+        }
+        phi[RLS_DIM - 1] = 1.0;
+        phi
+    }
+
+    /// Normalized RLS readout on a precomputed forward pass.
+    #[inline]
+    pub fn rls_predict_norm(&self, x_norm: &[f32; D], fwd: &ForwardPass) -> f32 {
+        let phi = self.rls_phi(x_norm, fwd);
+        let mut acc = 0.0f64;
+        for i in 0..RLS_DIM {
+            acc += self.rls_w[i] * phi[i];
+        }
+        if acc.is_finite() {
+            (acc as f32).clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// One damped recursive-least-squares step on the mixed feature vector.
+    pub fn rls_update(&mut self, phi: &[f64; RLS_DIM], y_norm: f32) {
+        let mut y_hat = 0.0f64;
+        for i in 0..RLS_DIM {
+            y_hat += self.rls_w[i] * phi[i];
+        }
+        let e = ((y_norm as f64) - y_hat).clamp(-8.0, 8.0);
+        if !e.is_finite() {
+            return;
+        }
+        let mut px = [0.0f64; RLS_DIM];
+        for i in 0..RLS_DIM {
+            let mut s = 0.0f64;
+            for j in 0..RLS_DIM {
+                s += self.rls_p[i][j] * phi[j];
+            }
+            px[i] = s;
+        }
+        let mut denom = RLS_LAMBDA;
+        for i in 0..RLS_DIM {
+            denom += phi[i] * px[i];
+        }
+        if !denom.is_finite() || denom.abs() <= 1e-12 {
+            return;
+        }
+        let inv = 1.0 / denom;
+        for i in 0..RLS_DIM {
+            let k_i = px[i] * inv;
+            let w_next = self.rls_w[i] + k_i * e;
+            if w_next.is_finite() {
+                self.rls_w[i] = w_next.clamp(-8.0, 8.0);
+            }
+            for j in 0..RLS_DIM {
+                let p_next = (self.rls_p[i][j] - k_i * px[j]) / RLS_LAMBDA;
+                if p_next.is_finite() {
+                    self.rls_p[i][j] = p_next.clamp(-1e6, 1e6);
+                }
+            }
+        }
+    }
+}
+
+impl Graph {
     #[inline]
     pub fn raw_encoder_active(&self) -> bool {
         (self.raw_dim as usize) > D
@@ -1208,7 +1300,12 @@ impl Graph {
             x_norm[j] = self.raw_norm_value(raw[idx], idx);
         }
         let fwd = self.forward(&x_norm);
-        self.scaler.unscale_y(fwd.y_norm)
+        let y_norm = if self.rls_enabled && self.head_dim <= 1 {
+            self.rls_predict_norm(&x_norm, &fwd)
+        } else {
+            fwd.y_norm
+        };
+        self.scaler.unscale_y(y_norm)
     }
 
     /// Online update from a wide raw input slice (`raw_dim > D`), or delegates to the
@@ -1244,6 +1341,11 @@ impl Graph {
             x_obs[j] = raw[idx];
         }
         let y_norm = self.scaler.normalize_y(y);
+        if self.rls_enabled && self.head_dim <= 1 {
+            let fwd = self.forward(&x_norm);
+            let phi = self.rls_phi(&x_norm, &fwd);
+            self.rls_update(&phi, y_norm);
+        }
         self.learn_normalized(&x_norm, &x_obs, y, y_norm);
 
         let yf = y_norm as f64;
@@ -1331,7 +1433,7 @@ impl Graph {
         }
 
         crate::memory::update_consolidation(self);
-        if crate::detector::observe_surprise(self, err * err) {
+        if crate::detector::observe_surprise(self, err * err) && !self.rls_enabled {
             // Two-stage plasticity hierarchy:
             // Stage 1 (Fast Synaptic Deconsolidation): on an abrupt CUSUM shift, archive
             // high-value specialists to the Skill Bank, clear stale specialist interference,
@@ -1380,7 +1482,8 @@ impl Predictor for Graph {
         }
         let x_norm = self.scaler.normalize_x(x);
         let fwd = self.forward(&x_norm);
-        self.scaler.unscale_y(fwd.y_norm)
+        let y_norm = if self.rls_enabled { self.rls_predict_norm(&x_norm, &fwd) } else { fwd.y_norm };
+        self.scaler.unscale_y(y_norm)
     }
 
     fn update(&mut self, x: &[f32; D], y: f32) {
@@ -1395,6 +1498,11 @@ impl Predictor for Graph {
         }
         let x_norm = self.scaler.normalize_x(x);
         let y_norm = self.scaler.normalize_y(y);
+        if self.rls_enabled && self.head_dim <= 1 {
+            let fwd = self.forward(&x_norm);
+            let phi = self.rls_phi(&x_norm, &fwd);
+            self.rls_update(&phi, y_norm);
+        }
         self.learn_normalized(&x_norm, x, y, y_norm);
     }
 

@@ -4,7 +4,7 @@ use crate::prng::SplitMix64;
 use crate::scaler::OnlineScaler;
 use crate::{
     ALPHA_FLOOR_YOUNG, D, EXTRA_HEADS, FANIN, LATENT_DIM, LATENT_IN, MAX_EDGES, MAX_HEADS,
-    MAX_NODES, MAX_RAW_IN, PROBE_RING_CAP, RING_CAP, SKILL_BANK_CAP,
+    MAX_NODES, MAX_RAW_IN, PROBE_RING_CAP, RING_CAP, RLS_DIM, SKILL_BANK_CAP,
 };
 
 /// Number of paired linear backbone nodes covering all `D = 8` raw features (`4 × 2 = 8`).
@@ -259,6 +259,11 @@ pub struct Graph {
     pub raw_y_var: f64,
     pub raw_sel: [u8; D],
     pub raw_selected: bool,
+    // Opt-in mixed ridge-RLS readout (scalar graphs; inactive while false).
+    // `w`/`p` are maintained in f64 and never touched when disabled.
+    pub rls_enabled: bool,
+    pub rls_w: [f64; RLS_DIM],
+    pub rls_p: [[f64; RLS_DIM]; RLS_DIM],
 }
 
 // Compile-time L1-cache guarantee (<= 24,576 bytes).
@@ -323,6 +328,9 @@ impl Graph {
             raw_y_var: 0.0,
             raw_sel: [0, 1, 2, 3, 4, 5, 6, 7],
             raw_selected: false,
+            rls_enabled: false,
+            rls_w: [0.0; RLS_DIM],
+            rls_p: core::array::from_fn(|i| core::array::from_fn(|j| if i == j { 1.0 } else { 0.0 })),
         };
 
         // Symmetry-breaking SplitMix64 init for recurrent drive/gate weights (prevents z===0 deadlock).
@@ -367,6 +375,13 @@ impl Graph {
     pub fn new_recurrent(seed: u64) -> Self {
         let mut g = Self::new(seed);
         g.z_enabled = true;
+        g
+    }
+
+    /// Cold-start scalar `Graph` with the opt-in mixed ridge-RLS readout enabled.
+    pub fn new_rls(seed: u64) -> Self {
+        let mut g = Self::new(seed);
+        g.rls_enabled = true;
         g
     }
 

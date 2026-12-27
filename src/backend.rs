@@ -85,6 +85,7 @@ impl ReasoningBackend for CpuL1Backend {
 
     fn reset(&mut self, seed: u64) {
         let recurrent = self.graph.z_enabled;
+        let rls = self.graph.rls_enabled;
         let head_dim = self.graph.head_dim;
         *self.graph = if recurrent && head_dim > 1 {
             Graph::new_recurrent_multi(seed, head_dim)
@@ -92,6 +93,8 @@ impl ReasoningBackend for CpuL1Backend {
             Graph::new_multi(seed, head_dim)
         } else if recurrent {
             Graph::new_recurrent(seed)
+        } else if rls {
+            Graph::new_rls(seed)
         } else {
             Graph::new(seed)
         };

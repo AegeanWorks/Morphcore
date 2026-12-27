@@ -33,6 +33,11 @@ pub mod world;
 pub const D: usize = 8;
 /// Maximum raw input width accepted by parsers (stack buffers are sized to this).
 pub const MAX_RAW_IN: usize = 32;
+/// Optional mixed ridge-RLS readout (opt-in, scalar graphs): `D` normalized inputs +
+/// top-`RLS_K` selected node activations + bias.
+pub const RLS_K: usize = 3;
+pub const RLS_DIM: usize = D + RLS_K + 1;
+pub const RLS_LAMBDA: f64 = 0.99;
 pub const MAX_HEADS: usize = 4;
 pub const EXTRA_HEADS: usize = MAX_HEADS - 1;
 pub const LATENT_DIM: usize = 4;

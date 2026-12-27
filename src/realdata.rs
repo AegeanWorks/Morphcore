@@ -22,6 +22,8 @@ use crate::graph::Graph;
 use crate::stream::{is_missing_token, parse_cell};
 use crate::{Predictor, D, MAX_RAW_IN};
 
+/// Pinned smoke reference for the opt-in RLS readout task (`5-diabetes-8-rls`).
+pub const P10_DIABETES_RLS_MSE: f64 = 3455.37;
 const DIABETES_CSV: &str = include_str!("../data/diabetes.csv");
 const CO2_CSV: &str = include_str!("../data/co2.csv");
 const SUNSPOTS_CSV: &str = include_str!("../data/sunspots.csv");
@@ -242,6 +244,51 @@ fn eval_task(
     }
 }
 
+/// Same prequential protocol as `eval_task`, but with the opt-in RLS readout head.
+fn eval_rls_task(
+    name: &'static str,
+    xs: &[[f32; D]],
+    ys: &[f32],
+    seed: u64,
+    floor: &'static str,
+) -> RealDataTaskReport {
+    let t0 = Instant::now();
+    let eval_start = xs.len() / 5;
+    let mut mc = Graph::new_rls(seed);
+    let mc_mse = eval_model(&mut mc, xs, ys, eval_start);
+    let mut nlms = StdNlmsBaseline::default();
+    let nlms_mse = eval_model(&mut nlms, xs, ys, eval_start);
+    let mut reset = StdResetNlmsBaseline::default();
+    let reset_mse = eval_model(&mut reset, xs, ys, eval_start);
+    let mut rls = OnlineRlsBaseline::default();
+    let rls_mse = eval_model(&mut rls, xs, ys, eval_start);
+    let mut mlp = OnlineMlpBaseline::default();
+    let mlp_mse = eval_model(&mut mlp, xs, ys, eval_start);
+    let (floor_mse, floor_bytes) = if floor == "mean" {
+        let mut m = NoOpMeanBaseline::default();
+        (eval_model(&mut m, xs, ys, eval_start), m.state_bytes())
+    } else {
+        let mut p = PersistenceBaseline;
+        (eval_model(&mut p, xs, ys, eval_start), p.state_bytes())
+    };
+    RealDataTaskReport {
+        name,
+        metric_label: "MSE",
+        rows: xs.len(),
+        eval_rows: xs.len() - eval_start,
+        results: vec![
+            RealDataModelResult { model: "morphcore", mse: mc_mse, state_bytes: mc.state_bytes() },
+            RealDataModelResult { model: "std-nlms", mse: nlms_mse, state_bytes: nlms.state_bytes() },
+            RealDataModelResult { model: "std-reset-nlms", mse: reset_mse, state_bytes: reset.state_bytes() },
+            RealDataModelResult { model: "online-rls", mse: rls_mse, state_bytes: rls.state_bytes() },
+            RealDataModelResult { model: "online-mlp", mse: mlp_mse, state_bytes: mlp.state_bytes() },
+            RealDataModelResult { model: floor, mse: floor_mse, state_bytes: floor_bytes },
+        ],
+        morphcore_mutations: mc.committed_mutations,
+        elapsed_us: t0.elapsed().as_micros() as u64,
+    }
+}
+
 /// Evaluate the wide raw encoder (`raw_dim > D`) against wide linear baselines on the
 /// same 20% burn-in prequential protocol.
 fn eval_wide_task(
@@ -341,6 +388,7 @@ pub fn run_realdata_suite(seed: u64) -> (Vec<RealDataTaskReport>, u64) {
             diab_dim,
             seed ^ 0xD1AB,
         ),
+        eval_rls_task("5-diabetes-8-rls", &diab_x, &diab_y, seed ^ 0xD1AB, "mean"),
     ];
     (reports, t0.elapsed().as_micros() as u64)
 }
