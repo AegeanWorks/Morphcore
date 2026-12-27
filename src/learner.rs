@@ -8,7 +8,7 @@ use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
     LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
-    RLS_DIM, RLS_K, RLS_LAMBDA,
+    RLS_DIM, RLS_K, RLS_LAMBDA, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO, RLS_REOPEN_W_SCALE,
     PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
 };
 
@@ -1440,7 +1440,28 @@ impl Graph {
         }
 
         crate::memory::update_consolidation(self);
-        if crate::detector::observe_surprise(self, err * err) && !self.rls_enabled {
+        let triggered = crate::detector::observe_surprise(self, err * err);
+        if triggered && self.rls_enabled {
+            // RLS regime-shift reopen: the readout replaces the backbone as the predictor,
+            // and structural mutations / hard resets stay disabled while it is active.
+            // Only a strong surprise jump (surprise > RLS_REOPEN_RATIO * ema) re-opens the
+            // readout: inflate the covariance diagonal (keeps P SPD, raises gains) and decay
+            // readout weights so the new regime is learned in a few ticks. Mild/seasonal
+            // drift keeps the accumulated mapping. Clearing CUSUM/cooldown avoids repeated
+            // firing on the high-error plateau after a genuine flip.
+            if self.cusum >= crate::detector::CUSUM_THRESHOLD {
+                if self.global_surprise
+                    > RLS_REOPEN_RATIO * self.global_err_ema.max(0.05)
+                {
+                    for i in 0..RLS_DIM {
+                        self.rls_p[i][i] += RLS_REOPEN_P_ADD;
+                        self.rls_w[i] *= RLS_REOPEN_W_SCALE;
+                    }
+                }
+                self.cusum = 0.0;
+                self.cooldown = 12;
+            }
+        } else if triggered {
             // Two-stage plasticity hierarchy:
             // Stage 1 (Fast Synaptic Deconsolidation): on an abrupt CUSUM shift, archive
             // high-value specialists to the Skill Bank, clear stale specialist interference,

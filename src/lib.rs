@@ -39,6 +39,14 @@ pub const MAX_RAW_IN: usize = 32;
 pub const RLS_K: usize = 4;
 pub const RLS_DIM: usize = D + RLS_K + 1;
 pub const RLS_LAMBDA: f64 = 0.99;
+/// Regime-shift RLS re-adaptation: only a strong surprise jump (`global_surprise >
+/// RLS_REOPEN_RATIO * global_err_ema`) re-opens the readout, so mild seasonal drift
+/// leaves the learned mapping intact.
+pub const RLS_REOPEN_RATIO: f64 = 3.0;
+/// Covariance-diagonal inflation added on a strong-shift reopen (keeps `P` SPD).
+pub const RLS_REOPEN_P_ADD: f64 = 0.5;
+/// Readout-weight decay on a strong-shift reopen (old regime is stale, re-learn fast).
+pub const RLS_REOPEN_W_SCALE: f64 = 0.2;
 pub const MAX_HEADS: usize = 4;
 pub const EXTRA_HEADS: usize = MAX_HEADS - 1;
 pub const LATENT_DIM: usize = 4;

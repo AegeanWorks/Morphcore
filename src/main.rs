@@ -17,7 +17,7 @@ use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::{run_stream_with_options, MissingPolicy, StreamOptions};
-use morphcore::stress::run_stress_suite_with_workers;
+use morphcore::stress::{run_stress_suite_with_options, StressOptions};
 use morphcore::swarm::run_swarm;
 use morphcore::telemetry::run_telemetry_suite_with_workers;
 use morphcore::world::run_world_suite_with_workers;
@@ -34,7 +34,7 @@ fn print_help() {
     println!("  morphcore plan [--workers <N|auto>]");
     println!("  morphcore telemetry [--workers <N|auto>]");
     println!("  morphcore realdata");
-    println!("  morphcore stress [--workers <N|auto>]");
+    println!("  morphcore stress [--rls] [--workers <N|auto>]");
     println!("  morphcore swarm [--worlds <N>] [--workers <N|auto>]");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
@@ -1018,11 +1018,34 @@ fn main() {
             );
         }
         "stress" => {
-            let workers = match parse_suite_args(&args[2..], "stress") {
-                Ok(w) => w,
-                Err(code) => std::process::exit(code),
-            };
-            let (reports, summary, total_us) = run_stress_suite_with_workers(0x5EED_57E5, workers);
+            let mut workers = 1usize;
+            let mut stress_opts = StressOptions::default();
+            let mut ai = 0usize;
+            while ai < args[2..].len() {
+                match args[2 + ai].as_str() {
+                    "--workers" if ai + 1 < args[2..].len() => {
+                        workers = match parse_workers_value(&args[3 + ai], "stress") {
+                            Ok(w) => w,
+                            Err(code) => std::process::exit(code),
+                        };
+                        ai += 2;
+                    }
+                    "--workers" => {
+                        eprintln!("Missing value for --workers.\nWhy: flag requires a count or 'auto'.\nFix: pass e.g. `stress --workers 4`.");
+                        std::process::exit(2);
+                    }
+                    "--rls" => {
+                        stress_opts.rls = true;
+                        ai += 1;
+                    }
+                    other => {
+                        eprintln!("Unknown stress option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            let (reports, summary, total_us) =
+                run_stress_suite_with_options(0x5EED_57E5, workers, stress_opts);
             println!(
                 "{:<22} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6} {:>7}",
                 "Stress Family", "MorphCore", "StdNLMS", "OnlineRLS", "OnlineMLP", "Floor", "Win%", "RecTicks"
@@ -1056,7 +1079,7 @@ fn main() {
                 summary.worst_decile_ratio,
                 summary.mean_recovery_ticks,
                 core::mem::size_of::<Graph>(),
-                workers_suffix(workers)
+                format!("{}{}", workers_suffix(workers), if stress_opts.rls { " | rls" } else { "" })
             );
         }
         "swarm" => {

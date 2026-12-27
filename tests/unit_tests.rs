@@ -3074,3 +3074,69 @@ fn p11_m1_stream_wrapper_transforms_and_parity() {
     // 5. Graph state size is unchanged by stream-side transforms.
     assert_eq!(core::mem::size_of::<Graph>(), 21_272);
 }
+
+#[test]
+fn p11_rls_reopen_on_strong_surprise() {
+    use morphcore::graph::Graph;
+    use morphcore::stress::{run_stress_suite_with_options, StressOptions};
+    use morphcore::{D, RLS_LAMBDA, RLS_REOPEN_P_ADD, RLS_REOPEN_W_SCALE};
+
+    // 1. Direct mechanics: a strong surprise jump re-opens the RLS readout
+    //    (weights decay by RLS_REOPEN_W_SCALE, covariance diagonal grows by
+    //    RLS_REOPEN_P_ADD); a mild error step leaves the readout untouched.
+    let run = |err_norm: f32| -> (f64, f64) {
+        let mut g = Graph::new_rls(7);
+        g.tick = 50;
+        g.ring_len = 32;
+        g.cooldown = 0;
+        g.cusum = 1.5;
+        g.global_err_ema = 0.08;
+        g.global_err_var = 0.05;
+        g.global_surprise = 0.2;
+        g.scaler.count = 100;
+        g.scaler.mu_y = 0.0;
+        g.scaler.m2_y = 100.0;
+        for i in 0..D {
+            g.scaler.m2_x[i] = 100.0;
+        }
+        g.rls_w[0] = 1.0;
+        let x = [0.0f32; D];
+        let y = g.scaler.unscale_y(err_norm);
+        g.update(&x, y);
+        (g.rls_w[0], g.rls_p[0][0])
+    };
+    let (w_strong, p_strong) = run(1.5);
+    let (w_mild, p_mild) = run(0.3);
+    // Every RLS update divides P by lambda, so the mild baseline is 1/lambda.
+    let p_base = 1.0 / RLS_LAMBDA;
+    assert!(
+        (w_strong - RLS_REOPEN_W_SCALE).abs() < 1e-6,
+        "strong shift must decay readout weight to {RLS_REOPEN_W_SCALE}, got {w_strong}"
+    );
+    assert!(
+        (p_strong - (p_base + RLS_REOPEN_P_ADD)).abs() < 1e-6,
+        "strong shift must inflate covariance diagonal by {RLS_REOPEN_P_ADD}, got {p_strong}"
+    );
+    assert!((w_mild - 1.0).abs() < 1e-6, "mild step must keep weight, got {w_mild}");
+    assert!(
+        (p_mild - p_base).abs() < 1e-6,
+        "mild step must keep covariance at {p_base}, got {p_mild}"
+    );
+
+    // 2. Generated abrupt-flip regime: the RLS readout with reopen wins on all seeds.
+    let (reports, summary, _t) =
+        run_stress_suite_with_options(0x5EED_57E5, 1, StressOptions { rls: true });
+    assert!(summary.wins >= 20, "stress --rls wins {}", summary.wins);
+    assert!(summary.mean_ratio < 0.85, "stress --rls mean_ratio {:.3}", summary.mean_ratio);
+    let flip = reports
+        .iter()
+        .find(|r| r.name == "9-abrupt-flip")
+        .expect("abrupt-flip report");
+    assert!(
+        flip.morphcore_mse < 0.12,
+        "abrupt-flip RLS MSE {:.4}",
+        flip.morphcore_mse
+    );
+    assert!(flip.win_rate == 1.0, "abrupt-flip RLS win rate {}", flip.win_rate);
+    assert!(flip.recovery_ticks < 40.0, "abrupt-flip recovery {:.1}", flip.recovery_ticks);
+}

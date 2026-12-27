@@ -13,9 +13,9 @@
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `63`
-- **Total Rust Public Functions**: `174`
-- **Total Rust Source Lines**: `13096`
+- **Total Rust Types**: `64`
+- **Total Rust Public Functions**: `175`
+- **Total Rust Source Lines**: `13176`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`30` module(s))
@@ -116,12 +116,12 @@
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (1527 lines)
+### `src/learner.rs` (1548 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (108 lines)
+### `src/lib.rs` (116 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -135,7 +135,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1097 lines)
+### `src/main.rs` (1120 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -193,10 +193,10 @@
 - **Types**: `MissingPolicy`, `StreamSummary`, `StreamOptions`
 - **Functions**: `run_stream`, `run_stream_with_policy`, `run_stream_with_options`
 
-### `src/stress.rs` (557 lines)
+### `src/stress.rs` (585 lines)
 > Generated unseen-task stress protocol (`morphcore stress`, P11 M0).
-- **Types**: `StressFamily`, `StressTask`, `StressFamilyReport`, `StressSummary`
-- **Functions**: `generate_task`, `run_stress_suite_with_workers`, `run_stress_suite`
+- **Types**: `StressFamily`, `StressTask`, `StressOptions`, `StressFamilyReport`, `StressSummary`
+- **Functions**: `generate_task`, `run_stress_suite_with_options`, `run_stress_suite_with_workers`, `run_stress_suite`
 
 ### `src/swarm.rs` (118 lines)
 > Multi-world parallel swarm evaluation (`morphcore swarm`, Pillar #4).

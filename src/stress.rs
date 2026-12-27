@@ -411,9 +411,22 @@ fn eval_model(model: &mut dyn Predictor, xs: &[[f32; D]], ys: &[f32], eval_start
     (se / (n.max(1) as f64), errs)
 }
 
-fn score_task(task: &StressTask, seed: u64) -> TaskScore {
+/// Stress protocol options. `Default` evaluates the default scalar graph (no opt-in
+/// readout or wide encoder).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct StressOptions {
+    /// Evaluate the opt-in mixed ridge-RLS readout (`Graph::new_rls`) instead of the
+    /// default graph.
+    pub rls: bool,
+}
+
+fn score_task(task: &StressTask, seed: u64, opts: StressOptions) -> TaskScore {
     let eval_start = task.xs.len() / 5;
-    let mut mc = Graph::new(seed);
+    let mut mc = if opts.rls {
+        Graph::new_rls(seed)
+    } else {
+        Graph::new(seed)
+    };
     let (mc_mse, mc_errs) = eval_model(&mut mc, &task.xs, &task.ys, eval_start);
     let mut nlms = StdNlmsBaseline::default();
     let (nlms_mse, _) = eval_model(&mut nlms, &task.xs, &task.ys, eval_start);
@@ -462,10 +475,12 @@ pub struct StressSummary {
     pub mean_recovery_ticks: f64,
 }
 
-/// Run all generated tasks, returning one report per family plus a summary.
-pub fn run_stress_suite_with_workers(
+/// Run all generated tasks with explicit options, returning one report per family plus
+/// a summary.
+pub fn run_stress_suite_with_options(
     seed: u64,
     workers: usize,
+    opts: StressOptions,
 ) -> (Vec<StressFamilyReport>, StressSummary, u64) {
     use crate::parallel::map_ordered;
     let t0 = Instant::now();
@@ -475,7 +490,11 @@ pub fn run_stress_suite_with_workers(
         let si = idx % STRESS_SEEDS;
         let family = StressFamily::ALL[fi];
         let task = generate_task(family, si);
-        score_task(&task, seed ^ (fi as u64 + 1).wrapping_mul(0x9E37_79B9) ^ (si as u64 + 1))
+        score_task(
+            &task,
+            seed ^ (fi as u64 + 1).wrapping_mul(0x9E37_79B9) ^ (si as u64 + 1),
+            opts,
+        )
     });
     let mut reports = Vec::with_capacity(FAMILY_COUNT);
     let mut ratios = Vec::with_capacity(total_tasks);
@@ -549,6 +568,15 @@ pub fn run_stress_suite_with_workers(
         },
     };
     (reports, summary, t0.elapsed().as_micros() as u64)
+}
+
+/// Run all generated tasks (`StressOptions::default()`), returning one report per
+/// family plus a summary.
+pub fn run_stress_suite_with_workers(
+    seed: u64,
+    workers: usize,
+) -> (Vec<StressFamilyReport>, StressSummary, u64) {
+    run_stress_suite_with_options(seed, workers, StressOptions::default())
 }
 
 /// Single-core deterministic stress suite (`workers = 1`).
