@@ -2727,6 +2727,7 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
     // beats the 8-wide task, beats wide NLMS, loses to wide RLS, and never drops below floor.
     let w = &reports[3];
     assert!(w.morphcore_mutations > 0);
+    assert!(mse(w, "morphcore") < 3800.0, "wide encoder MSE {:.1}", mse(w, "morphcore"));
     assert!(mse(w, "morphcore") < mse(w, "std-nlms"));
     assert!(mse(w, "morphcore") < mse(w, "mean"));
     assert!(mse(w, "morphcore") > mse(w, "online-rls"));

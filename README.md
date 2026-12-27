@@ -129,9 +129,9 @@ Protocol: every model predicts then updates online on every row, but MSE is scor
 | `1-diabetes-8` (442 / 354) | **3986.6** | 4443.3 | 4902.2 | 3624.6 | 3547.0 | 6231.9 (mean) | 1 |
 | `2-co2-lag4` (2280 / 1824) | 0.2895 | 0.2478 | 0.7868 | **0.2440** | 0.3251 | 0.2487 (persist) | 0 |
 | `3-sunspots-lag8` (301 / 241) | 752.6 | 424.2 | 432.6 | 401.8 | **336.5** | 643.7 (persist) | 3 |
-| `4-diabetes-10-wide` (442 / 354) | **3956.8** | 3983.2 (wide) | — | **3408.4** (wide) | — | 6231.9 (mean) | 4 |
+| `4-diabetes-10-wide` (442 / 354) | **3728.9** | 3983.2 (wide) | — | **3408.4** (wide) | — | 6231.9 (mean) | 1 |
 
-**Honest verdict:** MorphCore beats both normalized linear baselines and the mean floor on `diabetes-8`, but loses to online RLS/MLP there; the opt-in wide encoder on all 10 columns beats both the 8-wide task (3956.8 vs 3986.6) and wide NLMS (3983.2) but still loses to wide RLS (3408.4). On both lagged time series it loses to NLMS/RLS/MLP and even to the persistence floor (the 3 sunspots mutations are mostly spurious and are later recycled). Root causes measured on the streams: (a) hard CUSUM forgetting fires on mild sustained drift — `co2-lag4` wipes at 4 ticks (`|r|` 0.45–0.86) and `sunspots-lag8` at 2 ticks (`|r|` 0.87, 1.21), resetting the linear weights to 5%; (b) blocking mutations cuts `sunspots-lag8` MSE from 752.6 to 666.3, confirming the remaining gap is mutation gating. This is exactly the evidence the plan required before investing in a wider input encoder: the 8-D core is not the bottleneck on ≤8-feature real data — the online linear/robust learner and mutation gating are.
+**Honest verdict:** MorphCore beats both normalized linear baselines and the mean floor on `diabetes-8`, but loses to online RLS/MLP there; the opt-in wide encoder on all 10 columns beats both the 8-wide task (3728.9 vs 3986.6) and wide NLMS (3983.2) but still loses to wide RLS (3408.4). A scalar-only stricter mutation gate (`base_held * 0.90` vs `0.92`; multi-head graphs keep `0.92` so `plan` rewiring is untouched) rejects one spurious wide-encoder mutation (`4 → 1`) with `+0 B` state, no hot-path change, and `bench`/`world`/`fsm`/`plan`/`telemetry` MSEs bit-identical; `train` mutations `74 → 72`. On both lagged time series it loses to NLMS/RLS/MLP and even to the persistence floor (the 3 sunspots mutations are mostly spurious and are later recycled). Root causes measured on the streams: (a) hard CUSUM forgetting fires on mild sustained drift — `co2-lag4` wipes at 4 ticks (`|r|` 0.45–0.86) and `sunspots-lag8` at 2 ticks (`|r|` 0.87, 1.21), resetting the linear weights to 5%; (b) blocking mutations cuts `sunspots-lag8` MSE from 752.6 to 666.3, confirming the remaining gap is mutation gating. This is exactly the evidence the plan required before investing in a wider input encoder: the 8-D core is not the bottleneck on ≤8-feature real data — the online linear/robust learner and mutation gating are.
 
 ### 🧬 Wide Raw-Input Encoder (`P8`, opt-in for >8 raw features, `19,808 B`)
 
@@ -241,6 +241,7 @@ Two general fixes hardened recurrent working memory across seeds:
 
 ```text
 morphcore/
+├── .github/                  <- GitHub Actions CI workflow (cargo test)
 ├── .gitattributes            <- LF line endings on every platform
 ├── .gitignore                <- transient AIKit state excluded
 ├── LICENSE                   <- Aegean Science License 1.1 (ASL-1.1): free non-commercial research

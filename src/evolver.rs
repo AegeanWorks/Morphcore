@@ -733,7 +733,10 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     let mut best_graph: Option<Box<Graph>> = None;
     // Require >= 8% relative held-out MSE reduction over re-scored no-op so structural
     // mutations only commit for genuine nonlinear/compositional gains (not 1% noise).
-    let mut best_held = base_held * 0.92;
+    // Scalar graphs need a slightly stricter held-out gate (10% vs 8% relative MSE gain);
+    // multi-head shared-trunk graphs keep 8% because plan tasks depend on fast head rewiring.
+    let margin = if backup.head_dim > 1 { 0.92 } else { 0.90 };
+    let mut best_held = base_held * margin;
     let mut dirty = false;
 
     for cand_idx in 0..num_cands {

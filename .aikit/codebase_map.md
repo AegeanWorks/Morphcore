@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `58`
 - **Total Rust Public Functions**: `166`
-- **Total Rust Source Lines**: `12173`
+- **Total Rust Source Lines**: `12176`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`29` module(s))
@@ -97,7 +97,7 @@
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 
-### `src/evolver.rs` (1057 lines)
+### `src/evolver.rs` (1060 lines)
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
