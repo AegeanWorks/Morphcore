@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `30`
+- **Total Rust Modules**: `31`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `64`
-- **Total Rust Public Functions**: `175`
-- **Total Rust Source Lines**: `13176`
+- **Total Rust Types**: `67`
+- **Total Rust Public Functions**: `191`
+- **Total Rust Source Lines**: `13697`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`30` module(s))
+- **Indexed**: python (`3` module(s)), rust (`31` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -111,7 +111,7 @@
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
 - **Functions**: `dist2`, `new`, `new_recurrent`, `new_rls`, `new_raw`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `reset_episode_state_transient`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
 
-### `src/inspect.rs` (573 lines)
+### `src/inspect.rs` (603 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
@@ -121,7 +121,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (116 lines)
+### `src/lib.rs` (117 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -179,7 +179,7 @@
 - **Types**: `OnlineScaler`
 - **Functions**: `std_x`, `std_y`, `normalize_x`, `normalize_y`, `unscale_y`, `observe`
 
-### `src/serve.rs` (862 lines)
+### `src/serve.rs` (979 lines)
 > Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)
 - **Types**: `JsonVal`, `ServeSession`
 - **Functions**: `get`, `as_str`, `as_f64`, `as_arr`, `as_obj`, `parse_json`, `new`, `handle_line`, `run_serve`
@@ -207,6 +207,11 @@
 > Real-world telemetry validation suite (`morphcore telemetry`):
 - **Types**: `TelemetryTaskReport`
 - **Functions**: `run_drift_sensor_missing`, `run_coupled_multi_sensor`, `run_lag_series_drift`, `run_telemetry_suite_with_workers`, `run_telemetry_suite`
+
+### `src/typed_input.rs` (373 lines)
+> Typed input schema for `serve` and the schema sidecar (P11 M1).
+- **Types**: `FieldKind`, `TypedField`, `TypedInput`
+- **Functions**: `parse`, `period`, `width`, `end_slot`, `reservation_end`, `is_empty`, `len`, `next_free_slot`, `find`, `names`, `declare`, `hash_token`, `cyclic_pair`, `encode`, `serialize_lines`, `parse_line`
 
 ### `src/world.rs` (389 lines)
 > Shared-trunk `WorldModel<S>` physics dynamics engine, microsecond action-sequence

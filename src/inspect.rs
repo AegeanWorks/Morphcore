@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::graph::{BasisId, Graph, MotifPort, PortRef, SkillMotif, BACKBONE_NODES};
+use crate::typed_input::TypedInput;
 use crate::{D, EXTRA_HEADS, LATENT_DIM, MAX_HEADS, MAX_NODES, SKILL_BANK_CAP};
 
 /// Session-level human-readable feature/target names (`+0 B` in `Graph`).
@@ -13,6 +14,8 @@ use crate::{D, EXTRA_HEADS, LATENT_DIM, MAX_HEADS, MAX_NODES, SKILL_BANK_CAP};
 pub struct FeatureSchema {
     pub features: [String; D],
     pub target: String,
+    /// Optional typed-input layout declared via `serve`'s `schema` op (`+0 B` in Graph).
+    pub typed: TypedInput,
 }
 
 impl FeatureSchema {
@@ -20,6 +23,7 @@ impl FeatureSchema {
         Self {
             features: core::array::from_fn(|i| format!("x{i}")),
             target: "y".to_string(),
+            typed: TypedInput::default(),
         }
     }
 
@@ -62,9 +66,11 @@ impl FeatureSchema {
         &self.features[idx.min(D - 1)]
     }
 
-    /// Returns true iff all feature names and target are still default `x0..x7 -> y`.
+    /// Returns true iff all feature names and target are still default `x0..x7 -> y`
+    /// and no typed input layout is declared.
     pub fn is_default(&self) -> bool {
         self.target == "y"
+            && self.typed.is_empty()
             && self
                 .features
                 .iter()
@@ -94,6 +100,10 @@ impl FeatureSchema {
         }
         body.push_str(&self.target);
         body.push('\n');
+        for line in self.typed.serialize_lines() {
+            body.push_str(&line);
+            body.push('\n');
+        }
         {
             let mut f = File::create(&tmp).map_err(|e| format!("Failed creating schema temp: {e}"))?;
             f.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
@@ -119,6 +129,26 @@ impl FeatureSchema {
         let mut schema = Self::default_indexed();
         if lines.len() >= D {
             schema.bind(&lines[..D], lines.get(D).copied());
+        }
+        // Optional `@type` lines (P11 M1 typed input layout) follow the target line.
+        if lines.len() > D + 1 {
+            let mut typed = TypedInput::default();
+            let mut ok = true;
+            for line in &lines[D + 1..] {
+                match TypedInput::parse_line(line, &mut schema.features) {
+                    Ok(Some(field)) => typed.fields.push(field),
+                    Ok(None) => {}
+                    Err(_) => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                schema.typed = typed;
+            } else {
+                schema = Self::default_indexed();
+            }
         }
         schema
     }

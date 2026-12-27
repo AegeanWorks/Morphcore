@@ -3140,3 +3140,140 @@ fn p11_rls_reopen_on_strong_surprise() {
     assert!(flip.win_rate == 1.0, "abrupt-flip RLS win rate {}", flip.win_rate);
     assert!(flip.recovery_ticks < 40.0, "abrupt-flip recovery {:.1}", flip.recovery_ticks);
 }
+
+#[test]
+fn p11_m1_serve_typed_schema_and_sidecar() {
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::inspect::FeatureSchema;
+    use morphcore::serve::{parse_json, JsonVal, ServeSession};
+    use morphcore::typed_input::{FieldKind, TypedInput};
+
+    // 1. Declare a typed schema: cyclic hour (sin/cos), categorical region (hashed),
+    //    numeric temp with a missingness indicator -> 5 of D=8 slots.
+    let mut srv = ServeSession::new(CpuL1Backend::new(0x7EED_0001));
+    let (r, quit) = srv.handle_line(
+        r#"{"op":"schema","target":"load","fields":[
+            {"name":"hour","type":"cyclic","period":24},
+            {"name":"region","type":"cat"},
+            {"name":"temp","type":"num","indicator":true}
+        ]}"#,
+    );
+    assert!(!quit);
+    let j = parse_json(&r).unwrap();
+    assert_eq!(j.get("ok"), Some(&JsonVal::Bool(true)));
+    assert_eq!(j.get("used_slots").and_then(JsonVal::as_f64), Some(5.0));
+    assert_eq!(srv.schema.typed.len(), 3);
+    assert_eq!(srv.schema.target, "load");
+    assert_eq!(srv.schema.feature_name(0), "hour_sin");
+    assert_eq!(srv.schema.feature_name(1), "hour_cos");
+    assert_eq!(srv.schema.feature_name(2), "region");
+    assert_eq!(srv.schema.feature_name(3), "temp");
+    assert_eq!(srv.schema.feature_name(4), "temp_missing");
+
+    // 2. Encoding: cyclic sin/cos, categorical hash bounds/determinism, indicator bits.
+    let enc = srv.schema.typed.encode(
+        &parse_json(r#"{"features":{"hour":6,"region":"north","temp":20.5}}"#).unwrap(),
+    );
+    let x = enc.expect("encode present row");
+    assert!((x[0] - 1.0).abs() < 1e-6, "sin at quarter period = 1, got {}", x[0]);
+    assert!(x[1].abs() < 1e-6, "cos at quarter period = 0, got {}", x[1]);
+    assert_eq!(x[2], TypedInput::hash_token("north"));
+    assert!((-1.0..=1.0).contains(&x[2]));
+    assert_ne!(TypedInput::hash_token("north"), TypedInput::hash_token("south"));
+    assert_eq!(x[3], 20.5);
+    assert_eq!(x[4], 0.0, "present temp clears indicator");
+
+    let x_missing = srv
+        .schema
+        .typed
+        .encode(&parse_json(r#"{"features":{"hour":0,"region":"north","temp":null}}"#).unwrap())
+        .expect("encode missing temp");
+    assert!(x_missing[3].is_nan(), "missing numeric stays NaN for mean imputation");
+    assert_eq!(x_missing[4], 1.0, "missing temp sets indicator");
+    assert!((x_missing[0]).abs() < 1e-6);
+
+    let x_omitted = srv
+        .schema
+        .typed
+        .encode(&parse_json(r#"{"features":{"hour":0,"region":"north"}}"#).unwrap())
+        .expect("encode omitted temp");
+    assert!(x_omitted[3].is_nan());
+    assert_eq!(x_omitted[4], 1.0, "omitted temp counts as missing");
+
+    let err = srv
+        .schema
+        .typed
+        .encode(&parse_json(r#"{"features":{"bogus":1}}"#).unwrap())
+        .unwrap_err();
+    assert!(err.contains("unknown feature 'bogus'"));
+    assert!(err.contains("declared: hour, region, temp"));
+
+    // 3. predict / teach / teach_batch route typed `features` maps through the encoder.
+    let (p, _) = srv.handle_line(r#"{"op":"predict","features":{"hour":6,"region":"north","temp":20.5}}"#);
+    assert!(parse_json(&p).unwrap().get("ok") == Some(&JsonVal::Bool(true)), "predict: {p}");
+    let (t, _) = srv.handle_line(r#"{"op":"teach","features":{"hour":12,"region":"south","temp":null},"y":42.0}"#);
+    assert!(parse_json(&t).unwrap().get("ok") == Some(&JsonVal::Bool(true)), "teach: {t}");
+    let (tb, _) = srv.handle_line(
+        r#"{"op":"teach_batch","rows":[
+            {"features":{"hour":0,"region":"north","temp":10.0},"y":30.0},
+            {"features":{"hour":18,"region":"south","temp":30.0},"y":60.0}
+        ]}"#,
+    );
+    let tbj = parse_json(&tb).unwrap();
+    assert_eq!(tbj.get("ok"), Some(&JsonVal::Bool(true)), "teach_batch: {tb}");
+    assert_eq!(tbj.get("rows").and_then(JsonVal::as_f64), Some(2.0));
+
+    // 4. Over-allocation is rejected without mutating the active schema.
+    let before = srv.schema.clone();
+    let (bad, _) = srv.handle_line(
+        r#"{"op":"schema","fields":[
+            {"name":"a","type":"cyclic","period":10},{"name":"b","type":"cyclic","period":10},
+            {"name":"c","type":"cyclic","period":10},{"name":"d","type":"cyclic","period":10},
+            {"name":"e","type":"num"}
+        ]}"#,
+    );
+    let bj = parse_json(&bad).unwrap();
+    assert_eq!(bj.get("ok"), Some(&JsonVal::Bool(false)));
+    assert!(bj.get("error").and_then(JsonVal::as_str).unwrap().contains("only 0 of D=8 slots remain"));
+    assert_eq!(srv.schema, before, "failed schema declaration must not mutate session schema");
+
+    // 5. Sidecar round-trip persists typed fields and slot names.
+    let dir = std::env::temp_dir().join("morphcore_p11_typed_schema");
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("typed.mcrp");
+    let sidecar = FeatureSchema::sidecar_path(&snap);
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_file(&sidecar);
+    let (sv, _) = srv.handle_line(&format!(r#"{{"op":"save","path":"{}"}}"#, snap.display().to_string().replace('\\', "\\\\")));
+    assert!(parse_json(&sv).unwrap().get("ok") == Some(&JsonVal::Bool(true)), "save: {sv}");
+    assert!(sidecar.exists());
+    let loaded = FeatureSchema::load_sidecar(&snap);
+    assert_eq!(loaded, srv.schema, "sidecar must restore names, target and typed layout");
+    assert_eq!(loaded.typed.fields[0].kind, FieldKind::Cyclic);
+    assert!((loaded.typed.fields[0].period() - 24.0).abs() < 1e-6);
+    assert_eq!(loaded.typed.fields[2].indicator, Some(4));
+    // Fresh session loading the snapshot also regains the typed encoder.
+    let mut srv2 = ServeSession::new(CpuL1Backend::new(0x7EED_0002));
+    let (lv, _) = srv2.handle_line(&format!(r#"{{"op":"load","path":"{}"}}"#, snap.display().to_string().replace('\\', "\\\\")));
+    assert!(parse_json(&lv).unwrap().get("ok") == Some(&JsonVal::Bool(true)), "load: {lv}");
+    assert_eq!(srv2.schema, loaded);
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_file(&sidecar);
+    let _ = std::fs::remove_dir(&dir);
+
+    // 6. Legacy sessions (no typed schema) keep the numeric path unchanged.
+    let mut plain = ServeSession::new(CpuL1Backend::new(0x7EED_0003));
+    let (bp, _) = plain.handle_line(r#"{"op":"bind","features":["a","b"]}"#);
+    assert!(parse_json(&bp).unwrap().get("ok") == Some(&JsonVal::Bool(true)));
+    let (pp, _) = plain.handle_line(r#"{"op":"predict","features":{"a":1.0,"b":2.0}}"#);
+    assert!(parse_json(&pp).unwrap().get("ok") == Some(&JsonVal::Bool(true)));
+    let (px, _) = plain.handle_line(r#"{"op":"predict","x":[1.0,"bad"]}"#);
+    assert_eq!(parse_json(&px).unwrap().get("ok"), Some(&JsonVal::Bool(false)));
+    let (px0, _) = plain.handle_line(r#"{"op":"predict","x":[1.0,2.0,sdfs]}"#);
+    assert_eq!(parse_json(&px0).unwrap().get("ok"), Some(&JsonVal::Bool(false)));
+    let (px2, _) = plain.handle_line(r#"{"op":"predict","x":[1.0,2.0]}"#);
+    assert!(parse_json(&px2).unwrap().get("ok") == Some(&JsonVal::Bool(true)));
+
+    // 7. Graph state size is untouched (typed schema is wrapper-only).
+    assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_272);
+}

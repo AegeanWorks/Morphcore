@@ -9,6 +9,7 @@ use crate::graph::Graph;
 use crate::inspect::{explain_prediction, json_escape, narrate_graph, FeatureSchema};
 use crate::reasoning::{train_reasoning_curriculum, TaskSuite};
 use crate::snapshot::{load_snapshot, save_snapshot_atomic};
+use crate::typed_input::{FieldKind, TypedInput};
 use crate::{is_finite_sample, D, MAX_HEADS, MIN_RING_FOR_MUTATION};
 
 /// Minimal JSON value AST (zero external crates).
@@ -306,6 +307,9 @@ fn extract_x(obj: &JsonVal, schema: &FeatureSchema) -> Result<[f32; D], String> 
         if entries.is_empty() {
             return Err("empty 'features' map".to_string());
         }
+        if !schema.typed.is_empty() {
+            return schema.typed.encode(obj);
+        }
         for (k, v) in entries {
             let idx = schema
                 .resolve_feature(k)
@@ -416,7 +420,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
                 return (
                     err_json(
                         "missing string field 'op'",
-                        "set op to predict, teach, teach_batch, bind, inspect, train, save, load, reset, or quit",
+                        "set op to predict, teach, teach_batch, bind, schema, inspect, train, save, load, reset, or quit",
                     ),
                     false,
                 );
@@ -676,6 +680,119 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     false,
                 )
             }
+            "schema" => {
+                // Declare a typed input layout (P11 M1): `num`, `cyclic` (sin/cos over
+                // `period`) and `cat` (stable hash in [-1, 1]) fields with an optional
+                // missingness indicator slot. Replaces any previous typed layout.
+                if matches!(val.get("reset"), Some(JsonVal::Bool(true))) {
+                    let target = self.schema.target.clone();
+                    self.schema = FeatureSchema::default_indexed();
+                    self.schema.target = target;
+                }
+                let fields = match val.get("fields").and_then(JsonVal::as_arr) {
+                    Some(f) if !f.is_empty() => f,
+                    _ => {
+                        return (
+                            err_json(
+                                "missing non-empty 'fields' array",
+                                "pass {\"op\":\"schema\",\"fields\":[{\"name\":\"hour\",\"type\":\"cyclic\",\"period\":24},{\"name\":\"region\",\"type\":\"cat\"}]}",
+                            ),
+                            false,
+                        )
+                    }
+                };
+                let mut slot_names = core::array::from_fn(|i| format!("x{i}"));
+                let mut typed = TypedInput::default();
+                for item in fields {
+                    let name = match item.get("name").and_then(JsonVal::as_str) {
+                        Some(n) => n,
+                        None => {
+                            return (
+                                err_json(
+                                    "schema field missing string 'name'",
+                                    "give every field a 'name'",
+                                ),
+                                false,
+                            )
+                        }
+                    };
+                    let kind = match item.get("type").and_then(JsonVal::as_str) {
+                        Some(t) => match FieldKind::parse(t) {
+                            Some(k) => k,
+                            None => {
+                                return (
+                                    err_json(
+                                        &format!("unknown field type '{t}'"),
+                                        "use 'num', 'cyclic' or 'cat'",
+                                    ),
+                                    false,
+                                )
+                            }
+                        },
+                        None => {
+                            return (
+                                err_json(
+                                    &format!("schema field '{name}' missing string 'type'"),
+                                    "use 'num', 'cyclic' or 'cat'",
+                                ),
+                                false,
+                            )
+                        }
+                    };
+                    let period = item
+                        .get("period")
+                        .and_then(JsonVal::as_f64)
+                        .map(|v| v as f32)
+                        .unwrap_or(0.0);
+                    let indicator = matches!(item.get("indicator"), Some(JsonVal::Bool(true)));
+                    if let Err(e) = typed.declare(&mut slot_names, name, kind, period, indicator) {
+                        return (err_json(&e, "declare at most D=8 slots across fields and indicators"), false);
+                    }
+                }
+                self.schema.features = slot_names;
+                self.schema.typed = typed;
+                if let Some(t) = val.get("target").and_then(JsonVal::as_str) {
+                    if !t.trim().is_empty() {
+                        self.schema.target = t.trim().to_string();
+                    }
+                }
+                let mut fields_json = String::new();
+                for (i, f) in self.schema.typed.fields.iter().enumerate() {
+                    if i > 0 {
+                        fields_json.push(',');
+                    }
+                    let mut slots = format!("[{}", f.slot);
+                    if f.width() == 2 {
+                        slots.push_str(&format!(",{}", f.slot + 1));
+                    }
+                    slots.push(']');
+                    let ind = f
+                        .indicator
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| "null".to_string());
+                    let period = if f.kind == FieldKind::Cyclic {
+                        format!("{:.6}", f.period())
+                    } else {
+                        "null".to_string()
+                    };
+                    fields_json.push_str(&format!(
+                        "{{\"name\":\"{}\",\"kind\":\"{}\",\"slots\":{},\"period\":{},\"indicator\":{}}}",
+                        json_escape(&f.name),
+                        f.kind.tag(),
+                        slots,
+                        period,
+                        ind
+                    ));
+                }
+                (
+                    format!(
+                        "{{\"ok\":true,\"fields\":[{fields_json}],\"used_slots\":{},\"target\":\"{}\"}}",
+                        self.schema.typed.next_free_slot(),
+                        json_escape(&self.schema.target)
+                    ),
+                    false,
+                )
+            }
             "bind" => {
                 let mut names: Vec<&str> = Vec::new();
                 if let Some(arr) = val.get("features").and_then(JsonVal::as_arr) {
@@ -824,7 +941,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
             other => (
                 err_json(
                     &format!("unknown op '{other}'"),
-                    "use predict, teach, teach_batch, bind, inspect, train, save, load, reset, reset_episode, or quit",
+                    "use predict, teach, teach_batch, bind, schema, inspect, train, save, load, reset, reset_episode, or quit",
                 ),
                 false,
             ),

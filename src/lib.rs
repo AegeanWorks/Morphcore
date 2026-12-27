@@ -27,6 +27,7 @@ pub mod snapshot;
 pub mod stream;
 pub mod stress;
 pub mod swarm;
+pub mod typed_input;
 pub mod telemetry;
 pub mod world;
 
