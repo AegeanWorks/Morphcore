@@ -264,6 +264,7 @@ pub struct Graph {
     pub rls_enabled: bool,
     pub rls_w: [f64; RLS_DIM],
     pub rls_p: [[f64; RLS_DIM]; RLS_DIM],
+    pub rls_err_ema: f64,
 }
 
 // Compile-time L1-cache guarantee (<= 24,576 bytes).
@@ -331,6 +332,7 @@ impl Graph {
             rls_enabled: false,
             rls_w: [0.0; RLS_DIM],
             rls_p: core::array::from_fn(|i| core::array::from_fn(|j| if i == j { 1.0 } else { 0.0 })),
+            rls_err_ema: 0.5,
         };
 
         // Symmetry-breaking SplitMix64 init for recurrent drive/gate weights (prevents z===0 deadlock).

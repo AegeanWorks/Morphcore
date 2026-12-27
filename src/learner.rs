@@ -1234,10 +1234,17 @@ impl Graph {
         for i in 0..RLS_DIM {
             y_hat += self.rls_w[i] * phi[i];
         }
-        let e = ((y_norm as f64) - y_hat).clamp(-8.0, 8.0);
-        if !e.is_finite() {
+        let raw_e = (y_norm as f64) - y_hat;
+        if !raw_e.is_finite() {
             return;
         }
+        // Robust adaptive gate: skip the RLS update on outliers/spikes relative to the
+        // running absolute-residual EMA (keeps the spike-robustness of the base learner).
+        self.rls_err_ema = 0.95 * self.rls_err_ema + 0.05 * raw_e.abs().min(8.0);
+        if raw_e.abs() > 3.0 * self.rls_err_ema.max(0.25) {
+            return;
+        }
+        let e = raw_e.clamp(-8.0, 8.0);
         let mut px = [0.0f64; RLS_DIM];
         for i in 0..RLS_DIM {
             let mut s = 0.0f64;

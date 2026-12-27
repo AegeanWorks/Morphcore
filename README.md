@@ -115,10 +115,10 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | Telemetry Task | Metric | **`morphcore`** | Best normalized linear | `Alt` |
 | :--- | :---: | :---: | :---: | :---: |
 | `1-drift-sensor-missing` (4% missing, 2% spikes, drift, regime shift) | MSE | **0.7361** | 0.8224 | 1.0831 (`flat-moe`) |
-| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `21,056 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `42,112 B`) |
+| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `21,064 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `42,128 B`) |
 | `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **4.1061** | 4.4974 (AR(4)) | 6.2020 (persistence) |
 
-*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `21,056 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`42,112 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
+*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `21,064 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`42,128 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
 ### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets / 4 tasks, ~6 ms)
 
@@ -133,13 +133,13 @@ Protocol: every model predicts then updates online on every row, but MSE is scor
 
 **Honest verdict:** MorphCore beats both normalized linear baselines and the mean floor on `diabetes-8`, but loses to online RLS/MLP there; the opt-in wide encoder on all 10 columns beats both the 8-wide task (3728.9 vs 3986.6) and wide NLMS (3983.2) but still loses to wide RLS (3408.4). A scalar-only stricter mutation gate (`base_held * 0.90` vs `0.92`; multi-head graphs keep `0.92` so `plan` rewiring is untouched) rejects one spurious wide-encoder mutation (`4 → 1`) with `+0 B` state, no hot-path change, and `bench`/`world`/`fsm`/`plan`/`telemetry` MSEs bit-identical; `train` mutations `74 → 72`. On both lagged time series it loses to NLMS/RLS/MLP and even to the persistence floor (the 3 sunspots mutations are mostly spurious and are later recycled). Root causes measured on the streams: (a) hard CUSUM forgetting fires on mild sustained drift — `co2-lag4` wipes at 4 ticks (`|r|` 0.45–0.86) and `sunspots-lag8` at 2 ticks (`|r|` 0.87, 1.21), resetting the linear weights to 5%; (b) blocking mutations cuts `sunspots-lag8` MSE from 752.6 to 666.3, confirming the remaining gap is mutation gating. This is exactly the evidence the plan required before investing in a wider input encoder: the 8-D core is not the bottleneck on ≤8-feature real data — the online linear/robust learner and mutation gating are.
 
-### 🧬 Wide Raw-Input Encoder (`P8`, opt-in for >8 raw features, `21,056 B`)
+### 🧬 Wide Raw-Input Encoder (`P8`, opt-in for >8 raw features, `21,064 B`)
 
 Hard-coded `D = 8` input width was lifted for real schemas without touching any 8-wide benchmark:
 - **Boundary hardening (M1):** `MAX_RAW_IN = 32`; `stream`/`serve`/`chat` reject wider inputs with explicit `Why/Fix` errors instead of silently truncating (stream exits 2; `parse_row_into` counts true CSV columns into a 36-float stack buffer).
 - **Real-data validation (M2):** `morphcore realdata` runs four tasks over three vendored public datasets against zero-dep baselines (`std-nlms`, `std-reset-nlms`, `online-rls`, `online-mlp`, floor) with a 20% burn-in, including `4-diabetes-10-wide` for the wide encoder. Results above: MorphCore wins `diabetes-8` over both NLMS baselines and the mean floor but loses to RLS/MLP; on `co2-lag4` and `sunspots-lag8` it loses to NLMS/RLS/MLP and persistence. Tested learner tweaks (higher `G_MAX`, backbone alpha floor, softer/disabled/rolled-back CUSUM reset, adaptive clip, detector EMA, delayed mutations) all regressed synthetic suites and were reverted — the 8-D learner's robustness trade-off stands, and the encoder was scoped as **input capacity** rather than an accuracy fix. A follow-up graded CUSUM reset (scale weights by 0.5 instead of 0.05 when the normalized residual is `< 1.5`) improved `co2-lag4` (0.2895 → 0.2498) and `sunspots-lag8` (752.6 → 523.2), but regressed `bench` `6-long-horizon-20` (0.4644 → 0.4822), `5-revisit-transfer` (0.2115 → 0.2220), `train` `8-math-modular-parity` (0.3998 → 0.7817), `world` post-intervention (0.0301 → 0.0480) and `telemetry` task 3 (4.1061 → 4.1318), so it was reverted as well. Two further state-free gates were tested and reverted: a soft wipe only when pre-update `global_err_ema < 0.12` and `|r| < 1.0` improved `co2-lag4` (0.2498) but regressed `telemetry` task 1 (0.7361 → 0.7614), task 3 (4.1061 → 4.1318) and `train` (`4-algebraic-invariant` 0.0512 → 0.3244); retaining pre-reset error statistics instead of re-basing to `0.25/0.15` moved `bench` `6-long-horizon-20` slightly (0.4644 → 0.4632) but regressed `telemetry` task 3 (4.1061 → 4.5111), `memory` task 4 (0.0039 → 0.0897) and `train` `6-math-polynomial` (0.1818 → 0.7146). Analysis of all reset events shows the promotion clause fires on `|r|` 0.45–1.21 in real data while genuine synthetic shifts also include `|r|` 0.75–0.90, so no stateless residual/EMA threshold separates them; the gap is left documented rather than traded against synthetic robustness.
 - **Wide encoder (M3):** `Graph::new_raw(seed, raw_dim)` (9..=32) stores per-column Welford stats and EWMA relevance moments, selects the top `D = 8` raw columns by `|corr(raw_i, y)|` once at 24 observations (before any structural mutation is allowed), resets the backbone/ring on mapping change, and exposes `predict_raw`/`update_raw`. Inactive when `raw_dim <= D` (all existing suites verified bit-identical, `0.0000` MSE diff).
-- **Exposed via:** `stream --raw-dim K` (CSV with `K` features + targets; `--lags`/`--head-dim > 1` rejected), `inspect` text/JSON (`raw_dim`, `raw_encoder_active`, `raw_selected`, `raw_sel`). Snapshot magic `MCRP0006`; `size_of::<Graph>() = 21,056 B` (3,520 B under the 24 KB L1 cap).
+- **Exposed via:** `stream --raw-dim K` (CSV with `K` features + targets; `--lags`/`--head-dim > 1` rejected), `inspect` text/JSON (`raw_dim`, `raw_encoder_active`, `raw_selected`, `raw_sel`). Snapshot magic `MCRP0007`; `size_of::<Graph>() = 21,064 B` (3,512 B under the 24 KB L1 cap).
 
 | Wide encoder probe (12 raw features, only cols 9 & 11 informative) | Value |
 | :--- | :---: |
@@ -148,17 +148,17 @@ Hard-coded `D = 8` input width was lifted for real schemas without touching any 
 | `stream --raw-dim 12` on 13-col CSV (200 rows) | `rows=200 mse=0.324` (includes 24-obs warmup); reload second pass `mse=0.00009` |
 | Default graph on 13-col CSV / `--lags` / `--head-dim 2` | exit 2 with clear Why/Fix errors |
 
-### 🎯 Mixed Ridge-RLS Readout (`P10`, opt-in scalar head, `21,056 B`)
+### 🎯 Mixed Ridge-RLS Readout (`P10`, opt-in scalar head, `21,064 B`)
 
-The real-data gap was traced to the online learner rather than input width; `Graph::new_rls(seed)` adds an opt-in mixed ridge-RLS readout (`f64`, λ = 0.99, P₀ = I, residual clipped ±8) over `D = 8` normalized inputs + top-3 selected node activations + bias (`RLS_DIM = 12`, `+1,248 B`: `w[12]` + symmetric `P[12][12]`). It replaces the scalar readout only; the DAG backbone still trains with Autostep, structural mutations are disabled while enabled, and when the flag is off (`default`) `predict`/`update` bit-identically use the legacy path.
-- **Exposed via:** `Graph::new_rls`, `stream --rls`, `realdata` tasks `5-diabetes-8-rls` / `6-co2-lag4-rls` / `7-sunspots-lag8-rls`, `inspect` (`rls_enabled`, text line), `explain_prediction` synthetic RLS contribution. Snapshot magic `MCRP0006`; `size_of::<Graph>() = 21,056 B` (`3,520 B` under the 24 KB L1 cap; `2 × Graph = 42,112 B`).
-- **Pre-flight probe (λ sweep, 8 inputs + 3 activations):** λ=1.0/0.995/0.99 gave `diabetes-8` `3515 / 3416 / 3429`, `co2-lag4` `0.259 / 0.210 / 0.209`, `sunspots-lag8` `436 / 391 / 367` — beating plain `online-rls` on all three real tasks at λ ≤ 0.995. On synthetic `bench` the mixed RLS head still trails the plain MorphCore graph on 6/7 scenarios (regime shifts), so it stays **opt-in** (not the default).
+The real-data gap was traced to the online learner rather than input width; `Graph::new_rls(seed)` adds an opt-in mixed ridge-RLS readout (`f64`, λ = 0.99, P₀ = I, residual clipped ±8, adaptive outlier skip) over `D = 8` normalized inputs + top-3 selected node activations + bias (`RLS_DIM = 12`, `+1,248 B`: `w[12]` + symmetric `P[12][12]`). It replaces the scalar readout only; the DAG backbone still trains with Autostep, structural mutations are disabled while enabled, and when the flag is off (`default`) `predict`/`update` bit-identically use the legacy path.
+- **Exposed via:** `Graph::new_rls`, `stream --rls`, `realdata` tasks `5-diabetes-8-rls` / `6-co2-lag4-rls` / `7-sunspots-lag8-rls`, `inspect` (`rls_enabled`, text line), `explain_prediction` synthetic RLS contribution. Snapshot magic `MCRP0007`; `size_of::<Graph>() = 21,064 B` (`3,512 B` under the 24 KB L1 cap; `2 × Graph = 42,128 B`).
+- **Pre-flight probe (λ sweep, 8 inputs + 3 activations):** λ=1.0/0.995/0.99 gave `diabetes-8` `3515 / 3416 / 3429`, `co2-lag4` `0.259 / 0.210 / 0.209`, `sunspots-lag8` `436 / 391 / 367` — beating plain `online-rls` on all three real tasks at λ ≤ 0.995. A robust adaptive gate skips RLS updates when `|residual| > 3 × running |residual| EMA` (`rls_err_ema`, `+8 B`); on synthetic `bench` the gated head now matches or beats the plain graph on `4-nested-drift` and `7-stationary-spikes` (e.g. seed 0 spikes `2.313 → 2.142`) while slightly trailing on some regime-shift scenarios, so it stays **opt-in** (not the default).
 
 | `realdata` task | MorphCore | **MorphCore+RLS** | OnlineRLS |
 | :--- | :---: | :---: | :---: |
-| `1-diabetes-8` / `5-diabetes-8-rls` | 3986.6 | **3455.4** | 3624.6 |
-| `2-co2-lag4` / `6-co2-lag4-rls` | 0.2895 | **0.1974** | 0.2440 |
-| `3-sunspots-lag8` / `7-sunspots-lag8-rls` | 752.6 | **372.5** | 401.8 |
+| `1-diabetes-8` / `5-diabetes-8-rls` | 3986.6 | **3495.1** | 3624.6 |
+| `2-co2-lag4` / `6-co2-lag4-rls` | 0.2895 | **0.1975** | 0.2440 |
+| `3-sunspots-lag8` / `7-sunspots-lag8-rls` | 752.6 | **326.9** | 401.8 |
 
 *Suite wall times are unchanged when RLS is off (`bench` ~11 ms, `realdata` ~7 ms incl. the new task); the one-off RLS `12×12` update costs ~`0.1 µs/sample`.*
 
@@ -187,7 +187,7 @@ Seed-averaged swarm evaluation exposed two feature-discovery weaknesses on noisy
 | Phase1 MSE | 0.0139 | **0.0003** |
 | Post-Flip MSE | 0.0089 | **0.0011** |
 | Linear / Zero-Action MPC Post-Flip MSE | 16.0000 | 16.0000 |
-| World-model live state | 42,112 B (`2 × Graph`) | **21,056 B** (`1 × Graph`) |
+| World-model live state | 42,128 B (`2 × Graph`) | **21,064 B** (`1 × Graph`) |
 | Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
 
 ### 🛡️ Physics World-Model Seed Robustness (`P6`)
@@ -226,7 +226,7 @@ Swarm evaluation exposed seed-dependent failures in shifting-physics control (16
 ### 🧩 Episodic Memory Correctness & Multi-Seed Robustness (`Pillar #5`)
 
 Two general fixes hardened recurrent working memory across seeds:
-- **Episode-boundary-aware offline rolls:** `Graph` records a 64-bit `ring_ep_start` / `probe_ep_start` mask when `reset_episode_state()` precedes a pushed sample, and all evolver rolls (`analyze_residuals`, `warmup_train_slice`, `eval_heldout_mse`, pre-train snapshots) reset persistent `z` at those boundaries. Previously offline rolls carried `z` across independent episodes, so latent feature discovery and the held-out gate evaluated the wrong state trajectory (`+24 B` state at that time: `18,728 → 18,752 B`, snapshot `MCRP0004`; current layout `21,056 B`, snapshot `MCRP0006`).
+- **Episode-boundary-aware offline rolls:** `Graph` records a 64-bit `ring_ep_start` / `probe_ep_start` mask when `reset_episode_state()` precedes a pushed sample, and all evolver rolls (`analyze_residuals`, `warmup_train_slice`, `eval_heldout_mse`, pre-train snapshots) reset persistent `z` at those boundaries. Previously offline rolls carried `z` across independent episodes, so latent feature discovery and the held-out gate evaluated the wrong state trajectory (`+24 B` state at that time: `18,728 → 18,752 B`, snapshot `MCRP0004`; current layout `21,064 B`, snapshot `MCRP0007`).
 - **Anti-dead-gate floor (`0.03`):** gated latent registers now clamp `gate ∈ [0.03, 0.97]`, preventing the `g(1-g)` vanishing-gradient trap where a register closes permanently before discovering a temporal cue.
 
 | Multi-seed metric (cue recall `QueryMSE`, lower is better) | Before | **After** |
