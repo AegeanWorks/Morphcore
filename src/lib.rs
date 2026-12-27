@@ -35,7 +35,7 @@ pub const D: usize = 8;
 pub const MAX_RAW_IN: usize = 32;
 /// Optional mixed ridge-RLS readout (opt-in, scalar graphs): `D` normalized inputs +
 /// top-`RLS_K` selected node activations + bias.
-pub const RLS_K: usize = 3;
+pub const RLS_K: usize = 4;
 pub const RLS_DIM: usize = D + RLS_K + 1;
 pub const RLS_LAMBDA: f64 = 0.99;
 pub const MAX_HEADS: usize = 4;

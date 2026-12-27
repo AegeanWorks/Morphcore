@@ -23,7 +23,7 @@ use crate::stream::{is_missing_token, parse_cell};
 use crate::{Predictor, D, MAX_RAW_IN};
 
 /// Pinned smoke reference for the opt-in RLS readout task (`5-diabetes-8-rls`).
-pub const P10_DIABETES_RLS_MSE: f64 = 3455.37;
+pub const P10_DIABETES_RLS_MSE: f64 = 3383.05;
 const DIABETES_CSV: &str = include_str!("../data/diabetes.csv");
 const CO2_CSV: &str = include_str!("../data/co2.csv");
 const SUNSPOTS_CSV: &str = include_str!("../data/sunspots.csv");

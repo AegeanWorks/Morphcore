@@ -1406,7 +1406,7 @@ fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
     v1_bytes[0..8].copy_from_slice(b"MCRP0001");
     std::fs::write(&bad, &v1_bytes).unwrap();
     let err = load_snapshot(&bad).unwrap_err();
-    assert!(err.contains("MCRP0007"), "Expected v7 magic error, got: {err}");
+    assert!(err.contains("MCRP0008"), "Expected v8 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&bad);
@@ -1609,7 +1609,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
 
     // 1. Exact L1-cache-resident struct layout pinned by v5 audit.
     assert_eq!(core::mem::size_of::<RingSample>(), 48);
-    assert_eq!(core::mem::size_of::<Graph>(), 21_064);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
     assert!(core::mem::size_of::<Graph>() <= 24_576);
 
     // 2. Scalar Graph::new leaves head_dim==1, head_w zeroed, and g.rng pristine.
@@ -1653,7 +1653,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     v2_bytes[0..8].copy_from_slice(b"MCRP0002");
     std::fs::write(&old_v2, &v2_bytes).unwrap();
     let err = load_snapshot(&old_v2).unwrap_err();
-    assert!(err.contains("MCRP0007"), "Expected v7 magic error, got: {err}");
+    assert!(err.contains("MCRP0008"), "Expected v8 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&old_v2);
@@ -2059,8 +2059,8 @@ fn p3_m3_telemetry_suite_and_multi_head_cold_start_guard() {
         reports[1].morphcore_metric,
         reports[1].ablation_metric
     );
-    assert_eq!(core::mem::size_of::<Graph>(), 21_064);
-    assert_eq!(2 * core::mem::size_of::<Graph>(), 42_128);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
+    assert_eq!(2 * core::mem::size_of::<Graph>(), 42_544);
 
     // Task 3: lagged nonlinear-drift series beats scale-normalized AR(4) linear + persistence.
     assert!(
@@ -2096,8 +2096,8 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
     let mut wm = WorldModel::<2>::new(0x5EED_CAFE);
     assert_eq!(wm.graph.head_dim, 2);
     assert_eq!(wm.state_bytes(), core::mem::size_of::<Graph>());
-    assert_eq!(wm.state_bytes(), 21_064);
-    assert_eq!(wm.state_bytes() * 2, 42_128);
+    assert_eq!(wm.state_bytes(), 21_272);
+    assert_eq!(wm.state_bytes() * 2, 42_544);
 
     // 3. Cold-start multi-head predictions are the zero prior mean and stay finite after updates.
     let (fresh, unc0) = wm.predict_next(&[1.0, 0.0], 0.5);
@@ -2117,7 +2117,7 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
 
     // 4. Action-sequence DFS MPC cuts Phase1 and Post-Flip MSE by >10x / >20x at half state.
     let r = run_physics_flip_benchmark(0x5EED_CAFE);
-    assert_eq!(r.state_bytes, 21_064);
+    assert_eq!(r.state_bytes, 21_272);
     assert!(
         r.morphcore_phase1_mse < 0.005,
         "Phase1 MSE {:.4} (expected ~0.0003)",
@@ -2455,7 +2455,7 @@ fn p6_m1_world_multiseed_robustness_and_collinear_product_guard() {
         "default Post-Flip MSE {:.4} (expected ~0.0011)",
         d.morphcore_postflip_mse
     );
-    assert_eq!(d.state_bytes, 21_064);
+    assert_eq!(d.state_bytes, 21_272);
 
     // 2. Seeds that used to lock into a saturated wall via a spurious collinear
     //    `Product(Raw(4), Raw(4))` mutation (action^2 over a two-level action window)
@@ -2863,7 +2863,7 @@ fn p10_rls_readout_opt_in_snapshot_and_realdata() {
     assert!(!plain.rls_enabled);
     assert!(rls.rls_enabled);
     assert!(core::mem::size_of::<Graph>() <= 24_576);
-    assert_eq!(core::mem::size_of::<Graph>(), 21_064);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
 
     // 2. On a linear target, the opt-in RLS readout converges tighter than the plain graph.
     let mut rng = SplitMix64::new(0x5101);
@@ -2907,5 +2907,5 @@ fn p10_rls_readout_opt_in_snapshot_and_realdata() {
     let _ = std::fs::remove_dir(&dir);
 
     // 4. Documented realdata result is pinned.
-    assert!(P10_DIABETES_RLS_MSE < 3600.0, "rls realdata MSE {P10_DIABETES_RLS_MSE:.1}");
+    assert!(P10_DIABETES_RLS_MSE < 3400.0, "rls realdata MSE {P10_DIABETES_RLS_MSE:.1}");
 }
