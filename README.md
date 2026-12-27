@@ -56,6 +56,10 @@ cargo run --release -- telemetry
 ```bash
 cargo run --release -- realdata
 ```
+- **Generated Unseen-Task Stress Protocol (11 families x 3 seeds = 33 tasks at run time, `--workers <N|auto>`, ~17 ms)**:
+```bash
+cargo run --release -- stress
+```
 - **Parallel Backend & Multi-World Swarm (`--workers <N|auto>` on every suite; K-seed robustness with mean/worst/best)**:
 ```bash
 cargo run --release -- swarm --worlds 8 --workers auto   # ~179 ms -> ~34 ms on 16 logical cores
@@ -161,6 +165,26 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 | `3-sunspots-lag8` / `7-sunspots-lag8-rls` | 752.6 | **324.8** | 401.8 |
 
 *Suite wall times are unchanged when RLS is off (`bench` ~11 ms, `realdata` ~7 ms incl. the new task); the RLS `13×13` update costs ~`0.12 µs/sample`.*
+
+### 🧪 Generated Unseen-Task Stress Protocol (`P11 M0`, `morphcore stress`, ~17 ms)
+
+`morphcore stress` generates 11 families x 3 seeds = 33 tasks at run time from parameterized families (no fixed bench scenarios), with a shared 20% burn-in and online mean-imputation of NaN inputs, and scores MorphCore against `std-nlms`, `online-rls`, `online-mlp` and the mean floor. `--workers <N|auto>` is supported; rows are bit-identical across worker counts. `Win%` is the fraction of seeds where MorphCore MSE is at most the best of the three model baselines; `RecTicks` is mean ticks to recover to `1.5 x pre-shift MSE + 0.05` after a regime change (gradual drift measured after the 64-tick transition completes).
+
+| Family | MorphCore | StdNLMS | OnlineRLS | OnlineMLP | Floor | Win% | RecTicks |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1-linear-mixture` | **0.0064** | 0.0085 | 0.0081 | 0.0684 | 0.7449 | 33% | — |
+| `2-nonlinear-mixture` | **0.0381** | 0.1228 | 0.1131 | 0.1193 | 0.2020 | 67% | — |
+| `3-scale-shift` | **225182.7** | 1494019.7 | 364960.7 | 254887.4 | 1007615.0 | 67% | — |
+| `4-heavy-tail` | 0.4776 | 0.4926 | **0.4648** | 0.5185 | 1.5792 | 33% | — |
+| `5-label-noise` | 1.1330 | 1.0594 | **1.0084** | 1.0915 | 1.9082 | 0% | — |
+| `6-missingness` | 0.4074 | 0.2955 | **0.2841** | 0.3412 | 1.1847 | 0% | — |
+| `7-collinear` | 0.0048 | **0.0044** | 0.0174 | 0.0403 | 1.3910 | 33% | — |
+| `8-lags` | 0.0034 | 0.0030 | **0.0025** | 0.0029 | 0.0039 | 0% | — |
+| `9-abrupt-flip` | **0.0997** | 0.2266 | 0.9991 | 0.3157 | 0.9971 | 100% | 45.7 |
+| `10-gradual-drift` | **0.0751** | 0.1247 | 0.7139 | 0.2243 | 0.9801 | 100% | 19.0 |
+| `11-periodic-switch` | 0.8497 | **0.6797** | 0.6936 | 0.6929 | 1.0560 | 0% | 16.3 |
+
+*Suite total `16.54 ms` (single core; `7.49 ms` on `--workers 4`), `state=21272 B`, `tasks=33 wins=13 mean_ratio=0.967 worst_decile_ratio=1.427 recovery=27.0 ticks`. MorphCore clearly wins the nonlinear-mixture, scale-shift, abrupt-flip and gradual-drift families, but loses label-noise, missingness, lags and periodic-switch to RLS/NLMS — the M0 scoreboard M1-M5 target.*
 
 ### 🧪 Telemetry Mutation Robustness (`P7`)
 

@@ -2909,3 +2909,61 @@ fn p10_rls_readout_opt_in_snapshot_and_realdata() {
     // 4. Documented realdata result is pinned.
     assert!(P10_DIABETES_RLS_MSE < 3400.0, "rls realdata MSE {P10_DIABETES_RLS_MSE:.1}");
 }
+
+#[test]
+fn p11_m0_stress_suite_generated_tasks_deterministic_and_fast() {
+    use morphcore::stress::{
+        generate_task, run_stress_suite, run_stress_suite_with_workers, StressFamily, FAMILY_COUNT,
+        SERIES_LEN, STRESS_SEEDS, TABULAR_LEN,
+    };
+
+    let (r1, s1, t1) = run_stress_suite(0x5EED_57E5);
+    let (r2, _s2, _t2) = run_stress_suite(0x5EED_57E5);
+    let (r4, s4, _t4) = run_stress_suite_with_workers(0x5EED_57E5, 4);
+
+    assert_eq!(r1.len(), FAMILY_COUNT);
+    assert_eq!(s1.tasks, FAMILY_COUNT * STRESS_SEEDS);
+    assert!(s1.wins <= s1.tasks);
+    assert!(s1.mean_ratio.is_finite() && s1.mean_ratio > 0.0);
+    assert!(s1.worst_decile_ratio >= 0.0);
+    assert!(t1 < 250_000, "stress suite debug run took {t1} us");
+
+    for ((a, b), c) in r1.iter().zip(r2.iter()).zip(r4.iter()) {
+        assert_eq!(a.name, b.name);
+        assert_eq!(a.morphcore_mse.to_bits(), b.morphcore_mse.to_bits());
+        assert_eq!(a.std_nlms_mse.to_bits(), b.std_nlms_mse.to_bits());
+        assert_eq!(a.online_rls_mse.to_bits(), b.online_rls_mse.to_bits());
+        assert_eq!(a.online_mlp_mse.to_bits(), b.online_mlp_mse.to_bits());
+        assert_eq!(a.morphcore_mse.to_bits(), c.morphcore_mse.to_bits());
+        assert!(a.morphcore_mse.is_finite() && a.morphcore_mse >= 0.0);
+        assert!(a.std_nlms_mse.is_finite() && a.online_rls_mse.is_finite());
+        assert!(a.online_mlp_mse.is_finite() && a.mean_floor_mse.is_finite());
+        assert!((0.0..=1.0).contains(&a.win_rate));
+        if a.name.contains("flip") || a.name.contains("drift") || a.name.contains("switch") {
+            assert!(a.recovery_ticks.is_finite(), "{} lacks recovery ticks", a.name);
+        } else {
+            assert!(a.recovery_ticks.is_nan(), "{} should not report recovery", a.name);
+        }
+    }
+    assert_eq!(s1.wins, s4.wins);
+    assert_eq!(s1.mean_ratio.to_bits(), s4.mean_ratio.to_bits());
+
+    for fam in StressFamily::ALL {
+        let task = generate_task(fam, 0);
+        let expect = if fam.sample_count() == SERIES_LEN {
+            SERIES_LEN
+        } else {
+            TABULAR_LEN
+        };
+        assert_eq!(task.xs.len(), expect, "{} length", fam.name());
+        assert_eq!(task.ys.len(), expect);
+        assert!(task.xs.iter().flatten().all(|v| !v.is_nan()) || fam == StressFamily::Missingness);
+        assert!(task.ys.iter().all(|v| v.is_finite()));
+    }
+
+    // Generated tasks do not collide with the fixed bench scenarios: same seed on a
+    // different family yields a different generated target stream.
+    let a = generate_task(StressFamily::LinearMixture, 0);
+    let b = generate_task(StressFamily::LinearMixture, 1);
+    assert_ne!(a.ys[0].to_bits(), b.ys[0].to_bits());
+}

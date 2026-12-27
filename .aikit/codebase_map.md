@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `29`
+- **Total Rust Modules**: `30`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `58`
-- **Total Rust Public Functions**: `170`
-- **Total Rust Source Lines**: `12393`
+- **Total Rust Types**: `62`
+- **Total Rust Public Functions**: `173`
+- **Total Rust Source Lines**: `12995`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`29` module(s))
+- **Indexed**: python (`3` module(s)), rust (`30` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -121,7 +121,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (107 lines)
+### `src/lib.rs` (108 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -135,7 +135,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1034 lines)
+### `src/main.rs` (1078 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -192,6 +192,11 @@
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
 - **Types**: `MissingPolicy`, `StreamSummary`
 - **Functions**: `run_stream`, `run_stream_with_policy`
+
+### `src/stress.rs` (557 lines)
+> Generated unseen-task stress protocol (`morphcore stress`, P11 M0).
+- **Types**: `StressFamily`, `StressTask`, `StressFamilyReport`, `StressSummary`
+- **Functions**: `generate_task`, `run_stress_suite_with_workers`, `run_stress_suite`
 
 ### `src/swarm.rs` (118 lines)
 > Multi-world parallel swarm evaluation (`morphcore swarm`, Pillar #4).

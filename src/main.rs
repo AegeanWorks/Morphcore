@@ -17,6 +17,7 @@ use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::{run_stream_with_policy, MissingPolicy};
+use morphcore::stress::run_stress_suite_with_workers;
 use morphcore::swarm::run_swarm;
 use morphcore::telemetry::run_telemetry_suite_with_workers;
 use morphcore::world::run_world_suite_with_workers;
@@ -33,6 +34,7 @@ fn print_help() {
     println!("  morphcore plan [--workers <N|auto>]");
     println!("  morphcore telemetry [--workers <N|auto>]");
     println!("  morphcore realdata");
+    println!("  morphcore stress [--workers <N|auto>]");
     println!("  morphcore swarm [--worlds <N>] [--workers <N|auto>]");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
@@ -994,6 +996,48 @@ fn main() {
                 "Real-data suite total: {:.2} ms | state={} B | MSE scored on last 80% after 20% online burn-in | Floor = online mean (diabetes-8 tasks) or persistence y_(t-1) (lag tasks); wide task compares 10-feature Graph::new_raw vs wide linear baselines",
                 (total_us as f64) / 1_000.0,
                 core::mem::size_of::<Graph>()
+            );
+        }
+        "stress" => {
+            let workers = match parse_suite_args(&args[2..], "stress") {
+                Ok(w) => w,
+                Err(code) => std::process::exit(code),
+            };
+            let (reports, summary, total_us) = run_stress_suite_with_workers(0x5EED_57E5, workers);
+            println!(
+                "{:<22} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6} {:>7}",
+                "Stress Family", "MorphCore", "StdNLMS", "OnlineRLS", "OnlineMLP", "Floor", "Win%", "RecTicks"
+            );
+            println!("{}", "-".repeat(95));
+            for r in &reports {
+                let rec = if r.recovery_ticks.is_finite() {
+                    format!("{:>7.1}", r.recovery_ticks)
+                } else {
+                    format!("{:>7}", "-")
+                };
+                println!(
+                    "{:<22} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>5.0}% {}",
+                    r.name,
+                    r.morphcore_mse,
+                    r.std_nlms_mse,
+                    r.online_rls_mse,
+                    r.online_mlp_mse,
+                    r.mean_floor_mse,
+                    r.win_rate * 100.0,
+                    rec
+                );
+            }
+            println!("{}", "-".repeat(95));
+            println!(
+                "Stress suite total: {:.2} ms | tasks={} wins={} mean_ratio={:.3} worst_decile_ratio={:.3} recovery={:.1} ticks | state={} B{}",
+                (total_us as f64) / 1_000.0,
+                summary.tasks,
+                summary.wins,
+                summary.mean_ratio,
+                summary.worst_decile_ratio,
+                summary.mean_recovery_ticks,
+                core::mem::size_of::<Graph>(),
+                workers_suffix(workers)
             );
         }
         "swarm" => {

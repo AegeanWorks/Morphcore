@@ -25,6 +25,7 @@ pub mod scaler;
 pub mod serve;
 pub mod snapshot;
 pub mod stream;
+pub mod stress;
 pub mod swarm;
 pub mod telemetry;
 pub mod world;
