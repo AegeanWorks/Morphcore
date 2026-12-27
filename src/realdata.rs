@@ -389,6 +389,8 @@ pub fn run_realdata_suite(seed: u64) -> (Vec<RealDataTaskReport>, u64) {
             seed ^ 0xD1AB,
         ),
         eval_rls_task("5-diabetes-8-rls", &diab_x, &diab_y, seed ^ 0xD1AB, "mean"),
+        eval_rls_task("6-co2-lag4-rls", &co2_x, &co2_y, seed ^ 0xC02, "persist"),
+        eval_rls_task("7-sunspots-lag8-rls", &sun_x, &sun_y, seed ^ 0x50A, "persist"),
     ];
     (reports, t0.elapsed().as_micros() as u64)
 }

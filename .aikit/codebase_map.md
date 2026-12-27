@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `58`
 - **Total Rust Public Functions**: `170`
-- **Total Rust Source Lines**: `12382`
+- **Total Rust Source Lines**: `12384`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`29` module(s))
@@ -164,7 +164,7 @@
 - **Types**: `SplitMix64`
 - **Functions**: `next_u64`, `next_f32_unit`, `next_f32_signed`, `next_normal`
 
-### `src/realdata.rs` (394 lines)
+### `src/realdata.rs` (396 lines)
 > Real-world prequential validation suite (`morphcore realdata`).
 - **Types**: `RealDataModelResult`, `RealDataTaskReport`
 - **Functions**: `run_realdata_suite`

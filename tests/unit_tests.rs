@@ -2642,13 +2642,15 @@ fn p8_m2_realdata_prequential_suite_and_baselines() {
     use morphcore::Predictor;
 
     let (reports, total_us) = run_realdata_suite(0x5EED_7EA1);
-    assert_eq!(reports.len(), 5);
+    assert_eq!(reports.len(), 7);
     let expected = [
         ("1-diabetes-8", 442usize, 354usize, 6usize),
         ("2-co2-lag4", 2280, 1824, 6),
         ("3-sunspots-lag8", 301, 241, 6),
         ("4-diabetes-10-wide", 442, 354, 4),
         ("5-diabetes-8-rls", 442, 354, 6),
+        ("6-co2-lag4-rls", 2280, 1824, 6),
+        ("7-sunspots-lag8-rls", 301, 241, 6),
     ];
     for (r, &(name, rows, eval_rows, models)) in reports.iter().zip(expected.iter()) {
         assert_eq!(r.name, name);

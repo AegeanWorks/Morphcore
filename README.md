@@ -151,12 +151,14 @@ Hard-coded `D = 8` input width was lifted for real schemas without touching any 
 ### 🎯 Mixed Ridge-RLS Readout (`P10`, opt-in scalar head, `21,056 B`)
 
 The real-data gap was traced to the online learner rather than input width; `Graph::new_rls(seed)` adds an opt-in mixed ridge-RLS readout (`f64`, λ = 0.99, P₀ = I, residual clipped ±8) over `D = 8` normalized inputs + top-3 selected node activations + bias (`RLS_DIM = 12`, `+1,248 B`: `w[12]` + symmetric `P[12][12]`). It replaces the scalar readout only; the DAG backbone still trains with Autostep, structural mutations are disabled while enabled, and when the flag is off (`default`) `predict`/`update` bit-identically use the legacy path.
-- **Exposed via:** `Graph::new_rls`, `stream --rls`, `realdata` task `5-diabetes-8-rls`, `inspect` (`rls_enabled`, text line), `explain_prediction` synthetic RLS contribution. Snapshot magic `MCRP0006`; `size_of::<Graph>() = 21,056 B` (`3,520 B` under the 24 KB L1 cap; `2 × Graph = 42,112 B`).
+- **Exposed via:** `Graph::new_rls`, `stream --rls`, `realdata` tasks `5-diabetes-8-rls` / `6-co2-lag4-rls` / `7-sunspots-lag8-rls`, `inspect` (`rls_enabled`, text line), `explain_prediction` synthetic RLS contribution. Snapshot magic `MCRP0006`; `size_of::<Graph>() = 21,056 B` (`3,520 B` under the 24 KB L1 cap; `2 × Graph = 42,112 B`).
 - **Pre-flight probe (λ sweep, 8 inputs + 3 activations):** λ=1.0/0.995/0.99 gave `diabetes-8` `3515 / 3416 / 3429`, `co2-lag4` `0.259 / 0.210 / 0.209`, `sunspots-lag8` `436 / 391 / 367` — beating plain `online-rls` on all three real tasks at λ ≤ 0.995. On synthetic `bench` the mixed RLS head still trails the plain MorphCore graph on 6/7 scenarios (regime shifts), so it stays **opt-in** (not the default).
 
 | `realdata` task | MorphCore | **MorphCore+RLS** | OnlineRLS |
 | :--- | :---: | :---: | :---: |
 | `1-diabetes-8` / `5-diabetes-8-rls` | 3986.6 | **3455.4** | 3624.6 |
+| `2-co2-lag4` / `6-co2-lag4-rls` | 0.2895 | **0.1974** | 0.2440 |
+| `3-sunspots-lag8` / `7-sunspots-lag8-rls` | 752.6 | **372.5** | 401.8 |
 
 *Suite wall times are unchanged when RLS is off (`bench` ~11 ms, `realdata` ~7 ms incl. the new task); the one-off RLS `12×12` update costs ~`0.1 µs/sample`.*
 
