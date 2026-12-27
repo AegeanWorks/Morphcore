@@ -16,7 +16,7 @@ use morphcore::realdata::run_realdata_suite;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
-use morphcore::stream::{run_stream_with_policy, MissingPolicy};
+use morphcore::stream::{run_stream_with_options, MissingPolicy, StreamOptions};
 use morphcore::stress::run_stress_suite_with_workers;
 use morphcore::swarm::run_swarm;
 use morphcore::telemetry::run_telemetry_suite_with_workers;
@@ -39,7 +39,7 @@ fn print_help() {
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
-    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--rls] [--load <snap>] [--save <snap>]");
+    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--rls] [--log-target] [--diff] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
     println!();
     println!("--workers: 1 (default, single-core deterministic) .. 256, or 'auto' (all logical cores).");
@@ -260,6 +260,7 @@ fn run_stream_cli(args: &[String]) -> i32 {
     let mut head_dim_opt: Option<u8> = None;
     let mut raw_dim_opt: Option<usize> = None;
     let mut missing_policy = MissingPolicy::Skip;
+    let mut stream_opts = StreamOptions::default();
 
     let mut i = 0;
     while i < args.len() {
@@ -330,6 +331,14 @@ fn run_stream_cli(args: &[String]) -> i32 {
                 rls = true;
                 i += 1;
             }
+            "--log-target" => {
+                stream_opts.log_target = true;
+                i += 1;
+            }
+            "--diff" => {
+                stream_opts.diff = true;
+                i += 1;
+            }
             other => {
                 eprintln!("Unknown stream option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
                 return 2;
@@ -396,10 +405,20 @@ fn run_stream_cli(args: &[String]) -> i32 {
         );
         return 2;
     }
+    if stream_opts.diff && lags == 0 {
+        eprintln!("--diff requires --lags <1..=8>.\nWhy: first differencing only applies to a univariate lag series.\nFix: pass --lags K or omit --diff.");
+        return 2;
+    }
 
     let summary = match file_path {
         Some(ref p) => match File::open(p) {
-            Ok(f) => run_stream_with_policy(&mut graph, BufReader::new(f), lags, missing_policy),
+            Ok(f) => run_stream_with_options(
+                &mut graph,
+                BufReader::new(f),
+                lags,
+                missing_policy,
+                stream_opts,
+            ),
             Err(e) => {
                 eprintln!("Failed to open stream file: {e}\nWhy: file could not be read.\nFix: check path '{}'.", p.display());
                 return 1;
@@ -407,7 +426,7 @@ fn run_stream_cli(args: &[String]) -> i32 {
         },
         None => {
             let stdin = io::stdin();
-            run_stream_with_policy(&mut graph, stdin.lock(), lags, missing_policy)
+            run_stream_with_options(&mut graph, stdin.lock(), lags, missing_policy, stream_opts)
         }
     };
 

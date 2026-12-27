@@ -73,11 +73,12 @@ cargo run --release -- inspect --load reasoning_brain.mcrp
 ```bash
 cargo run --release -- serve --recurrent --load reasoning_brain.mcrp --save reasoning_brain.mcrp
 ```
-- **Stream Any Numeric CSV / Univariate Time-Series (UTF-8 BOM safe; `--head-dim <1..=4>`, `--raw-dim <9..=32>` wide raw encoder, `--missing skip|hold|mean`, `--recurrent` supported)**:
+- **Stream Any Numeric CSV / Univariate Time-Series (UTF-8 BOM safe; `--head-dim <1..=4>`, `--raw-dim <9..=32>` wide raw encoder, `--missing skip|hold|mean`, `--recurrent`, `--rls`, `--log-target`, `--diff` supported)**:
 ```bash
 cargo run --release -- stream --file data.csv --lags 4 --recurrent --save state.mcrp
 cargo run --release -- stream --file sensors.csv --head-dim 2 --missing hold --save multi.mcrp
 cargo run --release -- stream --file wide12.csv --raw-dim 12 --missing hold --save wide.mcrp
+cargo run --release -- stream --file levels.csv --lags 4 --diff --save levels.mcrp
 ```
 - **Thin Zero-Dependency Python Client (`morphcore_client.py`, stdlib only)**:
 ```bash
@@ -190,6 +191,21 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 - Real Stage-1 resets across the 33 stress tasks: `lags 8`, `label-noise 3`, `missingness 2`, `abrupt-flip 3`, `gradual-drift 2`, `heavy-tail 1` (19 total); `linear`, `nonlinear`, `scale-shift`, `collinear`, `periodic-switch` 0. Pinning `cooldown` high (suppressing all resets and mutations) improves noisy families (`label-noise 1.1330 → 1.0753`, `missingness 0.4074 → 0.3142`, `lags 0.0034 → 0.0029`, `periodic-switch 0.8497 → 0.7825`, `gradual-drift 0.0751 → 0.0539`) but hurts `linear` (`0.0064 → 0.0099`), `nonlinear` (`0.0381 → 0.1306`) and `abrupt-flip` (`0.0997 → 0.2123`), dropping wins `13 → 8`.
 - Two adaptive hard-reset gates were implemented and reverted. (1) Post-reset credit (compare 16-tick post-reset error EMA with pre-reset EMA, adjust threshold ±): thresholds barely moved (2.28–2.37) and stress was bit-identical; at the trigger tick the slow EMA has not yet absorbed the shift, so genuine flips looked "futile" while noise resets looked neutral. (2) Post-trigger confirmation window (require 1–2 elevated ticks with clipped `err2 > 1.5 × trigger EMA`): 2 hits / 4 ticks improved `label-noise` `1.1330 → 1.0785`, `missingness` `0.4074 → 0.3889`, `lags` `0.0034 → 0.0033`, `heavy-tail` `0.4776 → 0.4739` and `realdata` `co2-lag4` `0.2895 → 0.2339` (beating `online-rls` `0.2440`), but regressed `abrupt-flip` `0.0997 → 0.1122`, `gradual-drift` `0.0751 → 0.0907` and crushed `bench` (`1-compositional-shift` `0.2870 → 0.3208`, `3-overlapping-switch` `0.1614 → 0.3129`, `5-revisit-transfer` `0.2115 → 0.2364`, `6-long-horizon-20` `0.4644 → 0.8989`) plus `telemetry` (`1-drift-sensor-missing` `0.7361 → 0.8044`, `3-lag-series-drift` `4.1061 → 4.2198`); the 1-tick variant regressed similarly. The shifting bench suites depend on immediate CUSUM resets, so gating resets statelessly trades one scoreboard against another — M3 as specified did not clear the no-regression gate.
 - Probe of the opt-in RLS readout on the stress suite (not default): `Graph::new_rls` beats the plain Graph on 9/11 families (`linear` `0.0041`, `scale-shift` `71022.6`, `heavy-tail` `0.4230`, `label-noise` `0.9445`, `missingness` `0.2735`, `collinear` `0.0039`, `lags` `0.0026`, `periodic-switch` `0.7334`, `gradual-drift` `0.0827`) but loses `nonlinear-mixture` (`0.1158` vs `0.0381`) and `abrupt-flip` (`0.3094` vs `0.0997`) because structural mutations are disabled while RLS is active. Making the RLS readout coexist with mutations/resets is the obvious next lever for P11.
+
+### 🧾 Input Adaptation Wrapper (`P11 M1`, `stream --log-target` / `--diff`, `+0 B` Graph)
+
+Purely stream-side target transforms: `Graph` layout, snapshot magic (`MCRP0008`) and hot path are unchanged (`21,272 B`); with neither flag the stream path is bit-identical to `run_stream_with_policy` (asserted in `p11_m1_stream_wrapper_transforms_and_parity`).
+- `--log-target`: signed log1p target transform `sign(y) * ln(1 + |y|)` with exact inverse `sign(z) * (exp(min(|z|, 20)) - 1)`; MSE is reported back on the original scale. Applies to scalar, multi-head and wide-raw targets.
+- `--diff` (requires `--lags <1..=8>`): first-differences the univariate series in the (transformed) value space, predicts `d_t = v_t - v_{t-1}` and reconstructs `y_hat = v_{t-1} + d_hat` before scoring (no `y_t` leakage; the first observation has no target). Composes with `--log-target`. `--diff` without `--lags` exits `2` with a `Why:`/`Fix:` message.
+
+| Pipeline (release, single core) | Default | With wrapper flag |
+| :--- | ---: | ---: |
+| `data/sunspots.csv --lags 8` | 704.39 | **337.88** (`--diff`) |
+| `data/co2.csv --lags 4 --missing hold` | 44.23 | **0.2594** (`--diff`) / **0.2427** (`--log-target --diff`) |
+| synthetic heavy-tailed 8-feature target (400 rows) | 73.53 | **69.27** (`--log-target`) |
+| synthetic random-walk series `--lags 4` (500 rows) | 1.4965 | **0.0121** (`--diff`) |
+
+*Honest scope: `--log-target` is beneficial on heavy-tailed targets but not universal (`sunspots` `--lags 8` 704.39 → 746.83, `diabetes --raw-dim 10` 3926.9 → 4550.6); it is opt-in, not auto-selected. The serve-side schema (categorical hashing / timestamp cyclics / missing-indicator slots) is not implemented yet — `D = 8` leaves no room for indicator bits without a schema layer.*
 
 ### 🧪 Telemetry Mutation Robustness (`P7`)
 

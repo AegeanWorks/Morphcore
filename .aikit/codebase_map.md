@@ -13,9 +13,9 @@
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `62`
-- **Total Rust Public Functions**: `173`
-- **Total Rust Source Lines**: `12995`
+- **Total Rust Types**: `63`
+- **Total Rust Public Functions**: `174`
+- **Total Rust Source Lines**: `13096`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`30` module(s))
@@ -135,7 +135,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1078 lines)
+### `src/main.rs` (1097 lines)
 
 ### `src/memory.rs` (406 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -188,10 +188,10 @@
 > CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
 - **Functions**: `save_snapshot_atomic`, `load_snapshot`
 
-### `src/stream.rs` (351 lines)
+### `src/stream.rs` (433 lines)
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
-- **Types**: `MissingPolicy`, `StreamSummary`
-- **Functions**: `run_stream`, `run_stream_with_policy`
+- **Types**: `MissingPolicy`, `StreamSummary`, `StreamOptions`
+- **Functions**: `run_stream`, `run_stream_with_policy`, `run_stream_with_options`
 
 ### `src/stress.rs` (557 lines)
 > Generated unseen-task stress protocol (`morphcore stress`, P11 M0).

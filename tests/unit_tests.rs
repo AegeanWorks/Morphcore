@@ -2967,3 +2967,110 @@ fn p11_m0_stress_suite_generated_tasks_deterministic_and_fast() {
     let b = generate_task(StressFamily::LinearMixture, 1);
     assert_ne!(a.ys[0].to_bits(), b.ys[0].to_bits());
 }
+
+#[test]
+fn p11_m1_stream_wrapper_transforms_and_parity() {
+    use morphcore::graph::Graph;
+    use morphcore::stream::{
+        run_stream_with_options, run_stream_with_policy, MissingPolicy, StreamOptions,
+    };
+    use std::io::Cursor;
+
+    let mut s: u64 = 42;
+    let mut next = || -> f64 {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((s >> 33) as f64 / (1u64 << 31) as f64) - 1.0
+    };
+
+    // 1. Default options are bit-identical to the legacy policy entry point.
+    let mut heavy = String::new();
+    for _ in 0..300 {
+        let x: Vec<f64> = (0..8).map(|_| next()).collect();
+        let u = next();
+        let noise = (u * core::f64::consts::PI * 0.5).tan() * 0.6;
+        let y = 0.8 * x[0] - 0.5 * x[1] + 0.4 * x[2] + noise;
+        heavy.push_str(&format!(
+            "{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4}\n",
+            x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], y
+        ));
+    }
+    let mut g1 = Graph::new(0x5EED);
+    let a = run_stream_with_policy(&mut g1, Cursor::new(heavy.as_bytes()), 0, MissingPolicy::Hold)
+        .unwrap();
+    let mut g2 = Graph::new(0x5EED);
+    let b = run_stream_with_options(
+        &mut g2,
+        Cursor::new(heavy.as_bytes()),
+        0,
+        MissingPolicy::Hold,
+        StreamOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(a.mean_mse.to_bits(), b.mean_mse.to_bits());
+    assert_eq!(a.rows, b.rows);
+
+    // 2. Signed-log target transform reduces original-scale MSE on heavy-tailed targets.
+    let mut g3 = Graph::new(0x5EED);
+    let log = run_stream_with_options(
+        &mut g3,
+        Cursor::new(heavy.as_bytes()),
+        0,
+        MissingPolicy::Skip,
+        StreamOptions { log_target: true, diff: false },
+    )
+    .unwrap();
+    let base = run_stream_with_options(
+        &mut Graph::new(0x5EED),
+        Cursor::new(heavy.as_bytes()),
+        0,
+        MissingPolicy::Skip,
+        StreamOptions::default(),
+    )
+    .unwrap();
+    assert!(log.mean_mse < base.mean_mse, "log {} vs base {}", log.mean_mse, base.mean_mse);
+    assert_eq!(log.rows, base.rows);
+
+    // 3. First-differencing a random-walk lag series reconstructs levels without leakage.
+    let mut walk = String::new();
+    let mut level = 0.0f64;
+    for t in 0..400 {
+        let step = 0.6 * (t as f64 * 0.13).sin() + 0.35 * (t as f64 * 0.37).cos() + next() * 0.15;
+        level += step;
+        walk.push_str(&format!("{level:.4}\n"));
+    }
+    let mut g4 = Graph::new(0x5EED);
+    let plain = run_stream_with_options(
+        &mut g4,
+        Cursor::new(walk.as_bytes()),
+        4,
+        MissingPolicy::Skip,
+        StreamOptions::default(),
+    )
+    .unwrap();
+    let mut g5 = Graph::new(0x5EED);
+    let diff = run_stream_with_options(
+        &mut g5,
+        Cursor::new(walk.as_bytes()),
+        4,
+        MissingPolicy::Skip,
+        StreamOptions { log_target: false, diff: true },
+    )
+    .unwrap();
+    assert_eq!(diff.rows + 1, plain.rows);
+    assert!(diff.mean_mse < plain.mean_mse * 0.2, "diff {} vs plain {}", diff.mean_mse, plain.mean_mse);
+
+    // 4. `--diff` without lags is rejected with an actionable message.
+    let err = run_stream_with_options(
+        &mut Graph::new(1),
+        Cursor::new(walk.as_bytes()),
+        0,
+        MissingPolicy::Skip,
+        StreamOptions { log_target: false, diff: true },
+    )
+    .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(err.to_string().contains("--diff requires --lags"));
+
+    // 5. Graph state size is unchanged by stream-side transforms.
+    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
+}

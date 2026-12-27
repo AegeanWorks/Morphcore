@@ -31,6 +31,44 @@ pub struct StreamSummary {
     pub elapsed_us: u64,
 }
 
+/// Optional wrapper-level target transforms applied before the online graph sees data.
+/// Purely stream-side (`+0 B` in `Graph`); with both flags false behavior is identical
+/// to the legacy streaming path.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamOptions {
+    /// Signed log1p target transform `sign(y) * ln(1 + |y|)` with exact inverse for
+    /// heavy-tailed targets; MSE is always reported on the original scale.
+    pub log_target: bool,
+    /// First-difference the univariate `--lags` series in the (transformed) value space:
+    /// the graph predicts `d_t = v_t - v_{t-1}` and the level prediction `v_{t-1} + d_hat`
+    /// is reconstructed before scoring. Requires `lags > 0`.
+    pub diff: bool,
+}
+
+#[inline]
+fn slog1p(v: f32) -> f32 {
+    if v.is_finite() {
+        v.signum() * (1.0 + v.abs()).ln()
+    } else {
+        v
+    }
+}
+
+#[inline]
+fn sexp1m(z: f32) -> f32 {
+    if !z.is_finite() {
+        return z;
+    }
+    let a = z.abs().min(20.0);
+    z.signum() * (a.exp() - 1.0)
+}
+
+#[inline]
+fn sq_err(y: f32, y_hat: f32) -> f64 {
+    let e = (y - y_hat) as f64;
+    e * e
+}
+
 #[inline]
 pub(crate) fn is_missing_token(tok: &str) -> bool {
     let t = tok.trim();
@@ -113,6 +151,19 @@ pub fn run_stream_with_policy<R: BufRead>(
     lags: usize,
     policy: MissingPolicy,
 ) -> std::io::Result<StreamSummary> {
+    run_stream_with_options(graph, reader, lags, policy, StreamOptions::default())
+}
+
+/// Stream with explicit missing-value policy and optional wrapper-level target
+/// transforms (`--log-target`, `--diff`). Default `StreamOptions` is bit-identical to
+/// `run_stream_with_policy`.
+pub fn run_stream_with_options<R: BufRead>(
+    graph: &mut Graph,
+    reader: R,
+    lags: usize,
+    policy: MissingPolicy,
+    opts: StreamOptions,
+) -> std::io::Result<StreamSummary> {
     let t0 = Instant::now();
     let wide_rd = (graph.raw_dim as usize).clamp(D, MAX_RAW_IN);
     let wide = wide_rd > D;
@@ -125,9 +176,16 @@ pub fn run_stream_with_policy<R: BufRead>(
             ),
         ));
     }
+    if opts.diff && lag_k == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "--diff requires --lags <1..=8>.\nWhy: first differencing only applies to a univariate lag series.\nFix: pass --lags K or omit --diff.".to_string(),
+        ));
+    }
     let mut lag_buf = [0.0f32; D];
     let mut lag_filled = 0usize;
     let mut last_series: Option<f32> = None;
+    let mut prev_level: Option<f32> = None;
     let mut series_sum = 0.0f64;
     let mut series_n = 0u64;
     let mut last_x = [0.0f32; MAX_RAW_IN];
@@ -192,18 +250,36 @@ pub fn run_stream_with_policy<R: BufRead>(
                 series_sum += y as f64;
                 series_n += 1;
             }
+            // Optional wrapper transforms: value-space conversion, then first difference.
+            let v = if opts.log_target { slog1p(y) } else { y };
+            let (s_t, base_level) = if opts.diff {
+                match prev_level {
+                    Some(pv) => (v - pv, Some(pv)),
+                    None => {
+                        prev_level = Some(v);
+                        continue;
+                    }
+                }
+            } else {
+                (v, None)
+            };
+            prev_level = Some(v);
             if lag_filled >= lag_k {
-                let y_hat = graph.predict(&lag_buf);
-                let err = (y - y_hat) as f64;
-                se_sum += err * err;
-                graph.update(&lag_buf, y);
+                let z_hat = graph.predict(&lag_buf);
+                let v_hat = match base_level {
+                    Some(pv) => pv + z_hat,
+                    None => z_hat,
+                };
+                let y_hat = if opts.log_target { sexp1m(v_hat) } else { v_hat };
+                se_sum += sq_err(y, y_hat);
+                graph.update(&lag_buf, s_t);
                 rows += 1;
             }
-            // Shift lag window right and insert newest value at index 0.
+            // Shift lag window right and insert newest (transformed) value at index 0.
             for i in (1..lag_k).rev() {
                 lag_buf[i] = lag_buf[i - 1];
             }
-            lag_buf[0] = y;
+            lag_buf[0] = s_t;
             lag_filled = (lag_filled + 1).min(lag_k);
             continue;
         }
@@ -303,31 +379,37 @@ pub fn run_stream_with_policy<R: BufRead>(
         }
         missing_imputed += imputed_cells;
 
+        let mut yt_vec = y_vec;
+        if opts.log_target {
+            for h in 0..k {
+                yt_vec[h] = slog1p(y_vec[h]);
+            }
+        }
         if wide {
             let y = y_vec[0];
-            let y_hat = graph.predict_raw(&xf[..wide_rd], wide_rd);
-            let err = (y - y_hat) as f64;
-            se_sum += err * err;
-            graph.update_raw(&xf[..wide_rd], wide_rd, y);
+            let z_hat = graph.predict_raw(&xf[..wide_rd], wide_rd);
+            let y_hat = if opts.log_target { sexp1m(z_hat) } else { z_hat };
+            se_sum += sq_err(y, y_hat);
+            graph.update_raw(&xf[..wide_rd], wide_rd, yt_vec[0]);
         } else if k > 1 {
             let mut x = [0.0f32; D];
             x.copy_from_slice(&xf[..D]);
-            let y_hat = graph.predict_multi(&x);
+            let z_hat = graph.predict_multi(&x);
             let mut mse = 0.0f64;
             for h in 0..k {
-                let e = (y_vec[h] - y_hat[h]) as f64;
-                mse += e * e;
+                let y_hat = if opts.log_target { sexp1m(z_hat[h]) } else { z_hat[h] };
+                mse += sq_err(y_vec[h], y_hat);
             }
             se_sum += mse / (k as f64);
-            graph.update_multi(&x, &y_vec);
+            graph.update_multi(&x, &yt_vec);
         } else {
             let mut x = [0.0f32; D];
             x.copy_from_slice(&xf[..D]);
             let y = y_vec[0];
-            let y_hat = graph.predict(&x);
-            let err = (y - y_hat) as f64;
-            se_sum += err * err;
-            graph.update(&x, y);
+            let z_hat = graph.predict(&x);
+            let y_hat = if opts.log_target { sexp1m(z_hat) } else { z_hat };
+            se_sum += sq_err(y, y_hat);
+            graph.update(&x, yt_vec[0]);
         }
         rows += 1;
     }
