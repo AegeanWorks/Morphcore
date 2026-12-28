@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798496278.76111,
-    "completed_head": "9e800fb0534b373214de2abe4f0a019e3e9457d0",
-    "completed_tree": "cc37332147f32d0007c6602f802e9f41df1f971c",
+    "completed_at": 1798498639.26644,
+    "completed_head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
+    "completed_tree": "1e73d49b0c1ca9d334b0d6a7ecd3d716c0c1b272",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798503478.46565,
+    "lease_until": 1798505838.96563,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-sealed-perturb-v1",
-    "updated_at": 1798496278.46565,
+    "task_id": "morphcore-p11-heldout-real-v1",
+    "updated_at": 1798498638.96563,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,75 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-telemetry-mutation-robustness-v1' completed successfully.",
-      "head": "d39ca1d76c559b17fb9c341ec91988124527708d",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-telemetry-mutation-robustness-v1",
-      "timestamp": 1798229688.15414,
-      "timestamp_str": "2026-12-25 23:14:48"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/4] M1: Boundary hardening - MAX_RAW_IN=32, stream/serve/chat/teach_batch explicit width errors instead of silent truncation (stream InvalidData exit 2), unit test. [2/4] M2: Vendor license-clean small public datasets (provenance in ASSETS.md) and add morphcore realdata suite with zero-dep baselines (std-nlms, std-reset-nlms, online RLS, MLP, mean/persistence) + unit test. [3/4] M3: Evidence-gated input layer - fixed MAX_RAW_IN=32 RawInputScaler + online top-8 relevance selection inside Graph (~20.4 KB, snapshot MCRP0005, inspect raw_dim) if M2 shows wide-input need, else pivot to learner consistency. [4/4] M4: Integration, README, before/after benchmarks, 5/5 strict gates.",
-      "files_affected": [],
-      "head": "d0d93d3c7fbac59ba6f24fc3b8d8961568985700",
-      "impact_assessment": {
-        "benefits": "Removes silent data corruption at input boundaries with clear Why/Fix errors; adds transparent prequential real-data benchmarks with faithful baselines; decides the input-layer investment from measured evidence rather than assumptions; keeps every synthetic suite bit-identical.",
-        "mitigation": "Keep <=D behavior unchanged and verify 0.0000 MSE diff on bench/train/world/fsm/memory/plan/telemetry; add focused unit tests; run single-threaded test profile only to limit host load; document dataset licenses in ASSETS.md.",
-        "risks": "contract: stream returns InvalidData on rows wider than D+k, serve rejects x arrays > D and bind names > D, chat rejects > D positional numbers; dependency: zero new crates; concurrency: single-threaded deterministic; state: Graph layout unchanged in M1/M2 (18,752 B), only M3 may add encoder bytes.",
-        "why": "Verified in analysis: D=8 is hard-coded across Predictor, OnlineScaler, ring, centroids and backbone; stream/serve/chat silently truncate wider inputs (stream parse buffer is D+MAX_HEADS=12, serve .take(D)); no real-world (non-synthetic) validation suite or strong zero-dep linear/MLP baselines exist; real probes suggest MorphCore loses to linear/MLP on some <=8-feature real tasks, so the encoder must be evidence-gated."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "68e3a285b2a58aefc312fde7396de859cf721a8bcd57af0570a2fe6ee8a3c778",
-      "status": "in_progress",
-      "task_id": "morphcore-realdata-encoder-v1",
-      "timestamp": 1798235238.43594,
-      "timestamp_str": "2026-12-26 00:47:18",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/4] Input width hardening: MAX_RAW_IN=32 constant; stream parse_row_into counts true columns into a 36-float buffer and returns InvalidData (CLI exit 2) when a row has more than D+head_dim columns; serve rejects x arrays >D, bind >D names, teach_batch arrays >D features; chat rejects >D positional numbers/bind names; unit test #53 added (53/53 tests, 5/5 gates).",
-      "files_affected": [
-        "src/lib.rs",
-        "src/stream.rs",
-        "src/main.rs",
-        "src/serve.rs",
-        "src/chat.rs",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "d0d93d3c7fbac59ba6f24fc3b8d8961568985700",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-realdata-encoder-v1",
-      "timestamp": 1798235810.56034,
-      "timestamp_str": "2026-12-26 00:56:50",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -474,6 +405,73 @@
       "task_id": "morphcore-p11-sealed-perturb-v1",
       "timestamp": 1798496278.76111,
       "timestamp_str": "2026-12-29 01:17:58"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 follow-up M1: vendored two never-tuned real datasets and added morphcore heldout -- 1-airfoil-5 (UCI Airfoil Self-Noise CC BY 4.0, 1503 rows, 5 features zero-padded to 8) and 2-nile-lag4 (statsmodels v0.15.0 BSD-3-Clause Nile flow 1871-1970, 4-lag window, ~1898 shift); FNV-1a pinned checksums test; ASSETS.md provenance; README table appended.",
+      "files_affected": [],
+      "head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
+      "impact_assessment": {
+        "benefits": "Held-out baseline recorded: airfoil MorphCore 18.51 / MorphRLS 20.23 vs StdNLMS 17.66, OnlineRLS 29.34, OnlineMLP 16.77, mean 51.72; nile MorphCore 22024 / MorphRLS 24294 vs StdNLMS 131695, OnlineRLS 36047, OnlineMLP 21662, persist 25439. Default/RLS beat online-rls and floor on both; MLP best on both (honest). Suites unchanged; +0 B Graph.",
+        "mitigation": "FNV-1a checksums pinned (airfoil 13644362883618350393, nile 2644702625533075703); determinism test; existing suites 0 metric diffs; 65/65 tests.",
+        "risks": "contract: new data files and command; no Graph layout/snapshot change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
+        "why": "Held-out real evaluation was empty; all existing realdata datasets were used during development."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "e04d9f8b260b22216afe2afc5639a268a43c13283f7bba57b943f3b97241b789",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-heldout-real-v1",
+      "timestamp": 1798498638.69011,
+      "timestamp_str": "2026-12-29 01:57:18",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Held-out airfoil+nile datasets and heldout command committed (9392b5e); 65/65 tests, 5/5 gates.",
+      "files_affected": [
+        "src/heldout.rs",
+        "data/airfoil.csv",
+        "data/nile.csv",
+        "ASSETS.md",
+        "README.md"
+      ],
+      "head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-heldout-real-v1",
+      "timestamp": 1798498638.96563,
+      "timestamp_str": "2026-12-29 01:57:18",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-heldout-real-v1' completed successfully.",
+      "head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-heldout-real-v1",
+      "timestamp": 1798498639.26644,
+      "timestamp_str": "2026-12-29 01:57:19"
     }
   ],
   "version": 1
