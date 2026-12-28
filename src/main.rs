@@ -7,6 +7,7 @@ use morphcore::benchmark::{run_full_suite_with_workers, ScenarioId};
 use morphcore::chat::{run_chat_loop, ChatSession};
 use morphcore::fsm::run_fsm_suite_with_workers;
 use morphcore::graph::Graph;
+use morphcore::heldout::run_heldout_suite;
 use morphcore::inspect::{narrate_graph, FeatureSchema};
 use morphcore::llm_bridge::{parse_http_endpoint, run_llm_chat_loop, LlmVoiceBox};
 use morphcore::parallel::resolve_workers;
@@ -35,6 +36,7 @@ fn print_help() {
     println!("  morphcore plan [--workers <N|auto>]");
     println!("  morphcore telemetry [--workers <N|auto>]");
     println!("  morphcore realdata");
+    println!("  morphcore heldout");
     println!("  morphcore stress [--rls] [--workers <N|auto>]");
     println!("  morphcore sealed [--rls] [--workers <N|auto>]");
     println!("  morphcore swarm [--worlds <N>] [--workers <N|auto>]");
@@ -1019,6 +1021,66 @@ fn main() {
                 core::mem::size_of::<Graph>()
             );
         }
+        "heldout" => {
+            let (reports, total_us) = run_heldout_suite(0x5EED_7EA2);
+            println!(
+                "{:<18} {:>5} {:>5} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>5} {:>6}",
+                "Held-Out Dataset",
+                "Rows",
+                "Eval",
+                "MorphCore",
+                "MorphRLS",
+                "StdNLMS",
+                "OnlineRLS",
+                "OnlineMLP",
+                "Floor",
+                "Muts",
+                "ms"
+            );
+            println!("{}", "-".repeat(120));
+            for r in &reports {
+                let get = |name: &str| {
+                    r.results
+                        .iter()
+                        .find(|x| x.model == name)
+                        .map(|x| x.mse)
+                        .unwrap_or(f64::NAN)
+                };
+                let floor = r
+                    .results
+                    .iter()
+                    .find(|x| x.model == "mean" || x.model == "persist")
+                    .map(|x| x.mse)
+                    .unwrap_or(f64::NAN);
+                let col = |v: f64| {
+                    if v.is_finite() {
+                        format!("{:>10.4}", v)
+                    } else {
+                        format!("{:>10}", "-")
+                    }
+                };
+                println!(
+                    "{:<18} {:>5} {:>5} {} {} {} {} {} {} {:>5} {:>6.2}",
+                    r.name,
+                    r.rows,
+                    r.eval_rows,
+                    col(get("morphcore")),
+                    col(get("morphcore-rls")),
+                    col(get("std-nlms")),
+                    col(get("online-rls")),
+                    col(get("online-mlp")),
+                    col(floor),
+                    r.morphcore_mutations,
+                    (r.elapsed_us as f64) / 1_000.0
+                );
+            }
+            println!("{}", "-".repeat(120));
+            println!(
+                "Held-out suite total: {:.2} ms | state={} B | MSE scored on last 80% after 20% online burn-in | Floor = online mean (airfoil) or persistence y_(t-1) (nile lag4)",
+                (total_us as f64) / 1_000.0,
+                core::mem::size_of::<Graph>()
+            );
+        }
         "stress" => {
             let mut workers = 1usize;
             let mut stress_opts = StressOptions::default();
@@ -1194,7 +1256,7 @@ fn main() {
             }
         }
         other => {
-            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'telemetry', 'realdata', 'stress', 'sealed', 'swarm', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
+            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'telemetry', 'realdata', 'heldout', 'stress', 'sealed', 'swarm', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
             std::process::exit(2);
         }
     }

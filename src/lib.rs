@@ -9,6 +9,7 @@ pub mod detector;
 pub mod evolver;
 pub mod fsm;
 pub mod graph;
+pub mod heldout;
 pub mod inspect;
 pub mod learner;
 pub mod llm_bridge;

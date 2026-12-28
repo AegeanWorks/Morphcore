@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `32`
+- **Total Rust Modules**: `33`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `70`
-- **Total Rust Public Functions**: `198`
-- **Total Rust Source Lines**: `14716`
+- **Total Rust Public Functions**: `200`
+- **Total Rust Source Lines**: `15001`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`32` module(s))
+- **Indexed**: python (`3` module(s)), rust (`33` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -111,6 +111,10 @@
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
 - **Functions**: `dist2`, `new`, `new_recurrent`, `new_rls`, `new_raw`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `reset_episode_state_transient`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
 
+### `src/heldout.rs` (222 lines)
+> Held-out real-world validation suite (`morphcore heldout`, P11 follow-up M1).
+- **Functions**: `fnv1a64`, `run_heldout_suite`
+
 ### `src/inspect.rs` (617 lines)
 > Human-readable DAG-to-Math & English brain narrator (`morphcore inspect`).
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
@@ -121,7 +125,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (127 lines)
+### `src/lib.rs` (128 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -135,7 +139,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1201 lines)
+### `src/main.rs` (1263 lines)
 
 ### `src/memory.rs` (407 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained

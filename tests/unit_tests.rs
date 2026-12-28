@@ -3629,3 +3629,44 @@ fn p12_m0_sealed_suite_randomized_structure_deterministic() {
     // State layout untouched.
     assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
 }
+
+#[test]
+fn p12_m1_heldout_checksums_and_baselines() {
+    use morphcore::heldout::{fnv1a64, run_heldout_suite, AIRFOIL_FNV, NILE_FNV};
+
+    // 1. Vendored held-out data bytes are pinned by FNV-1a 64 checksum.
+    let air_bytes = include_bytes!("../data/airfoil.csv");
+    let nile_bytes = include_bytes!("../data/nile.csv");
+    assert_eq!(fnv1a64(air_bytes), AIRFOIL_FNV, "airfoil.csv bytes changed");
+    assert_eq!(fnv1a64(nile_bytes), NILE_FNV, "nile.csv bytes changed");
+    assert_eq!(fnv1a64(b"abc"), 0xe71f_a219_0541_574b, "FNV-1a 64 self-check");
+    assert_eq!(air_bytes.iter().filter(|&&b| b == b'\n').count(), 1503);
+    assert_eq!(nile_bytes.iter().filter(|&&b| b == b'\n').count(), 101);
+
+    // 2. Held-out suite: two tasks, expected row/eval counts and finite metrics.
+    let (reports, _t) = run_heldout_suite(0x5EED_7EA2);
+    assert_eq!(reports.len(), 2);
+    let expected = [("1-airfoil-5", 1503usize, 1203usize), ("2-nile-lag4", 96, 77)];
+    for (r, &(name, rows, eval_rows)) in reports.iter().zip(expected.iter()) {
+        assert_eq!(r.name, name);
+        assert_eq!(r.rows, rows);
+        assert_eq!(r.eval_rows, eval_rows);
+        for m in &r.results {
+            assert!(m.mse.is_finite() && m.mse >= 0.0, "{} {} mse {}", r.name, m.model, m.mse);
+        }
+        assert!(r.results.iter().any(|m| m.model == "morphcore-rls"));
+        assert!(r.results.iter().any(|m| m.model == "std-nlms"));
+        assert!(r.results.iter().any(|m| m.model == "online-rls"));
+        assert!(r.results.iter().any(|m| m.model == "online-mlp"));
+    }
+
+    // 3. Deterministic across runs (same seed) and state layout untouched.
+    let (reports2, _) = run_heldout_suite(0x5EED_7EA2);
+    for (a, b) in reports.iter().zip(reports2.iter()) {
+        for (x, y) in a.results.iter().zip(b.results.iter()) {
+            assert_eq!(x.model, y.model);
+            assert_eq!(x.mse.to_bits(), y.mse.to_bits(), "{} {} nondeterministic", a.name, x.model);
+        }
+    }
+    assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
+}

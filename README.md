@@ -56,6 +56,10 @@ cargo run --release -- telemetry
 ```bash
 cargo run --release -- realdata
 ```
+- **Held-Out Real Datasets (`1-airfoil-5`, `2-nile-lag4`; vendored after sealed baseline; ~6 ms)**:
+```bash
+cargo run --release -- heldout
+```
 - **Generated Unseen-Task Stress Protocol (11 families x 3 seeds = 33 tasks at run time, `--rls` opt-in readout, `--workers <N|auto>`, ~17 ms)**:
 ```bash
 cargo run --release -- stress
@@ -200,9 +204,9 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 - Two adaptive hard-reset gates were implemented and reverted. (1) Post-reset credit (16-tick post-reset vs pre-reset EMA, adjust threshold): thresholds barely moved (2.28–2.37), stress bit-identical; the slow EMA has not absorbed the shift at the trigger tick. (2) Post-trigger confirmation window (1–2 elevated ticks with `err2 > 1.5 × trigger EMA`): 2 hits/4 ticks improved `label-noise` `1.1330 → 1.0785`, `missingness` `0.4074 → 0.3889`, `lags` `0.0034 → 0.0033`, `co2-lag4` `0.2895 → 0.2339` (beats `online-rls` `0.2440`), but regressed `abrupt-flip` `0.0997 → 0.1122`, `gradual-drift` `0.0751 → 0.0907` and `bench` (`1-compositional-shift` `0.2870 → 0.3208`, `3-overlapping-switch` `0.1614 → 0.3129`, `6-long-horizon-20` `0.4644 → 0.8989`) plus `telemetry` (`1-drift-sensor-missing` `0.7361 → 0.8044`, `3-lag-series-drift` `4.1061 → 4.2198`); shifting bench suites depend on immediate resets — M3 did not clear the no-regression gate.
 - Probe of the opt-in RLS readout on the stress suite (not default): without a reopen `Graph::new_rls` beats the plain Graph on 9/11 families (`linear` `0.0041`, `scale-shift` `71022.6`, `heavy-tail` `0.4230`, `label-noise` `0.9445`, `missingness` `0.2735`, `collinear` `0.0039`, `lags` `0.0026`, `periodic-switch` `0.7334`, `gradual-drift` `0.0827`) but loses `nonlinear-mixture` (`0.1158` vs `0.0381`) and `abrupt-flip` (`0.3094` vs `0.0997`) because structural mutations are disabled while RLS is active. A strong-surprise reopen (`stress --rls`) fixes the regime-shift families to 22/33 wins (`abrupt-flip 0.0773`); structural mutations with RLS were probed and did not improve the official scoreboard (same 19 wins without reopen, worse worst-decile). Remaining RLS weak spots: `2-nonlinear-mixture` (`0.1158` vs `0.0381`), `11-periodic-switch` (`0.7334` vs `0.6797`) and `8-lags` (`0.0026` vs `0.0025`).
 - M4 regime-archive/reset probes (measured, reverted; no code change kept):
-  - **Ring-window evidence gate** (wipe only if the newest 8 ring samples are >= 2x worse than the preceding 16, else clear CUSUM/cooldown only): improved `sunspots-lag8` `752.6 → 473.3` and stress (`mean_ratio 0.967 → 0.943`, `worst_decile 1.427 → 1.365`; `label-noise 1.1330 → 1.0898`, `missingness 0.4074 → 0.3929`, `lags 0.0034 → 0.0030`), but regressed `co2-lag4` `0.2895 → 0.4177`, `6-long-horizon-20` `0.4644 → 0.5345`, `5-revisit-transfer` `0.2115 → 0.2145`, `train` (`6-math-polynomial 0.2674 → 0.9435`), `telemetry` task 1 `0.7361 → 0.7989` and `memory` tasks 2/4. Reverted; default-path reset policy remains a cross-suite trade-off.
-  - **RLS readout + structural mutations** (call `try_mutate` on non-reopen triggers while `rls_enabled`): with reopen it gave `2-nonlinear-mixture 0.1158 → 0.0478`, `mean_ratio 0.791 → 0.770`, but `gradual-drift 0.0736 → 0.0992`, recovery `41.0 → 47.4`, `5-diabetes-8-rls 3383.1 → 3432.1`, `7-sunspots-lag8-rls 324.8 → 329.6`; wins unchanged at 22. Reverted.
-  - **Regime archive in the skill bank** (probe): at Stage-1 wipe ticks the newest 8-sample ring window still spans the old regime (the trigger fires 1–2 ticks after the shift), so archived backbone weights score `0.8–1.1` MSE on that mixed window versus `0.5–0.9` for the current weights and recall never fires (`0` recalls over the 3 `5-revisit-transfer` wipes). Reliable revisit recall needs a post-shift confirmation buffer — deferred until the reset-policy trade-off above is solved.
+  - **Ring-window evidence gate** (wipe only if newest 8 ring samples are >=2x worse than the preceding 16): improved `sunspots-lag8` `752.6 → 473.3` and stress (`mean_ratio 0.967 → 0.943`, `worst_decile 1.427 → 1.365`) but regressed `co2-lag4` `0.2895 → 0.4177`, `6-long-horizon-20` `0.4644 → 0.5345`, `train` (`6-math-polynomial 0.2674 → 0.9435`), `telemetry:1` `0.7361 → 0.7989` and `memory:2/4`. Reverted.
+  - **RLS readout + structural mutations** (old probe before stable-phi/margin work): `2-nonlinear 0.1158 → 0.0478`, `mean_ratio 0.791 → 0.770`, but `gradual-drift 0.0736 → 0.0992`, `5-diabetes-8-rls 3383.1 → 3432.1`, `7-sunspots-lag8-rls 324.8 → 329.6` (22 wins). Reverted.
+  - **Regime archive in the skill bank** (probe): at Stage-1 wipe ticks the newest ring window still spans the old regime (trigger fires 1–2 ticks after the shift), so archived weights score `0.8–1.1` MSE vs `0.5–0.9` current and recall never fires (`0` over `5-revisit-transfer`'s 3 wipes). Needs a post-shift confirmation buffer — deferred.
   - **`11-periodic-switch` (follow-up A, measured, reverted):** 32-tick flips; per-seed default MSEs `0.8165 / 0.9845 / 0.7481` (`0.8497`) vs `std-nlms` `0.6993 / 0.7246 / 0.6153` (`0.6797`). Seed 0 commits no mutation, seeds 1–2 commit 3 each; none reaches a hard reset (`CUSUM` peaks 2.25–3.75 only while `cooldown > 0`, decaying below `2.2` before cooldown ends because failed mutations set `cooldown=24` and `cusum *= 0.5`). `global_surprise > 2.4 × ema` never fires (`ema` chronically high).
     - **Ceiling:** oracle flip-synchronized reset (`w *= 0.05`, `alpha = ALPHA_MAX_BACKBONE` every `t % 32 == 0`) gives `0.4468 / 0.6065 / 0.4150` (`0.4894`) — a reliable flip detector is worth ~0.36 MSE.
     - **NLMS rate sweep:** `lr ∈ {0.18, 0.25, 0.4, 0.6}` → `~0.70` on every seed; forcing backbone alpha `0.25 / 0.35 / 0.5` worse (`0.8245 / 0.8922 / 0.9424` on s0). NLMS-style normalized gradient clamp `0.8345`, regressed `bench` (`1-compositional-shift 0.2870 → 0.2967`, `5-revisit-transfer 0.2115 → 0.2577`, `7-stationary-spikes 1.463 → 1.849`).
@@ -249,6 +253,17 @@ Unlike `stress` (fixed family structure: fixed columns, lag depth, shift tick, 3
 | `ALPHA_MAX_BACKBONE=0.55` / `0.80` | 88 / 0.864 [0.828..0.900]; 87 / 0.864 [0.829..0.900] | 44 / 1.137 [1.078..1.200]; 48 / 1.123 [1.060..1.189] |
 | `CUSUM_THRESHOLD=1.8` / `2.6` | 85 / 0.871 [0.836..0.905]; 86 / 0.864 [0.829..0.899] | 46 / 1.139 [1.079..1.204]; 46 / 1.120 [1.057..1.184] |
 | `MUTATION_COOLDOWN=18` / `30` | 85 / 0.868 [0.833..0.903]; 86 / 0.864 [0.829..0.899] | 49 / 1.119 [1.056..1.185]; 48 / 1.122 [1.060..1.188] |
+
+### 🎯 Held-Out Real Datasets (`P11 follow-up M1`, `morphcore heldout`, ~6 ms)
+
+Two datasets vendored after the sealed protocol and never used for tuning (provenance in `ASSETS.md`; FNV-1a checksums in `p12_m1_heldout_checksums_and_baselines`): `1-airfoil-5` (UCI Airfoil Self-Noise, 1,503 rows, 5 features -> SPL, zero-padded to 8) and `2-nile-lag4` (Nile annual flow, 100 years, 4-lag window, ~1898 shift). Same protocol as `realdata`; `MorphRLS` = `Graph::new_rls`.
+
+| Task | MorphCore | MorphRLS | StdNLMS | OnlineRLS | OnlineMLP | Floor |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1-airfoil-5` | 18.51 | 20.23 | 17.66 | 29.34 | **16.77** | 51.72 (mean) |
+| `2-nile-lag4` | 22024 | 24294 | 131695 | 36047 | **21662** | 25439 (persist) |
+
+*Honest read: both configs lose to `online-mlp` (best on both), default trails `std-nlms` on airfoil; MorphCore beats `online-rls` and the floor on both. Guardrail only.*
 
 ### 🧾 Input Adaptation Wrapper (`P11 M1`, `stream --log-target` / `--diff`, `serve` typed schema, `+0 B` Graph)
 
