@@ -269,6 +269,51 @@ fn find_raw_threshold(graph: &Graph, feat: u8) -> Option<usize> {
     None
 }
 
+/// Find an existing active `Sin` node anchored on `PortRef::Raw(feat)`.
+fn find_raw_sin(graph: &Graph, feat: u8) -> Option<usize> {
+    let target = PortRef::Raw(feat.min((D - 1) as u8));
+    for i in BACKBONE_NODES..MAX_NODES {
+        let n = &graph.nodes[i];
+        if n.active && n.basis == BasisId::Sin && n.ports[0] == target {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// True when the residual over the cached train window supports a sinusoid at a
+/// consistent frequency: the best grid frequency on the first and second halves of the
+/// window must agree. Rejects `sin(w*x+b)` proposals that only fit a transient arc
+/// (the two halves pick different frequencies) — e.g. a cycle rising phase.
+fn sin_frequency_consistent(feat: u8, xs: &[[f32; D]], rs: &[f64]) -> bool {
+    const FREQS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
+    let n = xs.len().min(rs.len());
+    if n < 8 {
+        return false;
+    }
+    let half = n / 2;
+    let fi = (feat as usize).min(D - 1);
+    let best_w = |a: usize, b: usize| -> f64 {
+        let mut best = 0.0f64;
+        let mut best_e = -1.0f64;
+        for &w in &FREQS {
+            let (mut s, mut c) = (0.0f64, 0.0f64);
+            for k in a..b {
+                let arg = w * (xs[k][fi] as f64);
+                s += arg.sin() * rs[k];
+                c += arg.cos() * rs[k];
+            }
+            let e = s * s + c * c;
+            if e > best_e {
+                best_e = e;
+                best = w;
+            }
+        }
+        best
+    };
+    best_w(0, half) == best_w(half, n)
+}
+
 /// True iff `x_i * x_j` is near-linearly dependent on one of its own factors over
 /// the cached train window (`|corr| > 0.98` or zero variance). A square such as `a^2`
 /// over a two-level action window is collinear with `a`; admitting it lets a transient
@@ -728,7 +773,7 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     let can_use_cache = backup.free_node_count > 0 && ra.n_cached > 0 && backup.head_dim <= 1;
     let can_use_bank_cache = can_use_cache && !backup.z_enabled;
     let target_head = ra.target_head;
-    let num_cands: u8 = if backup.z_enabled { 7 } else { 5 };
+    let num_cands: u8 = if backup.z_enabled { 8 } else { 6 };
 
     let mut best_graph: Option<Box<Graph>> = None;
     // Require >= 8% relative held-out MSE reduction over re-scored no-op so structural
@@ -917,34 +962,66 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                 }
             }
             5 => {
-                // Candidate 5 (recurrent only): Linear latent readout `Linear(z_r0, z_r1)`.
-                dirty = true;
-                let r0 = ra.lat_reg;
-                let r1 = (r0 + 1) % (LATENT_DIM as u8);
-                if can_use_cache {
-                    spawn_feature_with_residuals(
-                        graph,
-                        BasisId::Linear,
-                        [PortRef::Latent(r0), PortRef::Latent(r1)],
-                        err_centroid,
-                        cached_xs,
-                        cached_zs,
-                        cached_rs,
-                    )
-                    .is_some()
-                } else {
-                    make_room_if_full(graph)
-                        && spawn_feature_for_head(
+                // Candidate 5: scalar graphs propose a unit-amplitude Sin feature on the
+                // top residual raw feature (captures periodic components such as sin(k*x));
+                // recurrent graphs keep the Linear latent readout `Linear(z_r0, z_r1)`.
+                if backup.z_enabled {
+                    dirty = true;
+                    let r0 = ra.lat_reg;
+                    let r1 = (r0 + 1) % (LATENT_DIM as u8);
+                    if can_use_cache {
+                        spawn_feature_with_residuals(
                             graph,
                             BasisId::Linear,
                             [PortRef::Latent(r0), PortRef::Latent(r1)],
                             err_centroid,
-                            target_head,
+                            cached_xs,
+                            cached_zs,
+                            cached_rs,
                         )
                         .is_some()
+                    } else {
+                        make_room_if_full(graph)
+                            && spawn_feature_for_head(
+                                graph,
+                                BasisId::Linear,
+                                [PortRef::Latent(r0), PortRef::Latent(r1)],
+                                err_centroid,
+                                target_head,
+                            )
+                            .is_some()
+                    }
+                } else if find_raw_sin(&backup, ra.feat_pair.0).is_none()
+                    && sin_frequency_consistent(ra.feat_pair.0, cached_xs, cached_rs)
+                {
+                    dirty = true;
+                    if can_use_cache {
+                        spawn_feature_with_residuals(
+                            graph,
+                            BasisId::Sin,
+                            [PortRef::Raw(ra.feat_pair.0), PortRef::Raw(ra.feat_pair.1)],
+                            err_centroid,
+                            cached_xs,
+                            cached_zs,
+                            cached_rs,
+                        )
+                        .is_some()
+                    } else {
+                        make_room_if_full(graph)
+                            && spawn_feature_for_head(
+                                graph,
+                                BasisId::Sin,
+                                [PortRef::Raw(ra.feat_pair.0), PortRef::Raw(ra.feat_pair.1)],
+                                err_centroid,
+                                target_head,
+                            )
+                            .is_some()
+                    }
+                } else {
+                    false
                 }
             }
-            _ => {
+            6 => {
                 // Candidate 6 (recurrent only): Temporal product `Product(z_r, x_f)`.
                 dirty = true;
                 if can_use_cache {
@@ -974,6 +1051,38 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
                             target_head,
                         )
                         .is_some()
+                }
+            }
+            _ => {
+                // Candidate 7 (recurrent only): Sin on the top residual raw feature.
+                if find_raw_sin(&backup, ra.feat_pair.0).is_none()
+                    && sin_frequency_consistent(ra.feat_pair.0, cached_xs, cached_rs)
+                {
+                    dirty = true;
+                    if can_use_cache {
+                        spawn_feature_with_residuals(
+                            graph,
+                            BasisId::Sin,
+                            [PortRef::Raw(ra.feat_pair.0), PortRef::Raw(ra.feat_pair.1)],
+                            err_centroid,
+                            cached_xs,
+                            cached_zs,
+                            cached_rs,
+                        )
+                        .is_some()
+                    } else {
+                        make_room_if_full(graph)
+                            && spawn_feature_for_head(
+                                graph,
+                                BasisId::Sin,
+                                [PortRef::Raw(ra.feat_pair.0), PortRef::Raw(ra.feat_pair.1)],
+                                err_centroid,
+                                target_head,
+                            )
+                            .is_some()
+                    }
+                } else {
+                    false
                 }
             }
         };

@@ -3389,3 +3389,82 @@ fn p11_m5_uncertainty_calibrates_to_target_coverage() {
     let hw = j.get("half_width_80").and_then(JsonVal::as_f64).unwrap_or(-1.0);
     assert!(hw >= 0.0, "half_width_80 missing/negative in {r}");
 }
+
+#[test]
+fn p11_m2_sin_basis_eval_trains_and_gated_consistency() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::plasticity::spawn_feature;
+    use morphcore::stress::run_stress_suite;
+    use morphcore::D;
+
+    // 1. A spawned Sin node evaluates sin(w0 * x_f + b) exactly in forward (the fresh
+    //    graph backbone is zero-initialized) and stays bounded in [-1, 1] for any w0.
+    let mut g = Graph::new(1);
+    let idx = spawn_feature(&mut g, BasisId::Sin, [PortRef::Raw(0), PortRef::Raw(0)], [0.0; D])
+        .expect("spawn Sin node");
+    assert_eq!(g.nodes[idx].basis, BasisId::Sin);
+    assert_eq!(g.nodes[idx].w, [1.0, 0.0, 0.0], "Sin init is unit frequency, zero phase");
+    g.nodes[idx].w = [2.0, 0.0, 0.5];
+
+    let mut g2 = Graph::new(2);
+    let idx2 = spawn_feature(&mut g2, BasisId::Sin, [PortRef::Raw(0), PortRef::Raw(0)], [0.0; D])
+        .expect("spawn Sin node 2");
+    g2.nodes[idx2].w = [2.0, 0.0, 0.0];
+
+    // Identity scaler (mean 0, std 1) so normalized inputs equal raw inputs.
+    for gg in [&mut g, &mut g2] {
+        gg.scaler.count = 1;
+        gg.scaler.m2_y = 2.0;
+        for i in 0..D {
+            gg.scaler.m2_x[i] = 2.0;
+        }
+    }
+    let mut x = [0.0f32; D];
+    x[0] = 0.3;
+    let x_norm = g.scaler.normalize_x(&x);
+    assert!((x_norm[0] - 0.3).abs() < 1e-6);
+    let fwd = g.forward(&x_norm);
+    assert!(fwd.selected[idx], "single specialist must be selected");
+    let expect = (2.0f32 * 0.3 + 0.5).sin();
+    assert!(
+        (fwd.out[idx] - expect).abs() < 1e-5,
+        "Sin output {} vs expected {expect}",
+        fwd.out[idx]
+    );
+    g.nodes[idx].w = [4.0, 0.0, 0.0];
+    let fwd_big = g.forward(&x_norm);
+    assert!(fwd_big.out[idx] <= 1.0 + 1e-6 && fwd_big.out[idx] >= -1.0 - 1e-6);
+
+    // 2. Gradient learning reaches the Sin node: a phase-mismatched sine node moves its
+    //    phase/frequency so the prediction error on the target drops sharply.
+    let x_norm2 = g2.scaler.normalize_x(&x);
+    let y_target = (2.0f32 * x_norm2[0] - 0.4).sin();
+    let e0 = (y_target - g2.forward(&x_norm2).y_norm).abs();
+    for _ in 0..120 {
+        let fwd = g2.forward(&x_norm2);
+        g2.backward_and_update(&fwd, y_target);
+    }
+    let e1 = (y_target - g2.forward(&x_norm2).y_norm).abs();
+    assert!(e1 < e0 * 0.5, "Sin phase learning should shrink error: {e0:.4} -> {e1:.4}");
+
+    // 3. Generated stress scoreboard: the frequency-consistency-gated Sin candidate lifts
+    //    nonlinear-mixture to 100% wins (MSE <= 0.036) and total wins >= 14/33, while the
+    //    periodic-switch family stays at its untouched baseline (no transient-arc overfit).
+    let (reports, summary, _t) = run_stress_suite(0x5EED_57E5);
+    assert!(summary.wins >= 14, "stress wins {}", summary.wins);
+    let nonlin = reports.iter().find(|r| r.name == "2-nonlinear-mixture").unwrap();
+    assert!(nonlin.morphcore_mse <= 0.036, "nonlinear MSE {:.4}", nonlin.morphcore_mse);
+    assert_eq!(nonlin.win_rate, 1.0, "nonlinear win rate {}", nonlin.win_rate);
+    let periodic = reports.iter().find(|r| r.name == "11-periodic-switch").unwrap();
+    assert!(periodic.morphcore_mse <= 0.85, "periodic-switch MSE {:.4}", periodic.morphcore_mse);
+
+    // 4. Real-data guard: frequency-consistency gating rejects the transient-arc Sin on
+    //    sunspots-lag8, keeping its MSE at the untouched baseline (ungated it rose to ~911).
+    let (rd, _t) = morphcore::realdata::run_realdata_suite(0x5EED_7EA1);
+    let sun = rd.iter().find(|r| r.name == "3-sunspots-lag8").unwrap();
+    let sun_mc = sun.results.iter().find(|m| m.model == "morphcore").unwrap().mse;
+    assert!(sun_mc <= 760.0, "sunspots morphcore MSE {sun_mc:.1} (must not regress)");
+
+    // 5. BasisId::Sin is a plain u8 variant: Graph layout and snapshot magic are unchanged.
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+}

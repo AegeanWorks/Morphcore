@@ -228,6 +228,7 @@ fn format_node_inner(graph: &Graph, idx: usize, schema: &FeatureSchema, depth: u
         BasisId::Abs => format!("|{w0:+.3}*{p0} {b:+.3}|"),
         BasisId::TanhLut => format!("tanh({w0:+.3}*{p0} {b:+.3})"),
         BasisId::Threshold => format!("if ({w0:+.3}*{p0} {b:+.3}) >= 0 then 1 else 0"),
+        BasisId::Sin => format!("sin({w0:+.3}*{p0} {b:+.3})"),
     }
 }
 
@@ -253,6 +254,7 @@ pub fn format_motif_formula(motif: &SkillMotif, schema: &FeatureSchema) -> Strin
             BasisId::Abs => format!("|{w0:+.3}*{p0} {b:+.3}|"),
             BasisId::TanhLut => format!("tanh({w0:+.3}*{p0} {b:+.3})"),
             BasisId::Threshold => format!("if ({w0:+.3}*{p0} {b:+.3}) >= 0 then 1 else 0"),
+            BasisId::Sin => format!("sin({w0:+.3}*{p0} {b:+.3})"),
         }
     };
     let s0 = fmt_mn(&motif.nodes[0], None);

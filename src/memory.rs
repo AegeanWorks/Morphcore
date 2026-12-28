@@ -268,6 +268,7 @@ fn eval_motif_output(motif: &SkillMotif, x: &[f32; D], z: &[f32; LATENT_DIM]) ->
                     0.0
                 }
             }
+            BasisId::Sin => (mn.w[0] * v[0] + b).sin(),
         };
         local_out[k] = if raw.is_finite() {
             raw.clamp(-B_CLAMP, B_CLAMP)

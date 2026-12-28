@@ -97,7 +97,7 @@ with connect(recurrent=True) as mc:
 
 MorphCore is an L1-cache-resident (**~21.1 KB** live state, `<= 24 KB`) compositional feature DAG with internal gated recurrent working memory and shared-trunk multi-output heads (`K <= 4`) combining:
 - **Online Welford Input/Target Normalization** (`OnlineScaler`) so arbitrary unscaled streams stay bounded.
-- **Paired Linear Backbone + Sparse Top-K Plastic Specialists** (`Linear`, `Abs`, `TanhLut`, `Product`, `Threshold` up to depth-2 DAG).
+- **Paired Linear Backbone + Sparse Top-K Plastic Specialists** (`Linear`, `Abs`, `TanhLut`, `Product`, `Threshold`, `Sin` up to depth-2 DAG).
 - **Jacobi Reverse-Topological Autostep** (`f64` traces + exact `f64::exp()`, `f32` weights, NaN/Inf firewall).
 - **Two-Stage Plasticity Hierarchy**: fast synaptic deconsolidation on abrupt CUSUM shifts + transactional structural mutation (`Box<Graph>` snapshot, ridge residual-projection init, leak-free held-out + probe-ring eval, ≥ 8% structural gain margin).
 - **Activation-Gated CBP Utility & Self-Contained Skill Bank** (`MotifPort::{Raw, Local}` — zero slot aliasing, dormant specialist protection).
@@ -177,7 +177,7 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 | Family | MorphCore | StdNLMS | OnlineRLS | OnlineMLP | Floor | Win% | RecTicks |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `1-linear-mixture` | **0.0064** | 0.0085 | 0.0081 | 0.0684 | 0.7449 | 33% | — |
-| `2-nonlinear-mixture` | **0.0381** | 0.1228 | 0.1131 | 0.1193 | 0.2020 | 67% | — |
+| `2-nonlinear-mixture` | **0.0359** | 0.1228 | 0.1131 | 0.1193 | 0.2020 | 100% | — |
 | `3-scale-shift` | **225182.7** | 1494019.7 | 364960.7 | 254887.4 | 1007615.0 | 67% | — |
 | `4-heavy-tail` | 0.4776 | 0.4926 | **0.4648** | 0.5185 | 1.5792 | 33% | — |
 | `5-label-noise` | 1.1330 | 1.0594 | **1.0084** | 1.0915 | 1.9082 | 0% | — |
@@ -188,7 +188,7 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 | `10-gradual-drift` | **0.0751** | 0.1247 | 0.7139 | 0.2243 | 0.9801 | 100% | 19.0 |
 | `11-periodic-switch` | 0.8497 | **0.6797** | 0.6936 | 0.6929 | 1.0560 | 0% | 16.3 |
 
-*Suite total `16.54 ms` (single core; `7.49 ms` on `--workers 4`), `state=21280 B`, `tasks=33 wins=13 mean_ratio=0.967 worst_decile_ratio=1.427 recovery=27.0 ticks`. MorphCore clearly wins the nonlinear-mixture, scale-shift, abrupt-flip and gradual-drift families, but loses label-noise, missingness, lags and periodic-switch to RLS/NLMS — the M0 scoreboard M1-M5 target.*
+*Suite total ~`16 ms` (single core; ~`7.5 ms` on `--workers 4`), `state=21280 B`, `tasks=33 wins=14 mean_ratio=0.961 worst_decile_ratio=1.427 recovery=27.0 ticks`. MorphCore clearly wins the nonlinear-mixture, scale-shift, abrupt-flip and gradual-drift families, but loses label-noise, missingness, lags and periodic-switch to RLS/NLMS — the M0 scoreboard M1-M5 target.*
 
 **Diagnostics for M3 (measured, reverted):**
 - Real Stage-1 resets across the 33 stress tasks: `lags 8`, `label-noise 3`, `missingness 2`, `abrupt-flip 3`, `gradual-drift 2`, `heavy-tail 1` (19 total); `linear`, `nonlinear`, `scale-shift`, `collinear`, `periodic-switch` 0. Pinning `cooldown` high (suppressing all resets and mutations) improves noisy families (`label-noise 1.1330 → 1.0753`, `missingness 0.4074 → 0.3142`, `lags 0.0034 → 0.0029`, `periodic-switch 0.8497 → 0.7825`, `gradual-drift 0.0751 → 0.0539`) but hurts `linear` (`0.0064 → 0.0099`), `nonlinear` (`0.0381 → 0.1306`) and `abrupt-flip` (`0.0997 → 0.2123`), dropping wins `13 → 8`.
@@ -215,6 +215,16 @@ Purely wrapper-level (`+0 B` in `Graph`, `21,280 B`, snapshot magic `MCRP0009`);
 | synthetic random-walk series `--lags 4` (500 rows) | 1.4965 | **0.0121** (`--diff`) |
 
 *Honest scope: `--log-target` is beneficial on heavy-tailed targets but not universal (`sunspots` `--lags 8` 704.39 → 746.83, `diabetes --raw-dim 10` 3926.9 → 4550.6); it is opt-in, not auto-selected. The serve typed schema covers cyclic timestamps, categorical hashing and missingness indicators; the `stream` CLI remains numeric CSV (use `--raw-dim` for wider inputs).*
+
+### 🌊 Sin Basis & Frequency-Consistency Gate (`P11 M2`, `+0 B`, `BasisId::Sin = 5`)
+
+The 5-basis set (`Linear, Abs, TanhLut, Product, Threshold`) could not represent periodic residuals such as `sin(2·x)`. Added `BasisId::Sin`: a unit-amplitude sinusoid `sin(w0·v0 + b)` over the unclamped argument (learned frequency `w0` and phase `b`, derivative `(cos, 0, cos)`), summed like every other basis. It stays a `u8` enum variant, so `Graph` layout (`21,280 B`), snapshot magic (`MCRP0009`) and hot-path cost are unchanged.
+- **Initialisation:** grid frequency search `w0 ∈ {0.5, 1.0, 1.5, 2.0, 2.5, 3.0}` maximizing residual projection amplitude `sqrt(S² + C²)` with phase `atan2(C, S)`, in all three ridge-init paths (`spawn_feature_with_residuals`, `ridge_init_node`, `ridge_init_node_for_head`). Rendered as `sin(w0*x b)` in `inspect`/motif formulas and evaluated in `memory::eval_motif_output`.
+- **Evolver candidate (scalar: index 5, recurrent: index 7):** proposes a `Sin` feature on the top residual raw feature once per feature (`find_raw_sin` dedupe), **gated by `sin_frequency_consistent`** — the best grid frequency on the first and second halves of the cached train window must agree. This rejects transient-arc proposals where two halves disagree.
+- **Measured before/after (release):**
+  - `stress 2-nonlinear-mixture`: `0.0381 → 0.0359` (win rate `67% → 100%`, seed 0: `TanhLut(f1) 0.0376 → Sin(f1) 0.0309`); stress totals `wins 13 → 14`, `mean_ratio 0.967 → 0.961`; every other stress family unchanged (`11-periodic-switch` stays `0.8497`).
+  - `bench`, `fsm`, `plan`, `realdata`, `train` metric rows: **bit-identical** to before; `memory` `2-velocity` `0.0440 → 0.0430` and `3-delayed-cue` `1.3320 → 1.2905` improved; `telemetry 1-drift-sensor-missing` `0.7361 → 0.7211` improved.
+  - **Why the gate matters (ungated probe):** without frequency consistency the evolver accepted a `Sin(f1)` node on `sunspots-lag8` at t=107 (held-out `0.1122 → 0.0383`) that later inflated MSE `752.6 → 911.3` (+21%) and `11-periodic-switch` `0.8497 → 0.8756`; a plain stricter acceptance margin (`0.5 × base_held`) did not reject it (the accept had a 66% local gain). The consistency gate rejects exactly those transient-arc proposals.
 
 ### 📏 Calibrated Uncertainty Intervals (`P11 M5`, `+8 B`, snapshot `MCRP0009`)
 

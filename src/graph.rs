@@ -18,6 +18,8 @@ pub enum BasisId {
     TanhLut = 2,
     Product = 3,
     Threshold = 4,
+    /// Unit-amplitude sinusoid `sin(w0 * v0 + b)` on port 0 (learned frequency/phase).
+    Sin = 5,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

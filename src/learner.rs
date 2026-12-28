@@ -43,6 +43,17 @@ impl Graph {
                     0.0
                 }
             }
+            // Unit-amplitude sinusoid over the unclamped argument so frequencies
+            // `w0 > 1` do not flatten when `|w0 * v0| > B_CLAMP`; `sin` itself is
+            // bounded, so the final clamp is a no-op for finite arguments.
+            BasisId::Sin => {
+                let arg = w[0] * v0 + b;
+                if arg.is_finite() {
+                    arg.sin()
+                } else {
+                    0.0
+                }
+            }
         };
         if raw.is_finite() {
             raw.clamp(-B_CLAMP, B_CLAMP)
@@ -75,6 +86,11 @@ impl Graph {
             }
             BasisId::Product => (s1, s0, 1.0),
             BasisId::Threshold => (0.0, 0.0, 0.0), // non-trainable split point
+            BasisId::Sin => {
+                let arg = w[0] * v0 + b;
+                let c = if arg.is_finite() { arg.cos() } else { 0.0 };
+                (c, 0.0, c) // d/ds0 and d/db both cos(arg)
+            }
         }
     }
 

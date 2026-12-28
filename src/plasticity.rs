@@ -27,6 +27,37 @@ pub fn ring_is_episode_start(graph: &Graph, k: usize) -> bool {
 
 /// Spawn a new compositional or nonlinear feature node with 1-step ridge
 /// residual-projection initialization over `ring`'s training slice.
+/// Coarse frequency/phase fit for a unit-amplitude `sin(w*v + b)` node: pick the grid
+/// frequency whose residual projection has the largest amplitude `sqrt(S^2 + C^2)`
+/// (`S = Σ r·sin(w·v)`, `C = Σ r·cos(w·v)`), and set the phase to `atan2(C, S)` so the
+/// sinusoid aligns with the residual.
+fn fit_sin_params(v: &[f64], r: &[f64]) -> (f32, f32) {
+    const FREQS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
+    let n = v.len().min(r.len());
+    if n == 0 {
+        return (1.0, 0.0);
+    }
+    let mut best_w = 1.0f64;
+    let mut best_b = 0.0f64;
+    let mut best_energy = -1.0f64;
+    for &w in &FREQS {
+        let mut s = 0.0f64;
+        let mut c = 0.0f64;
+        for k in 0..n {
+            let arg = w * v[k];
+            s += arg.sin() * r[k];
+            c += arg.cos() * r[k];
+        }
+        let energy = s * s + c * c;
+        if energy > best_energy {
+            best_energy = energy;
+            best_w = w;
+            best_b = c.atan2(s);
+        }
+    }
+    (best_w as f32, best_b as f32)
+}
+
 pub fn spawn_feature(
     graph: &mut Graph,
     basis: BasisId,
@@ -77,6 +108,7 @@ pub fn spawn_feature_for_head(
             BasisId::Abs | BasisId::TanhLut => [1.0, 0.0, 0.0],
             BasisId::Linear => [0.25, 0.25, 0.0],
             BasisId::Threshold => [1.0, 0.0, 0.0],
+            BasisId::Sin => [1.0, 0.0, 0.0],
         };
     }
 
@@ -128,6 +160,7 @@ pub fn spawn_feature_with_residuals(
             BasisId::Abs | BasisId::TanhLut => [1.0, 0.0, 0.0],
             BasisId::Linear => [0.25, 0.25, 0.0],
             BasisId::Threshold => [1.0, 0.0, 0.0],
+            BasisId::Sin => [1.0, 0.0, 0.0],
         };
     }
 
@@ -135,6 +168,9 @@ pub fn spawn_feature_with_residuals(
     let mut den = [RIDGE_LAMBDA as f64; FANIN + 1];
     let mut sum_act_r = 0.0f64;
     let mut sum_act2 = RIDGE_LAMBDA as f64;
+    let mut sin_v = [0.0f64; 16];
+    let mut sin_r = [0.0f64; 16];
+    let mut sin_n = 0usize;
     let n_samples = xs.len().min(rs.len()).min(zs.len());
 
     for k in 0..n_samples {
@@ -183,6 +219,13 @@ pub fn spawn_feature_with_residuals(
                 num[0] += v0;
                 den[0] += 1.0;
             }
+            BasisId::Sin => {
+                if sin_n < 16 {
+                    sin_v[sin_n] = v0;
+                    sin_r[sin_n] = r;
+                    sin_n += 1;
+                }
+            }
         }
     }
 
@@ -210,6 +253,12 @@ pub fn spawn_feature_with_residuals(
             n.w[0] = 1.0;
             n.w[1] = 0.0;
             n.w[2] = (-mean_v0).clamp(-W_MAX, W_MAX);
+        }
+        BasisId::Sin => {
+            let (w, b) = fit_sin_params(&sin_v[..sin_n], &sin_r[..sin_n]);
+            n.w[0] = w.clamp(-W_MAX, W_MAX);
+            n.w[1] = 0.0;
+            n.w[2] = b.clamp(-W_MAX, W_MAX);
         }
     }
     Some(idx)
@@ -244,6 +293,9 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
     let mut den = [RIDGE_LAMBDA as f64; FANIN + 1];
     let mut sum_act_r = 0.0f64;
     let mut sum_act2 = RIDGE_LAMBDA as f64;
+    let mut sin_v = [0.0f64; 16];
+    let mut sin_r = [0.0f64; 16];
+    let mut sin_n = 0usize;
 
     for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
@@ -293,6 +345,13 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
                 num[0] += v0;
                 den[0] += 1.0;
             }
+            BasisId::Sin => {
+                if sin_n < 16 {
+                    sin_v[sin_n] = v0;
+                    sin_r[sin_n] = r;
+                    sin_n += 1;
+                }
+            }
         }
         if graph.z_enabled {
             graph.step_latent_eval(&s.x);
@@ -328,6 +387,12 @@ pub fn ridge_init_node(graph: &mut Graph, idx: usize) {
             n.w[0] = 1.0;
             n.w[1] = 0.0;
             n.w[2] = (-mean_v0).clamp(-W_MAX, W_MAX);
+        }
+        BasisId::Sin => {
+            let (w, b) = fit_sin_params(&sin_v[..sin_n], &sin_r[..sin_n]);
+            n.w[0] = w.clamp(-W_MAX, W_MAX);
+            n.w[1] = 0.0;
+            n.w[2] = b.clamp(-W_MAX, W_MAX);
         }
     }
 }
@@ -370,6 +435,9 @@ pub fn ridge_init_node_for_head(graph: &mut Graph, idx: usize, target_head: usiz
     let mut v1s = [0.0f64; 16];
     let mut res_all = [[0.0f64; MAX_HEADS]; 16];
     let mut n_samp = 0usize;
+    let mut sin_v = [0.0f64; 16];
+    let mut sin_r = [0.0f64; 16];
+    let mut sin_n = 0usize;
 
     for k in start..train_len {
         let s = graph.ring[ring_sample_at(graph, k)];
@@ -428,6 +496,13 @@ pub fn ridge_init_node_for_head(graph: &mut Graph, idx: usize, target_head: usiz
                 num[0] += v0;
                 den[0] += 1.0;
             }
+            BasisId::Sin => {
+                if sin_n < 16 {
+                    sin_v[sin_n] = v0;
+                    sin_r[sin_n] = r;
+                    sin_n += 1;
+                }
+            }
         }
         if graph.z_enabled {
             graph.step_latent_eval(&s.x);
@@ -463,6 +538,12 @@ pub fn ridge_init_node_for_head(graph: &mut Graph, idx: usize, target_head: usiz
                 n.w[1] = 0.0;
                 n.w[2] = (-mean_v0).clamp(-W_MAX, W_MAX);
             }
+            BasisId::Sin => {
+                let (w, b) = fit_sin_params(&sin_v[..sin_n], &sin_r[..sin_n]);
+                n.w[0] = w.clamp(-W_MAX, W_MAX);
+                n.w[1] = 0.0;
+                n.w[2] = b.clamp(-W_MAX, W_MAX);
+            }
         }
     }
 
@@ -493,6 +574,7 @@ pub fn ridge_init_node_for_head(graph: &mut Graph, idx: usize, target_head: usiz
                     0.0
                 }
             }
+            BasisId::Sin => ((w[0] as f64) * v0s[m] + (w[2] as f64)).sin(),
         };
         acts[m] = act;
         mean_act += act;
