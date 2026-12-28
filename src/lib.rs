@@ -48,6 +48,10 @@ pub const RLS_REOPEN_RATIO: f64 = 3.0;
 pub const RLS_REOPEN_P_ADD: f64 = 0.5;
 /// Readout-weight decay on a strong-shift reopen (old regime is stale, re-learn fast).
 pub const RLS_REOPEN_W_SCALE: f64 = 0.2;
+/// Target empirical coverage for the calibrated prediction interval (`y_hat ± half_width`).
+pub const UNC_TARGET_COVERAGE: f32 = 0.8;
+/// Initial uncertainty quantile multiplier before calibration observations arrive.
+pub const UNC_Q_INIT: f32 = 1.0;
 pub const MAX_HEADS: usize = 4;
 pub const EXTRA_HEADS: usize = MAX_HEADS - 1;
 pub const LATENT_DIM: usize = 4;

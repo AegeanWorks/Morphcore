@@ -121,10 +121,10 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 | Telemetry Task | Metric | **`morphcore`** | Best normalized linear | `Alt` |
 | :--- | :---: | :---: | :---: | :---: |
 | `1-drift-sensor-missing` (4% missing, 2% spikes, drift, regime shift) | MSE | **0.7361** | 0.8224 | 1.0831 (`flat-moe`) |
-| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `21,272 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `42,544 B`) |
+| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `21,280 B` K=2 graph) | MSE | **0.5926** | 1.2135 (2× linear) | 0.4680 (2× scalar `Graph`, `42,560 B`) |
 | `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **4.1061** | 4.4974 (AR(4)) | 6.2020 (persistence) |
 
-*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `21,272 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`42,544 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
+*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `21,280 B` graph; two independent scalar graphs reach lower MSE (`0.4680`) at twice the state (`42,560 B`), so the shared trunk trades some accuracy for 44% smaller memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
 ### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets / 4 tasks, ~6 ms)
 
@@ -139,13 +139,13 @@ Protocol: every model predicts then updates online on every row, but MSE is scor
 
 **Honest verdict:** MorphCore beats both normalized linear baselines and the mean floor on `diabetes-8`, but loses to online RLS/MLP there; the opt-in wide encoder on all 10 columns beats both the 8-wide task (3728.9 vs 3986.6) and wide NLMS (3983.2) but still loses to wide RLS (3408.4). A scalar-only stricter mutation gate (`base_held * 0.90` vs `0.92`; multi-head graphs keep `0.92` so `plan` rewiring is untouched) rejects one spurious wide-encoder mutation (`4 → 1`) with `+0 B` state, no hot-path change, and `bench`/`world`/`fsm`/`plan`/`telemetry` MSEs bit-identical; `train` mutations `74 → 72`. On both lagged time series it loses to NLMS/RLS/MLP and even to the persistence floor (the 3 sunspots mutations are mostly spurious and are later recycled). Root causes measured on the streams: (a) hard CUSUM forgetting fires on mild sustained drift — `co2-lag4` wipes at 4 ticks (`|r|` 0.45–0.86) and `sunspots-lag8` at 2 ticks (`|r|` 0.87, 1.21), resetting the linear weights to 5%; (b) blocking mutations cuts `sunspots-lag8` MSE from 752.6 to 666.3, confirming the remaining gap is mutation gating. This is exactly the evidence the plan required before investing in a wider input encoder: the 8-D core is not the bottleneck on ≤8-feature real data — the online linear/robust learner and mutation gating are.
 
-### 🧬 Wide Raw-Input Encoder (`P8`, opt-in for >8 raw features, `21,272 B`)
+### 🧬 Wide Raw-Input Encoder (`P8`, opt-in for >8 raw features, `21,280 B`)
 
 Hard-coded `D = 8` input width was lifted for real schemas without touching any 8-wide benchmark:
 - **Boundary hardening (M1):** `MAX_RAW_IN = 32`; `stream`/`serve`/`chat` reject wider inputs with explicit `Why/Fix` errors instead of silently truncating (stream exits 2; `parse_row_into` counts true CSV columns into a 36-float stack buffer).
 - **Real-data validation (M2):** `morphcore realdata` runs four tasks over three vendored public datasets against zero-dep baselines (`std-nlms`, `std-reset-nlms`, `online-rls`, `online-mlp`, floor) with a 20% burn-in, including `4-diabetes-10-wide` for the wide encoder. Results above: MorphCore wins `diabetes-8` over both NLMS baselines and the mean floor but loses to RLS/MLP; on `co2-lag4` and `sunspots-lag8` it loses to NLMS/RLS/MLP and persistence. Tested learner tweaks (higher `G_MAX`, backbone alpha floor, softer/disabled/rolled-back CUSUM reset, adaptive clip, detector EMA, delayed mutations) all regressed synthetic suites and were reverted — the 8-D learner's robustness trade-off stands, and the encoder was scoped as **input capacity** rather than an accuracy fix. A follow-up graded CUSUM reset (scale weights by 0.5 instead of 0.05 when the normalized residual is `< 1.5`) improved `co2-lag4` (0.2895 → 0.2498) and `sunspots-lag8` (752.6 → 523.2), but regressed `bench` `6-long-horizon-20` (0.4644 → 0.4822), `5-revisit-transfer` (0.2115 → 0.2220), `train` `8-math-modular-parity` (0.3998 → 0.7817), `world` post-intervention (0.0301 → 0.0480) and `telemetry` task 3 (4.1061 → 4.1318), so it was reverted as well. Two further state-free gates were tested and reverted: a soft wipe only when pre-update `global_err_ema < 0.12` and `|r| < 1.0` improved `co2-lag4` (0.2498) but regressed `telemetry` task 1 (0.7361 → 0.7614), task 3 (4.1061 → 4.1318) and `train` (`4-algebraic-invariant` 0.0512 → 0.3244); retaining pre-reset error statistics instead of re-basing to `0.25/0.15` moved `bench` `6-long-horizon-20` slightly (0.4644 → 0.4632) but regressed `telemetry` task 3 (4.1061 → 4.5111), `memory` task 4 (0.0039 → 0.0897) and `train` `6-math-polynomial` (0.1818 → 0.7146). Analysis of all reset events shows the promotion clause fires on `|r|` 0.45–1.21 in real data while genuine synthetic shifts also include `|r|` 0.75–0.90, so no stateless residual/EMA threshold separates them; the gap is left documented rather than traded against synthetic robustness.
 - **Wide encoder (M3):** `Graph::new_raw(seed, raw_dim)` (9..=32) stores per-column Welford stats and EWMA relevance moments, selects the top `D = 8` raw columns by `|corr(raw_i, y)|` once at 24 observations (before any structural mutation is allowed), resets the backbone/ring on mapping change, and exposes `predict_raw`/`update_raw`. Inactive when `raw_dim <= D` (all existing suites verified bit-identical, `0.0000` MSE diff).
-- **Exposed via:** `stream --raw-dim K` (CSV with `K` features + targets; `--lags`/`--head-dim > 1` rejected), `inspect` text/JSON (`raw_dim`, `raw_encoder_active`, `raw_selected`, `raw_sel`). Snapshot magic `MCRP0008`; `size_of::<Graph>() = 21,272 B` (3,304 B under the 24 KB L1 cap).
+- **Exposed via:** `stream --raw-dim K` (CSV with `K` features + targets; `--lags`/`--head-dim > 1` rejected), `inspect` text/JSON (`raw_dim`, `raw_encoder_active`, `raw_selected`, `raw_sel`). Snapshot magic `MCRP0009`; `size_of::<Graph>() = 21,280 B` (3,296 B under the 24 KB L1 cap).
 
 | Wide encoder probe (12 raw features, only cols 9 & 11 informative) | Value |
 | :--- | :---: |
@@ -154,10 +154,10 @@ Hard-coded `D = 8` input width was lifted for real schemas without touching any 
 | `stream --raw-dim 12` on 13-col CSV (200 rows) | `rows=200 mse=0.324` (includes 24-obs warmup); reload second pass `mse=0.00009` |
 | Default graph on 13-col CSV / `--lags` / `--head-dim 2` | exit 2 with clear Why/Fix errors |
 
-### 🎯 Mixed Ridge-RLS Readout (`P10`, opt-in scalar head, `21,272 B`)
+### 🎯 Mixed Ridge-RLS Readout (`P10`, opt-in scalar head, `21,280 B`)
 
 The real-data gap was traced to the online learner rather than input width; `Graph::new_rls(seed)` adds an opt-in mixed ridge-RLS readout (`f64`, λ = 0.99, P₀ = I, residual clipped ±8, adaptive outlier skip) over `D = 8` normalized inputs + top-4 selected node activations + bias (`RLS_DIM = 13`, `+1,464 B`: `w[13]` + symmetric `P[13][13]`). It replaces the scalar readout only; the DAG backbone still trains with Autostep, structural mutations are disabled while enabled, and when the flag is off (`default`) `predict`/`update` bit-identically use the legacy path. On a strong-surprise CUSUM trigger (`global_surprise > 3.0 × global_err_ema.max(0.05)`) the readout re-opens: covariance diagonal `P[i][i] += 0.5` (keeps `P` SPD) and weights `w *= 0.2`; mild/seasonal drift leaves the mapping intact (`RLS_REOPEN_RATIO/ADD/W_SCALE` in `lib.rs`).
-- **Exposed via:** `Graph::new_rls`, `stream --rls`, `stress --rls`, `realdata` tasks `5-diabetes-8-rls` / `6-co2-lag4-rls` / `7-sunspots-lag8-rls`, `inspect` (`rls_enabled`, text line), `explain_prediction` synthetic RLS contribution. Snapshot magic `MCRP0008`; `size_of::<Graph>() = 21,272 B` (`3,304 B` under the 24 KB L1 cap; `2 × Graph = 42,544 B`).
+- **Exposed via:** `Graph::new_rls`, `stream --rls`, `stress --rls`, `realdata` tasks `5-diabetes-8-rls` / `6-co2-lag4-rls` / `7-sunspots-lag8-rls`, `inspect` (`rls_enabled`, text line), `explain_prediction` synthetic RLS contribution. Snapshot magic `MCRP0009`; `size_of::<Graph>() = 21,280 B` (`3,296 B` under the 24 KB L1 cap; `2 × Graph = 42,560 B`).
 - **Pre-flight probe (λ sweep, 8 inputs + 3 activations):** λ=1.0/0.995/0.99 gave `diabetes-8` `3515 / 3416 / 3429`, `co2-lag4` `0.259 / 0.210 / 0.209`, `sunspots-lag8` `436 / 391 / 367` — beating plain `online-rls` on all three real tasks at λ ≤ 0.995. A robust adaptive gate skips RLS updates when `|residual| > 3 × running |residual| EMA` (`rls_err_ema`, `+8 B`); on synthetic `bench` the gated head now matches or beats the plain graph on `4-nested-drift` and `7-stationary-spikes` (e.g. seed 0 spikes `2.313 → 2.142`) while slightly trailing on some regime-shift scenarios, so it stays **opt-in** (not the default).
 
 | `realdata` task | MorphCore | **MorphCore+RLS** | OnlineRLS |
@@ -188,7 +188,7 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 | `10-gradual-drift` | **0.0751** | 0.1247 | 0.7139 | 0.2243 | 0.9801 | 100% | 19.0 |
 | `11-periodic-switch` | 0.8497 | **0.6797** | 0.6936 | 0.6929 | 1.0560 | 0% | 16.3 |
 
-*Suite total `16.54 ms` (single core; `7.49 ms` on `--workers 4`), `state=21272 B`, `tasks=33 wins=13 mean_ratio=0.967 worst_decile_ratio=1.427 recovery=27.0 ticks`. MorphCore clearly wins the nonlinear-mixture, scale-shift, abrupt-flip and gradual-drift families, but loses label-noise, missingness, lags and periodic-switch to RLS/NLMS — the M0 scoreboard M1-M5 target.*
+*Suite total `16.54 ms` (single core; `7.49 ms` on `--workers 4`), `state=21280 B`, `tasks=33 wins=13 mean_ratio=0.967 worst_decile_ratio=1.427 recovery=27.0 ticks`. MorphCore clearly wins the nonlinear-mixture, scale-shift, abrupt-flip and gradual-drift families, but loses label-noise, missingness, lags and periodic-switch to RLS/NLMS — the M0 scoreboard M1-M5 target.*
 
 **Diagnostics for M3 (measured, reverted):**
 - Real Stage-1 resets across the 33 stress tasks: `lags 8`, `label-noise 3`, `missingness 2`, `abrupt-flip 3`, `gradual-drift 2`, `heavy-tail 1` (19 total); `linear`, `nonlinear`, `scale-shift`, `collinear`, `periodic-switch` 0. Pinning `cooldown` high (suppressing all resets and mutations) improves noisy families (`label-noise 1.1330 → 1.0753`, `missingness 0.4074 → 0.3142`, `lags 0.0034 → 0.0029`, `periodic-switch 0.8497 → 0.7825`, `gradual-drift 0.0751 → 0.0539`) but hurts `linear` (`0.0064 → 0.0099`), `nonlinear` (`0.0381 → 0.1306`) and `abrupt-flip` (`0.0997 → 0.2123`), dropping wins `13 → 8`.
@@ -197,7 +197,7 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 
 ### 🧾 Input Adaptation Wrapper (`P11 M1`, `stream --log-target` / `--diff`, `serve` typed schema, `+0 B` Graph)
 
-Purely wrapper-level (`+0 B` in `Graph`, `21,272 B`, snapshot magic `MCRP0008`); with no flags/typed schema the stream and serve paths are bit-identical to the legacy numeric path (asserted in `p11_m1_stream_wrapper_transforms_and_parity` and `p11_m1_serve_typed_schema_and_sidecar`).
+Purely wrapper-level (`+0 B` in `Graph`, `21,280 B`, snapshot magic `MCRP0009`); with no flags/typed schema the stream and serve paths are bit-identical to the legacy numeric path (asserted in `p11_m1_stream_wrapper_transforms_and_parity` and `p11_m1_serve_typed_schema_and_sidecar`).
 - `--log-target`: signed log1p target transform `sign(y) * ln(1 + |y|)` with exact inverse `sign(z) * (exp(min(|z|, 20)) - 1)`; MSE is reported back on the original scale. Applies to scalar, multi-head and wide-raw targets.
 - `--diff` (requires `--lags <1..=8>`): first-differences the univariate series in the (transformed) value space, predicts `d_t = v_t - v_{t-1}` and reconstructs `y_hat = v_{t-1} + d_hat` before scoring (no `y_t` leakage; the first observation has no target). Composes with `--log-target`. `--diff` without `--lags` exits `2` with a `Why:`/`Fix:` message.
 - **`serve` typed schema** (`{"op":"schema","fields":[...]}` in [typed_input.rs](src/typed_input.rs), persisted in the `<snap>.schema` sidecar as `@type` lines): pack named fields into the fixed `D = 8` slots. `num` = 1 slot; `cyclic` (with `period`) = 2 slots (`<name>_sin`, `<name>_cos`, `sin/cos(2π·v/period)`); `cat` = 1 slot (stable FNV-1a hash in `[-1, 1]`); `"indicator":true` reserves one trailing `<name>_missing` slot (`1.0` when `null`/omitted, `0.0` present; missing values stay mean-imputed). `predict`, `teach`, `teach_batch` route `features` maps through the encoder; over-allocating past 8 slots returns an `ok:false` error and leaves the active schema unchanged; `{"op":"schema","reset":true}` clears the layout. Legacy `bind` + numeric `features`/`x` sessions are unchanged.
@@ -210,6 +210,13 @@ Purely wrapper-level (`+0 B` in `Graph`, `21,272 B`, snapshot magic `MCRP0008`);
 | synthetic random-walk series `--lags 4` (500 rows) | 1.4965 | **0.0121** (`--diff`) |
 
 *Honest scope: `--log-target` is beneficial on heavy-tailed targets but not universal (`sunspots` `--lags 8` 704.39 → 746.83, `diabetes --raw-dim 10` 3926.9 → 4550.6); it is opt-in, not auto-selected. The serve typed schema covers cyclic timestamps, categorical hashing and missingness indicators; the `stream` CLI remains numeric CSV (use `--raw-dim` for wider inputs).*
+
+### 📏 Calibrated Uncertainty Intervals (`P11 M5`, `+8 B`, snapshot `MCRP0009`)
+
+The existing `uncertainty` scalar is an epistemic heuristic (`mean_err.sqrt() + immat + radial/centroid OOD`) and is over-conservative as an interval width. `Graph` now tracks an online quantile multiplier `unc_q: f32` (+ `unc_n: u32`, `+8 B`; `size_of::<Graph>() = 21,280 B`, `3,296 B` under the 24 KiB cap) updated per call by a Robbins-Monro rule on `|e_norm| <= unc_q * unc`: covered observations shrink it (`t = 0.8 - 1`), misses grow it (`t = 0.8`), annealing `lr = max(0.01, 1/(8 + n))`, clamped to `[0.1, 20]`. It observes the pre-update `forward` + residual in `learn_normalized` (default scalar and wide path), `update_multi` (RMS across heads), and pre-update for the RLS readout (`Predictor::update` / `update_raw`). Prediction and all MSE scores are untouched (calibration only reads `fwd`/residual).
+- **API:** `Graph::observe_calibration(unc, abs_err_norm)`, `Graph::interval_half_width(unc) -> f32` (original target units: `unc_q · unc · std_y`), `Graph::predict_with_interval(x) -> (y_hat, half_width)` targeting `UNC_TARGET_COVERAGE = 0.8`. `serve` `predict` replies include `"half_width_80"`; `inspect` text prints `Uncertainty Calibration: q=… (target 80% interval coverage, n=…)` and JSON includes `"unc_q"`.
+- **Measured (`p11_m5_uncertainty_calibrates_to_target_coverage`):** on a 1500-sample noisy linear stream, raw uncalibrated widths (`q = 1`) over-cover while calibrated coverage in the late window (t ≥ 1100) is `0.800` against the `0.80` target; `unc_q` converges `1.0 → ~0.53`, shrinking mean half-width below `std_y`. RLS graphs calibrate on the same schedule (`unc_n` advances, `unc_q < 1`).
+- **All suites unchanged:** `bench`, `train`, `world`, `fsm`, `memory`, `plan`, `telemetry`, `realdata`, `stress` metric outputs are bit-identical to before P11 M5.
 
 ### 🧪 Telemetry Mutation Robustness (`P7`)
 
@@ -236,7 +243,7 @@ Seed-averaged swarm evaluation exposed two feature-discovery weaknesses on noisy
 | Phase1 MSE | 0.0139 | **0.0003** |
 | Post-Flip MSE | 0.0089 | **0.0011** |
 | Linear / Zero-Action MPC Post-Flip MSE | 16.0000 | 16.0000 |
-| World-model live state | 42,544 B (`2 × Graph`) | **21,272 B** (`1 × Graph`) |
+| World-model live state | 42,560 B (`2 × Graph`) | **21,280 B** (`1 × Graph`) |
 | Multi-Environment Causal Invariance | 0.0301 | 0.0301 |
 
 ### 🛡️ Physics World-Model Seed Robustness (`P6`)
@@ -275,7 +282,7 @@ Swarm evaluation exposed seed-dependent failures in shifting-physics control (16
 ### 🧩 Episodic Memory Correctness & Multi-Seed Robustness (`Pillar #5`)
 
 Two general fixes hardened recurrent working memory across seeds:
-- **Episode-boundary-aware offline rolls:** `Graph` records a 64-bit `ring_ep_start` / `probe_ep_start` mask when `reset_episode_state()` precedes a pushed sample, and all evolver rolls (`analyze_residuals`, `warmup_train_slice`, `eval_heldout_mse`, pre-train snapshots) reset persistent `z` at those boundaries. Previously offline rolls carried `z` across independent episodes, so latent feature discovery and the held-out gate evaluated the wrong state trajectory (`+24 B` state at that time: `18,728 → 18,752 B`, snapshot `MCRP0004`; current layout `21,272 B`, snapshot `MCRP0008`).
+- **Episode-boundary-aware offline rolls:** `Graph` records a 64-bit `ring_ep_start` / `probe_ep_start` mask when `reset_episode_state()` precedes a pushed sample, and all evolver rolls (`analyze_residuals`, `warmup_train_slice`, `eval_heldout_mse`, pre-train snapshots) reset persistent `z` at those boundaries. Previously offline rolls carried `z` across independent episodes, so latent feature discovery and the held-out gate evaluated the wrong state trajectory (`+24 B` state at that time: `18,728 → 18,752 B`, snapshot `MCRP0004`; current layout `21,280 B`, snapshot `MCRP0009`).
 - **Anti-dead-gate floor (`0.03`):** gated latent registers now clamp `gate ∈ [0.03, 0.97]`, preventing the `g(1-g)` vanishing-gradient trap where a register closes permanently before discovering a temporal cue.
 
 | Multi-seed metric (cue recall `QueryMSE`, lower is better) | Before | **After** |

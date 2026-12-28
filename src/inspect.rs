@@ -396,6 +396,7 @@ pub struct BrainReport {
     pub raw_selected: bool,
     pub raw_sel: [u8; D],
     pub rls_enabled: bool,
+    pub unc_q: f32,
     pub target_name: String,
     pub nodes: Vec<NodeSummary>,
     pub skills: Vec<SkillSummary>,
@@ -473,6 +474,7 @@ pub fn narrate_graph(graph: &Graph, schema: &FeatureSchema) -> BrainReport {
         raw_selected: graph.raw_selected,
         raw_sel: graph.raw_sel,
         rls_enabled: graph.rls_enabled,
+        unc_q: graph.unc_q,
         target_name: schema.target.clone(),
         nodes,
         skills,
@@ -502,8 +504,17 @@ impl BrainReport {
             ));
         }
         if self.rls_enabled {
-            out.push_str("RLS Readout: enabled (8 inputs + 3 node activations + bias, lambda=0.99)\n");
+            out.push_str(&format!(
+                "RLS Readout: enabled (8 inputs + {} node activations + bias, lambda=0.99)\n",
+                crate::RLS_K
+            ));
         }
+        out.push_str(&format!(
+            "Uncertainty Calibration: q={:.4} (target {:.0}% interval coverage, n={})\n",
+            self.unc_q,
+            crate::UNC_TARGET_COVERAGE * 100.0,
+            self.tick
+        ));
         if self.raw_encoder_active {
             out.push_str(&format!(
                 "Raw Input Encoder: raw_dim={} -> D=8 | selected={:?} | selected_once={}\n",
@@ -534,7 +545,7 @@ impl BrainReport {
     pub fn render_json(&self) -> String {
         let mut out = String::with_capacity(512);
         out.push_str(&format!(
-            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"head_dim\":{},\"head_err_ema\":[{:.6},{:.6},{:.6}],\"raw_dim\":{},\"raw_encoder_active\":{},\"rls_enabled\":{},\"raw_selected\":{},\"raw_sel\":[{},{},{},{},{},{},{},{}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
+            "{{\"ok\":true,\"tick\":{},\"state_bytes\":{},\"active_nodes\":{},\"specialist_nodes\":{},\"max_depth\":{},\"mutations\":{},\"skill_count\":{},\"ring_len\":{},\"global_err_ema\":{:.6},\"cusum\":{:.4},\"mu_y\":{:.6},\"std_y\":{:.6},\"z_enabled\":{},\"z\":[{:.5},{:.5},{:.5},{:.5}],\"head_dim\":{},\"head_err_ema\":[{:.6},{:.6},{:.6}],\"raw_dim\":{},\"raw_encoder_active\":{},\"rls_enabled\":{},\"unc_q\":{:.6},\"raw_selected\":{},\"raw_sel\":[{},{},{},{},{},{},{},{}],\"target\":\"{}\",\"summary\":\"{}\",\"nodes\":[",
             self.tick,
             self.state_bytes,
             self.active_nodes,
@@ -559,6 +570,7 @@ impl BrainReport {
             self.raw_dim,
             self.raw_encoder_active,
             self.rls_enabled,
+            self.unc_q,
             self.raw_selected,
             self.raw_sel[0],
             self.raw_sel[1],

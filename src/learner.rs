@@ -9,7 +9,7 @@ use crate::{
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
     LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
     RLS_DIM, RLS_K, RLS_LAMBDA, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO, RLS_REOPEN_W_SCALE,
-    PREFILTER_TOP, V_CAP, V_FLOOR, W_MAX,
+    PREFILTER_TOP, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR, W_MAX,
 };
 
 /// Raw observations before the wide-input encoder performs its one-shot relevance selection.
@@ -570,6 +570,42 @@ impl Graph {
         }
     }
 
+    /// Online uncertainty quantile calibration (Robbins-Monro on `|e_norm|` vs `unc`):
+    /// adjusts `unc_q` so that `|e_norm| <= unc_q * unc` holds for approximately
+    /// `UNC_TARGET_COVERAGE` (80%) of observations. `+8 B` state, called once per update.
+    #[inline]
+    pub fn observe_calibration(&mut self, unc: f32, abs_err_norm: f32) {
+        if !unc.is_finite() || !abs_err_norm.is_finite() {
+            return;
+        }
+        let u = unc.max(1e-3);
+        let q = self.unc_q.max(1e-3);
+        let target = UNC_TARGET_COVERAGE;
+        let covered = abs_err_norm <= q * u;
+        let t = if covered { target - 1.0 } else { target };
+        let lr = (1.0 / (8.0 + self.unc_n as f32)).max(0.01);
+        self.unc_q = (q * (1.0 + lr * t)).clamp(0.1, 20.0);
+        self.unc_n = self.unc_n.saturating_add(1);
+    }
+
+    /// Calibrated half-width for a raw `uncertainty` value in original target units.
+    #[inline]
+    pub fn interval_half_width(&self, unc: f32) -> f32 {
+        let hw = self.unc_q * unc.max(0.0) * (self.scaler.std_y() as f32);
+        if hw.is_finite() {
+            hw.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// `(y_hat, half_width)` where `[y_hat - half_width, y_hat + half_width]` targets
+    /// `UNC_TARGET_COVERAGE` (~80%) empirical coverage after online calibration.
+    pub fn predict_with_interval(&self, x: &[f32; D]) -> (f32, f32) {
+        let (y_hat, unc) = self.predict_with_uncertainty(x);
+        (y_hat, self.interval_half_width(unc))
+    }
+
     /// Zero-byte epistemic uncertainty estimate `(y_hat, uncertainty >= 0.0)`.
     pub fn predict_with_uncertainty(&self, x: &[f32; D]) -> (f32, f32) {
         if self.head_dim > 1 {
@@ -1118,6 +1154,8 @@ impl Graph {
             mean_err2 += e * e;
         }
         mean_err2 /= k_heads as f64;
+        let unc_multi = self.uncertainty_from_forward(&fwd, x, &x_norm);
+        self.observe_calibration(unc_multi, mean_err2.sqrt() as f32);
 
         self.backward_and_update_multi(&fwd, &y_hat_norm, &y_norm);
         self.push_ring_multi(x_norm, y_norm);
@@ -1350,6 +1388,9 @@ impl Graph {
         let y_norm = self.scaler.normalize_y(y);
         if self.rls_enabled && self.head_dim <= 1 {
             let fwd = self.forward(&x_norm);
+            let y_hat_pre = self.rls_predict_norm(&x_norm, &fwd);
+            let unc = self.uncertainty_from_forward(&fwd, &x_obs, &x_norm);
+            self.observe_calibration(unc, (y_norm - y_hat_pre).abs());
             let phi = self.rls_phi(&x_norm, &fwd);
             self.rls_update(&phi, y_norm);
         }
@@ -1432,6 +1473,10 @@ impl Graph {
         self.seed_centroids_if_needed(x_norm);
         let fwd = self.forward(x_norm);
         let err = (y_norm - fwd.y_norm) as f64;
+        if !self.rls_enabled {
+            let unc = self.uncertainty_from_forward(&fwd, x_obs, x_norm);
+            self.observe_calibration(unc, (err as f32).abs());
+        }
         self.backward_and_update(&fwd, y_norm);
         self.push_ring(*x_norm, y_norm);
         self.scaler.observe(x_obs, y_raw);
@@ -1528,6 +1573,9 @@ impl Predictor for Graph {
         let y_norm = self.scaler.normalize_y(y);
         if self.rls_enabled && self.head_dim <= 1 {
             let fwd = self.forward(&x_norm);
+            let y_hat_pre = self.rls_predict_norm(&x_norm, &fwd);
+            let unc = self.uncertainty_from_forward(&fwd, x, &x_norm);
+            self.observe_calibration(unc, (y_norm - y_hat_pre).abs());
             let phi = self.rls_phi(&x_norm, &fwd);
             self.rls_update(&phi, y_norm);
         }

@@ -1406,7 +1406,7 @@ fn m1_recurrent_gated_state_bounds_rollback_inspect_and_snapshot_v2() {
     v1_bytes[0..8].copy_from_slice(b"MCRP0001");
     std::fs::write(&bad, &v1_bytes).unwrap();
     let err = load_snapshot(&bad).unwrap_err();
-    assert!(err.contains("MCRP0008"), "Expected v8 magic error, got: {err}");
+    assert!(err.contains("MCRP0009"), "Expected v9 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&bad);
@@ -1609,7 +1609,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
 
     // 1. Exact L1-cache-resident struct layout pinned by v5 audit.
     assert_eq!(core::mem::size_of::<RingSample>(), 48);
-    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
     assert!(core::mem::size_of::<Graph>() <= 24_576);
 
     // 2. Scalar Graph::new leaves head_dim==1, head_w zeroed, and g.rng pristine.
@@ -1653,7 +1653,7 @@ fn p2_m1_multi_head_layout_constructors_slot_hygiene_and_mcrp0003() {
     v2_bytes[0..8].copy_from_slice(b"MCRP0002");
     std::fs::write(&old_v2, &v2_bytes).unwrap();
     let err = load_snapshot(&old_v2).unwrap_err();
-    assert!(err.contains("MCRP0008"), "Expected v8 magic error, got: {err}");
+    assert!(err.contains("MCRP0009"), "Expected v9 magic error, got: {err}");
 
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_file(&old_v2);
@@ -2059,8 +2059,8 @@ fn p3_m3_telemetry_suite_and_multi_head_cold_start_guard() {
         reports[1].morphcore_metric,
         reports[1].ablation_metric
     );
-    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
-    assert_eq!(2 * core::mem::size_of::<Graph>(), 42_544);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+    assert_eq!(2 * core::mem::size_of::<Graph>(), 42_560);
 
     // Task 3: lagged nonlinear-drift series beats scale-normalized AR(4) linear + persistence.
     assert!(
@@ -2096,8 +2096,8 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
     let mut wm = WorldModel::<2>::new(0x5EED_CAFE);
     assert_eq!(wm.graph.head_dim, 2);
     assert_eq!(wm.state_bytes(), core::mem::size_of::<Graph>());
-    assert_eq!(wm.state_bytes(), 21_272);
-    assert_eq!(wm.state_bytes() * 2, 42_544);
+    assert_eq!(wm.state_bytes(), 21_280);
+    assert_eq!(wm.state_bytes() * 2, 42_560);
 
     // 3. Cold-start multi-head predictions are the zero prior mean and stay finite after updates.
     let (fresh, unc0) = wm.predict_next(&[1.0, 0.0], 0.5);
@@ -2117,7 +2117,7 @@ fn p4_m1_shared_trunk_world_model_and_dfs_planner() {
 
     // 4. Action-sequence DFS MPC cuts Phase1 and Post-Flip MSE by >10x / >20x at half state.
     let r = run_physics_flip_benchmark(0x5EED_CAFE);
-    assert_eq!(r.state_bytes, 21_272);
+    assert_eq!(r.state_bytes, 21_280);
     assert!(
         r.morphcore_phase1_mse < 0.005,
         "Phase1 MSE {:.4} (expected ~0.0003)",
@@ -2455,7 +2455,7 @@ fn p6_m1_world_multiseed_robustness_and_collinear_product_guard() {
         "default Post-Flip MSE {:.4} (expected ~0.0011)",
         d.morphcore_postflip_mse
     );
-    assert_eq!(d.state_bytes, 21_272);
+    assert_eq!(d.state_bytes, 21_280);
 
     // 2. Seeds that used to lock into a saturated wall via a spurious collinear
     //    `Product(Raw(4), Raw(4))` mutation (action^2 over a two-level action window)
@@ -2863,7 +2863,7 @@ fn p10_rls_readout_opt_in_snapshot_and_realdata() {
     assert!(!plain.rls_enabled);
     assert!(rls.rls_enabled);
     assert!(core::mem::size_of::<Graph>() <= 24_576);
-    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 
     // 2. On a linear target, the opt-in RLS readout converges tighter than the plain graph.
     let mut rng = SplitMix64::new(0x5101);
@@ -3072,7 +3072,7 @@ fn p11_m1_stream_wrapper_transforms_and_parity() {
     assert!(err.to_string().contains("--diff requires --lags"));
 
     // 5. Graph state size is unchanged by stream-side transforms.
-    assert_eq!(core::mem::size_of::<Graph>(), 21_272);
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 }
 
 #[test]
@@ -3275,5 +3275,117 @@ fn p11_m1_serve_typed_schema_and_sidecar() {
     assert!(parse_json(&px2).unwrap().get("ok") == Some(&JsonVal::Bool(true)));
 
     // 7. Graph state size is untouched (typed schema is wrapper-only).
-    assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_272);
+    assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
+}
+
+#[test]
+fn p11_m5_uncertainty_calibrates_to_target_coverage() {
+    use morphcore::graph::Graph;
+    use morphcore::inspect::{narrate_graph, FeatureSchema};
+    use morphcore::{D, UNC_TARGET_COVERAGE};
+
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+    assert_eq!(Graph::new(1).unc_n, 0);
+    assert_eq!(Graph::new(1).unc_q, morphcore::UNC_Q_INIT);
+
+    // Noisy linear stream: 1500 samples, bounded input noise + output noise.
+    let mut s: u64 = 7;
+    let mut next = || -> f64 {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((s >> 33) as f64 / (1u64 << 31) as f64) - 1.0
+    };
+    let mut xs = Vec::with_capacity(1500);
+    let mut ys = Vec::with_capacity(1500);
+    for _ in 0..1500 {
+        let mut x = [0.0f32; D];
+        for xi in &mut x {
+            *xi = next() as f32;
+        }
+        let noise = next() * 0.5;
+        xs.push(x);
+        ys.push((0.9 * x[0] - 0.7 * x[1] + 0.4 * x[2] + noise as f32) as f32);
+    }
+
+    let mut g = Graph::new(0x5EED);
+    let (mut n_mid, mut hit_mid) = (0usize, 0usize);
+    let (mut n_late, mut hit_late, mut hit_raw) = (0usize, 0usize, 0usize);
+    let mut width_sum = 0.0f64;
+    for (t, (x, &y)) in xs.iter().zip(ys.iter()).enumerate() {
+        let (y_hat, unc) = g.predict_with_uncertainty(x);
+        let hw = g.interval_half_width(unc);
+        assert!(hw.is_finite() && hw >= 0.0, "bad half width {hw}");
+        let e = (y - y_hat).abs();
+        let covered = e <= hw;
+        if t >= 600 {
+            n_mid += 1;
+            if covered {
+                hit_mid += 1;
+            }
+        }
+        if t >= 1100 {
+            n_late += 1;
+            if covered {
+                hit_late += 1;
+            }
+            // Raw heuristic (q = 1) width for the same unc.
+            if e <= unc * g.scaler.std_y() as f32 {
+                hit_raw += 1;
+            }
+            width_sum += hw as f64;
+        }
+        g.update(x, y);
+    }
+    let cov_mid = hit_mid as f64 / n_mid as f64;
+    let cov_late = hit_late as f64 / n_late as f64;
+    let cov_raw = hit_raw as f64 / n_late as f64;
+    let target = UNC_TARGET_COVERAGE as f64;
+    assert!(
+        (cov_late - target).abs() <= 0.12,
+        "late-window coverage {cov_late:.3} far from target {target}"
+    );
+    assert!(cov_mid >= 0.65 && cov_mid <= 0.97, "mid-window coverage {cov_mid:.3}");
+    assert!(cov_late >= 0.68 && cov_late <= 0.92, "late coverage {cov_late:.3}");
+    assert!(
+        cov_raw > cov_late,
+        "raw uncalibrated width (q=1) should over-cover: raw {cov_raw:.3} vs calibrated {cov_late:.3}"
+    );
+    assert!(g.unc_n >= 1499, "unc_n {}", g.unc_n);
+    assert!((0.1..=20.0).contains(&g.unc_q));
+    // Calibration shrinks the conservative raw heuristic.
+    let raw_mean = g.scaler.std_y() as f64;
+    assert!(
+        width_sum / (n_late as f64) < raw_mean,
+        "calibrated mean width {:.3} should be below raw std_y {:.3}",
+        width_sum / (n_late as f64),
+        raw_mean
+    );
+    // `predict_with_interval` is consistent with `interval_half_width`.
+    let (y_hat, hw) = g.predict_with_interval(&xs[0]);
+    let (y_hat2, unc) = g.predict_with_uncertainty(&xs[0]);
+    assert_eq!(y_hat.to_bits(), y_hat2.to_bits());
+    assert!((hw - g.interval_half_width(unc)).abs() < 1e-6);
+
+    // inspect text + JSON expose the calibrated multiplier.
+    let rep = narrate_graph(&g, &FeatureSchema::default());
+    assert_eq!(rep.unc_q, g.unc_q);
+    assert!(rep.render_text().contains("Uncertainty Calibration: q="));
+    assert!(rep.render_json().contains("\"unc_q\":"));
+
+    // RLS readout path calibrates too.
+    let mut gr = Graph::new_rls(0x5EED);
+    for (x, &y) in xs.iter().zip(ys.iter()).take(300) {
+        gr.update(x, y);
+    }
+    assert!(gr.unc_n >= 299, "rls unc_n {}", gr.unc_n);
+    assert!(gr.unc_q < 1.0, "rls calibration should shrink raw width, q={}", gr.unc_q);
+
+    // serve predict reports the calibrated 80% half-width.
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::serve::{parse_json, JsonVal, ServeSession};
+    let mut srv = ServeSession::new(CpuL1Backend::new(7));
+    let (r, _) = srv.handle_line(r#"{"op":"predict","x":[1.0,0.0,0.5]}"#);
+    let j = parse_json(&r).unwrap();
+    assert_eq!(j.get("ok"), Some(&JsonVal::Bool(true)));
+    let hw = j.get("half_width_80").and_then(JsonVal::as_f64).unwrap_or(-1.0);
+    assert!(hw >= 0.0, "half_width_80 missing/negative in {r}");
 }

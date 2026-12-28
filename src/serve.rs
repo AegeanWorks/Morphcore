@@ -443,6 +443,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
                 };
                 let g = self.backend.graph();
                 let trace = explain_prediction(g, &x, &self.schema);
+                let half80 = g.interval_half_width(trace.uncertainty);
                 let mut out = if g.head_dim > 1 {
                     let k = (g.head_dim as usize).clamp(1, MAX_HEADS);
                     let mut v_str = String::new();
@@ -453,13 +454,13 @@ impl<B: ReasoningBackend> ServeSession<B> {
                         v_str.push_str(&format!("{:.6}", trace.y_hat_vec[h]));
                     }
                     format!(
-                        "{{\"ok\":true,\"y_hat\":{:.6},\"y_hat_vec\":[{v_str}],\"uncertainty\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
-                        trace.y_hat_vec[0], trace.uncertainty, trace.confidence, trace.mu_y
+                        "{{\"ok\":true,\"y_hat\":{:.6},\"y_hat_vec\":[{v_str}],\"uncertainty\":{:.6},\"half_width_80\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
+                        trace.y_hat_vec[0], trace.uncertainty, half80, trace.confidence, trace.mu_y
                     )
                 } else {
                     format!(
-                        "{{\"ok\":true,\"y_hat\":{:.6},\"uncertainty\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
-                        trace.y_hat, trace.uncertainty, trace.confidence, trace.mu_y
+                        "{{\"ok\":true,\"y_hat\":{:.6},\"uncertainty\":{:.6},\"half_width_80\":{:.6},\"confidence\":\"{}\",\"mu_y\":{:.6},\"contributions\":[",
+                        trace.y_hat, trace.uncertainty, half80, trace.confidence, trace.mu_y
                     )
                 };
                 for (i, c) in trace.contributions.iter().enumerate() {
