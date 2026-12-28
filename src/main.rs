@@ -17,6 +17,7 @@ use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
 use morphcore::stream::{run_stream_with_options, MissingPolicy, StreamOptions};
+use morphcore::sealed::run_sealed_suite_with_options;
 use morphcore::stress::{run_stress_suite_with_options, StressOptions};
 use morphcore::swarm::run_swarm;
 use morphcore::telemetry::run_telemetry_suite_with_workers;
@@ -35,6 +36,7 @@ fn print_help() {
     println!("  morphcore telemetry [--workers <N|auto>]");
     println!("  morphcore realdata");
     println!("  morphcore stress [--rls] [--workers <N|auto>]");
+    println!("  morphcore sealed [--rls] [--workers <N|auto>]");
     println!("  morphcore swarm [--worlds <N>] [--workers <N|auto>]");
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
@@ -1082,6 +1084,85 @@ fn main() {
                 format!("{}{}", workers_suffix(workers), if stress_opts.rls { " | rls" } else { "" })
             );
         }
+        "sealed" => {
+            let mut workers = 1usize;
+            let mut sealed_opts = StressOptions::default();
+            let mut ai = 0usize;
+            while ai < args[2..].len() {
+                match args[2 + ai].as_str() {
+                    "--workers" if ai + 1 < args[2..].len() => {
+                        workers = match parse_workers_value(&args[3 + ai], "sealed") {
+                            Ok(w) => w,
+                            Err(code) => std::process::exit(code),
+                        };
+                        ai += 2;
+                    }
+                    "--workers" => {
+                        eprintln!("Missing value for --workers.\nWhy: flag requires a count or 'auto'.\nFix: pass e.g. `sealed --workers 4`.");
+                        std::process::exit(2);
+                    }
+                    "--rls" => {
+                        sealed_opts.rls = true;
+                        ai += 1;
+                    }
+                    other => {
+                        eprintln!("Unknown sealed option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                        std::process::exit(2);
+                    }
+                }
+            }
+            let (reports, summary, total_us) =
+                run_sealed_suite_with_options(0x5EA1_ED17_BA5E_0001, workers, sealed_opts);
+            println!(
+                "{:<22} {:>10} {:>10} {:>10} {:>10} {:>10} {:>5} {:>7} {:>19}",
+                "Sealed Family",
+                "MorphCore",
+                "StdNLMS",
+                "OnlineRLS",
+                "OnlineMLP",
+                "Floor",
+                "Win%",
+                "RecTick",
+                "Ratio med[min..max]"
+            );
+            println!("{}", "-".repeat(112));
+            for r in &reports {
+                let rec = if r.recovery_ticks.is_finite() {
+                    format!("{:>7.1}", r.recovery_ticks)
+                } else {
+                    format!("{:>7}", "-")
+                };
+                println!(
+                    "{:<22} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>5.0}% {} {:>6.2}[{:.2}..{:.2}]",
+                    r.name,
+                    r.morphcore_mse,
+                    r.std_nlms_mse,
+                    r.online_rls_mse,
+                    r.online_mlp_mse,
+                    r.mean_floor_mse,
+                    r.win_rate * 100.0,
+                    rec,
+                    r.ratio_median,
+                    r.ratio_min,
+                    r.ratio_max
+                );
+            }
+            println!("{}", "-".repeat(112));
+            println!(
+                "Sealed suite total: {:.2} ms | tasks={} wins={} mean_ratio={:.3} [90% CI {:.3}..{:.3}] median={:.3} worst_decile={:.3} recovery={:.1} ticks | state={} B{}",
+                (total_us as f64) / 1_000.0,
+                summary.tasks,
+                summary.wins,
+                summary.mean_ratio,
+                summary.ci90_low,
+                summary.ci90_high,
+                summary.ratio_median,
+                summary.worst_decile_ratio,
+                summary.mean_recovery_ticks,
+                core::mem::size_of::<Graph>(),
+                format!("{}{}", workers_suffix(workers), if sealed_opts.rls { " | rls" } else { "" })
+            );
+        }
         "swarm" => {
             let code = run_swarm_cli(&args[2..]);
             if code != 0 {
@@ -1113,7 +1194,7 @@ fn main() {
             }
         }
         other => {
-            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'telemetry', 'realdata', 'swarm', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
+            eprintln!("Unknown command: {other}\nWhy: morphcore supports 'bench', 'train', 'world', 'fsm', 'memory', 'plan', 'telemetry', 'realdata', 'stress', 'sealed', 'swarm', 'inspect', 'serve', 'chat', 'stream', and '--help'.\nFix: run 'morphcore --help'.");
             std::process::exit(2);
         }
     }

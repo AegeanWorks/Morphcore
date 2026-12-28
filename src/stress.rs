@@ -352,17 +352,17 @@ impl MeanImputer {
     }
 }
 
-struct TaskScore {
-    mc_mse: f64,
-    nlms_mse: f64,
-    rls_mse: f64,
-    mlp_mse: f64,
-    floor_mse: f64,
-    recovery: f64,
-    mutations: u32,
+pub(crate) struct TaskScore {
+    pub(crate) mc_mse: f64,
+    pub(crate) nlms_mse: f64,
+    pub(crate) rls_mse: f64,
+    pub(crate) mlp_mse: f64,
+    pub(crate) floor_mse: f64,
+    pub(crate) recovery: f64,
+    pub(crate) mutations: u32,
 }
 
-fn mean_or_nan(v: &[f64]) -> f64 {
+pub(crate) fn mean_or_nan(v: &[f64]) -> f64 {
     if v.is_empty() {
         f64::NAN
     } else {
@@ -420,7 +420,7 @@ pub struct StressOptions {
     pub rls: bool,
 }
 
-fn score_task(task: &StressTask, seed: u64, opts: StressOptions) -> TaskScore {
+pub(crate) fn score_task(task: &StressTask, seed: u64, opts: StressOptions) -> TaskScore {
     let eval_start = task.xs.len() / 5;
     let mut mc = if opts.rls {
         Graph::new_rls(seed)

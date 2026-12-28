@@ -61,6 +61,11 @@ cargo run --release -- realdata
 cargo run --release -- stress
 cargo run --release -- stress --rls                         # opt-in mixed RLS readout on the same 33 tasks
 ```
+- **Sealed Randomized Evaluation (11 families x 12 seeds = 132 tasks with structure sampled per seed, per-seed spread + bootstrap 90% CI, `--rls` opt-in, `--workers <N|auto>`, ~60 ms)**:
+```bash
+cargo run --release -- sealed
+cargo run --release -- sealed --rls                         # opt-in mixed RLS readout on the sealed protocol
+```
 - **Parallel Backend & Multi-World Swarm (`--workers <N|auto>` on every suite; K-seed robustness with mean/worst/best)**:
 ```bash
 cargo run --release -- swarm --worlds 8 --workers auto   # ~179 ms -> ~34 ms on 16 logical cores
@@ -203,6 +208,36 @@ The real-data gap was traced to the online learner rather than input width; `Gra
     - **NLMS rate sweep:** `lr ∈ {0.18, 0.25, 0.4, 0.6}` → `~0.70` on every seed (flat), so the gap is not a simple learning-rate scale; forcing graph backbone alpha to `0.25 / 0.35 / 0.5` made it worse (`0.8245 / 0.8922 / 0.9424` on s0). Clamping the gradient after energy normalization (NLMS-style) gave `0.8345` and regressed `bench` (`1-compositional-shift 0.2870 → 0.2967`, `5-revisit-transfer 0.2115 → 0.2577`, `7-stationary-spikes 1.463 → 1.849`).
     - **Cooldown bypass for Stage-1 only** (`observe_surprise` may return a CUSUM trigger during cooldown when `cusum >= K`): unconditional bypass got `periodic-switch 0.8014` but `label-noise 1.2152` (+7%); `K = 3.0` restored `label-noise`/`missingness` and gave `periodic-switch 0.8047`, but regressed `bench` (`1-compositional-shift 0.2870 → 0.3383`, `6-long-horizon-20 0.4644 → 0.4902`) and `worst_decile 1.427 → 1.449`. Reverted.
     - **Other detectors probed and rejected** (all regressed noisy families because single-sample/high-variance error statistics cannot tell a regime flip from an outlier spike): fast-vs-slow error ratio (fires 0/27 flips), prediction–residual anti-correlation EMA (fires on label-noise 55 ticks, heavy-tail 26), rolling residual–prediction cosine (fires on every family), gradient-coherence detector (12 resets on `linear-mixture`, MSE `0.0064 → 0.0684`), recent-min error-ratio reset (`linear-mixture 0.0064 → 0.3157`, 42 resets), failed-mutation plasticity reopen (`scale-shift 225k → 291k`, `missingness 0.407 → 0.486`, `label-noise 1.133 → 1.171`), faster global error EMA 0.08 (`bench 3-overlapping-switch 0.1614 → 0.2307`, `5-revisit-transfer 0.2115 → 0.3195`).
+
+### 🔒 Sealed Randomized Evaluation (`P11 follow-up M0`, `morphcore sealed`, ~60 ms)
+
+Unlike `stress` (fixed family structure: fixed columns, lag depth, shift tick, 32-tick period, fixed scale table, ...), `sealed` samples the *structure* itself per seed from a distribution with its own seed namespace (`SEALED_SEED_TAG = 0x5EA1_ED17_BA5E_0001`), so a single hand-tuned family win cannot read as systemic adaptivity:
+- sample length `180..=299` (tabular) / `260..=419` (series); a fresh 8-slot feature permutation per task; noise sigma `0.01..=0.25` with a 15% heavy-tail variant on linear mixtures; 15% chance of light extra missingness (`3..=8%`) on non-missingness families;
+- nonlinear form, columns, coefficients, frequency (`1.0/1.5/2.0`), threshold drawn per task; scale-shift per-column scales from `{0.01, 0.1, 1, 10, 100, 1000}` with random offsets and a random target scale/offset; heavy-tail Cauchy scale/clip random; label noise `5..=20%` with random replacement amplitude; missingness rate `10..=28%`; collinear pattern randomizes zeroed/constant/copied columns and sources;
+- lags: `2..=8` distinct lag offsets sampled from `1..=16`, order shuffled, random AR coefficients `c1 0.55..=0.85`, `c2 -0.4..=-0.1`, `c3 0..=0.25`, clip `3..=4`;
+- abrupt-flip at `40..60%` of the series; gradual drift starting at `35..55%` with duration `24..=96`; periodic switch with period `16..=48` ticks.
+
+`morphcore sealed` runs 12 seeds per family (132 tasks) with the same 20% burn-in, mean imputation and baselines as `stress`; per family it reports `Ratio med[min..max]` over seeds and a deterministic bootstrap 90% CI of the overall mean ratio (`1000` resamples). Rows are bit-identical across reruns and `--workers`; suite time `60.5 ms` single core (`20.3 ms` on `--workers 4`).
+
+**Baseline at `7efda94` (default graph, no tuning against sealed):**
+
+| Family | MorphCore | StdNLMS | OnlineRLS | OnlineMLP | Floor | Win% | Ratio med [min..max] |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| `1-linear-mixture` | 0.2084 | 0.2287 | 0.2245 | 0.2552 | 1.1260 | 17% | 1.64 [0.98..3.12] |
+| `2-nonlinear-mixture` | 0.0885 | 0.1176 | 0.1100 | 0.1194 | 0.2519 | 33% | 1.13 [0.25..1.46] |
+| `3-scale-shift` | **931.3** | 9378.8 | 1622.1 | 1127.1 | 3356.8 | 50% | 1.01 [0.33..1.75] |
+| `4-heavy-tail` | **1.0576** | 1.1311 | 1.1280 | 1.1110 | 2.2564 | 75% | 0.98 [0.90..1.12] |
+| `5-label-noise` | 0.7557 | 0.7093 | 0.6929 | 0.7539 | 1.5204 | 0% | 1.11 [1.01..1.22] |
+| `6-missingness` | 0.3956 | 0.3338 | 0.3197 | 0.3800 | 1.2180 | 0% | 1.30 [1.03..1.64] |
+| `7-collinear` | 0.0410 | 0.0332 | 0.0345 | 0.0528 | 0.7374 | 33% | 1.04 [0.97..3.37] |
+| `8-lags` | 0.0058 | 0.0055 | 0.0050 | 0.0053 | 0.0069 | 0% | 1.17 [1.09..1.38] |
+| `9-abrupt-flip` | **0.1262** | 0.1748 | 0.6644 | 0.2457 | 1.2021 | 92% | 0.73 [0.52..1.09] |
+| `10-gradual-drift` | **0.0840** | 0.1171 | 0.5529 | 0.1945 | 1.0509 | 75% | 0.80 [0.31..1.49] |
+| `11-periodic-switch` | 0.7961 | 0.6275 | 0.6118 | 0.6424 | 1.1805 | 0% | 1.27 [1.09..1.95] |
+
+*Summary: `tasks=132 wins=45 mean_ratio=1.133 [90% CI 1.073..1.196] median=1.089 worst_decile=2.033 recovery=17.0 ticks` — the default graph is behind the best online baseline on 6 of 11 randomized-structure families. This is the pre-registered reference: future mechanism changes must improve the sealed scoreboard (mean ratio / wins / CI) without regressing the existing suites.*
+
+**`morphcore sealed --rls` at `7efda94` (opt-in mixed RLS readout, same 132 tasks):** `wins=86/132`, `mean_ratio=0.864 [90% CI 0.829..0.899]`, `median=0.968`, `worst_decile=1.120`, `recovery=28.2 ticks` (`76.6 ms` single core, `22.5 ms` on 4 workers). Per family: `1-linear 0.1812` (100% wins, ratio `0.87 [0.29..1.00]`), `2-nonlinear 0.0983` (25%, `1.02`), `3-scale-shift 407.9` (100%, `0.49`), `4-heavy-tail 0.9766` (100%, `0.89`), `5-label-noise 0.6504` (83%, `0.96`), `6-missingness 0.3054` (75%, `0.98`), `7-collinear 0.0315` (58%, `0.99`), `8-lags 0.0051` (8%, `1.02`), `9-abrupt-flip 0.1120` (92%, `0.65`), `10-gradual-drift 0.0751` (75%, `0.72`), `11-periodic-switch 0.6471` (0%, `1.06`). The RLS readout is clearly the stronger configuration on unseen structures (86 vs 45 wins, CI excludes 1.0), but still trails on lags and periodic switch.
 
 ### 🧾 Input Adaptation Wrapper (`P11 M1`, `stream --log-target` / `--diff`, `serve` typed schema, `+0 B` Graph)
 

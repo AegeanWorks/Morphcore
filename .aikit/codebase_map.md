@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `31`
+- **Total Rust Modules**: `32`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `67`
-- **Total Rust Public Functions**: `194`
-- **Total Rust Source Lines**: `14002`
+- **Total Rust Types**: `70`
+- **Total Rust Public Functions**: `198`
+- **Total Rust Source Lines**: `14716`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`31` module(s))
+- **Indexed**: python (`3` module(s)), rust (`32` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -121,7 +121,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (126 lines)
+### `src/lib.rs` (127 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -135,7 +135,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1120 lines)
+### `src/main.rs` (1201 lines)
 
 ### `src/memory.rs` (407 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -178,6 +178,11 @@
 > Online Welford/EMA input & target standardization (M2 contract).
 - **Types**: `OnlineScaler`
 - **Functions**: `std_x`, `std_y`, `normalize_x`, `normalize_y`, `unscale_y`, `observe`
+
+### `src/sealed.rs` (632 lines)
+> Sealed randomized evaluation protocol (`morphcore sealed`, P11 follow-up M0).
+- **Types**: `SealedFamily`, `SealedFamilyReport`, `SealedSummary`
+- **Functions**: `generate_task`, `run_sealed_suite_seeds_with_options`, `run_sealed_suite_with_options`, `run_sealed_suite`
 
 ### `src/serve.rs` (980 lines)
 > Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)

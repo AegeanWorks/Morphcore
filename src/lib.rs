@@ -22,6 +22,7 @@ pub mod prng;
 pub mod realdata;
 pub mod reasoning;
 pub mod scaler;
+pub mod sealed;
 pub mod serve;
 pub mod snapshot;
 pub mod stream;

@@ -3551,3 +3551,81 @@ fn p11_b_rls_mutation_phi_is_stable_by_err_ema() {
     // State layout unchanged by the mutations-under-RLS support.
     assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 }
+
+#[test]
+fn p12_m0_sealed_suite_randomized_structure_deterministic() {
+    use morphcore::sealed::{
+        generate_task, run_sealed_suite, run_sealed_suite_seeds_with_options, SealedFamily,
+        SEALED_FAMILY_COUNT, SEALED_SEEDS,
+    };
+    use morphcore::stress::{generate_task as stress_task, StressFamily, StressOptions};
+
+    let opts = StressOptions::default();
+    let (reports, summary, _t) = run_sealed_suite(0x5EA1_ED17_BA5E_0001, opts);
+    assert_eq!(reports.len(), SEALED_FAMILY_COUNT);
+    assert_eq!(summary.tasks, SEALED_FAMILY_COUNT * SEALED_SEEDS);
+    assert!(summary.wins <= summary.tasks);
+    assert!(summary.mean_ratio.is_finite() && summary.mean_ratio > 0.0);
+    assert!(summary.ratio_median.is_finite() && summary.worst_decile_ratio.is_finite());
+    assert!(summary.ci90_low <= summary.mean_ratio && summary.mean_ratio <= summary.ci90_high);
+    assert!(summary.ci90_low.is_finite() && summary.ci90_high.is_finite());
+    for r in &reports {
+        assert!(r.morphcore_mse.is_finite() && r.morphcore_mse >= 0.0, "{} MC", r.name);
+        assert!(r.std_nlms_mse.is_finite() && r.online_rls_mse.is_finite());
+        assert!(r.online_mlp_mse.is_finite() && r.mean_floor_mse.is_finite());
+        assert!((0.0..=1.0).contains(&r.win_rate));
+        assert!(r.ratio_min <= r.ratio_median + 1e-12);
+        assert!(r.ratio_median <= r.ratio_max + 1e-12);
+        if r.name.contains("flip") || r.name.contains("drift") || r.name.contains("switch") {
+            assert!(r.recovery_ticks.is_finite(), "{} lacks recovery ticks", r.name);
+        }
+    }
+
+    // Bit-identical across reruns and worker counts (reduced seed count for speed).
+    let (a, sa, _) = run_sealed_suite_seeds_with_options(0x5EA1_ED17_BA5E_0001, 1, opts, 2);
+    let (b, sb, _) = run_sealed_suite_seeds_with_options(0x5EA1_ED17_BA5E_0001, 1, opts, 2);
+    let (c, sc, _) = run_sealed_suite_seeds_with_options(0x5EA1_ED17_BA5E_0001, 4, opts, 2);
+    assert_eq!(a.len(), SEALED_FAMILY_COUNT);
+    for ((x, y), z) in a.iter().zip(b.iter()).zip(c.iter()) {
+        assert_eq!(x.name, y.name);
+        assert_eq!(x.morphcore_mse.to_bits(), y.morphcore_mse.to_bits());
+        assert_eq!(x.morphcore_mse.to_bits(), z.morphcore_mse.to_bits());
+        assert_eq!(x.std_nlms_mse.to_bits(), y.std_nlms_mse.to_bits());
+        assert_eq!(x.online_rls_mse.to_bits(), y.online_rls_mse.to_bits());
+        assert_eq!(x.ratio_median.to_bits(), z.ratio_median.to_bits());
+    }
+    assert_eq!(sa.mean_ratio.to_bits(), sb.mean_ratio.to_bits());
+    assert_eq!(sa.mean_ratio.to_bits(), sc.mean_ratio.to_bits());
+    assert_eq!(sa.ci90_low.to_bits(), sc.ci90_low.to_bits());
+
+    // Structure is sampled per seed, not fixed: sample lengths vary for tabular and
+    // series families, shift times and switch periods vary, and sealed tasks differ
+    // from the stress tasks of the same family/seed (separate seed namespace).
+    let lens: Vec<usize> = (0..SEALED_SEEDS)
+        .map(|si| generate_task(SealedFamily::LinearMixture, si).xs.len())
+        .collect();
+    assert!(lens.iter().min() != lens.iter().max(), "tabular lengths do not vary");
+    let slang: Vec<usize> = (0..SEALED_SEEDS)
+        .map(|si| generate_task(SealedFamily::AbruptFlip, si).xs.len())
+        .collect();
+    assert!(slang.iter().min() != slang.iter().max(), "series lengths do not vary");
+    let shifts: Vec<Option<usize>> = (0..SEALED_SEEDS)
+        .map(|si| generate_task(SealedFamily::AbruptFlip, si).shift_at)
+        .collect();
+    assert!(shifts.iter().all(|s| s.is_some()));
+    assert!(shifts.iter().min() != shifts.iter().max(), "abrupt-flip shift times do not vary");
+    let periods: Vec<Option<usize>> = (0..SEALED_SEEDS)
+        .map(|si| generate_task(SealedFamily::PeriodicSwitch, si).shift_at)
+        .collect();
+    assert!(periods.iter().min() != periods.iter().max(), "switch periods do not vary");
+    let sealed_lag = generate_task(SealedFamily::Lags, 0);
+    let stress_lag = stress_task(StressFamily::Lags, 0);
+    assert_ne!(sealed_lag.xs.len(), stress_lag.xs.len());
+    assert_ne!(sealed_lag.xs[0][0].to_bits(), stress_lag.xs[0][0].to_bits());
+    // Sealed NaN policy: every y is finite; missingness family carries NaN inputs.
+    let miss = generate_task(SealedFamily::Missingness, 0);
+    assert!(miss.ys.iter().all(|v| v.is_finite()));
+    assert!(miss.xs.iter().flatten().any(|v| v.is_nan()));
+    // State layout untouched.
+    assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
+}
