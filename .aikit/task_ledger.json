@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798241380.73133,
-    "completed_head": "68c292dfde3aa617927d232d508a9efb14746564",
-    "completed_tree": "cdaed31842cbb2ceb612bc5af756804427f81adb",
+    "completed_at": 1798480602.31175,
+    "completed_head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
+    "completed_tree": "848cbc3ab0bd361ca2057e453c38fc9e1b834abe",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798248580.41823,
+    "lease_until": 1798487802.05217,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-realdata-encoder-v1",
-    "updated_at": 1798241380.41823,
+    "task_id": "morphcore-p11-adaptivity-v2",
+    "updated_at": 1798480602.05217,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,102 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-parallel-swarm-v1' completed successfully.",
-      "head": "1ff733927c98c1cdfe039c2accab78037e7e0846",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-parallel-swarm-v1",
-      "timestamp": 1798183013.08643,
-      "timestamp_str": "2026-12-25 10:16:53"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/3] M1: Episode-boundary bitmasks (ring_ep_start/probe_ep_start/ep_reset_pending) + boundary-aware evolver z rolls (analyze_residuals/warmup/eval_heldout/pre_train_snap) + anti-dead-gate floor 0.03 + MCRP0004 snapshot + 2 unit tests (#49 boundary masks/step parity, #50 multi-seed robustness). [2/3] M2: Sync state size 18,752 B / 37,504 B across src comments, llm_bridge prompt, and README (incl. Pillar #5 robustness table and refreshed parallel timings). [3/3] M3: Full before/after benchmark diff (bench/train/world/fsm/memory/plan/telemetry + swarm 16 + independent 24-seed probe), 5/5 strict AIKit gates, ledger completion.",
-      "files_affected": [],
-      "head": "c592a5166451b10009f116f94706e9a35fa1258d",
-      "impact_assessment": {
-        "benefits": "Robust episodic recurrent memory across seeds: cue recall swarm-16 mean 0.6135->0.1437, worst 1.2938->0.2346 (0/16 over 0.5 vs 10/16); independent 24-seed mean 0.3029->0.1106, worst 1.3445->0.4230, 0/24 over 0.5 vs 6/24; velocity-hidden worst 0.2176->0.0686. Bench/train/world/fsm/plan/telemetry remain 0.0000 MSE diff.",
-        "mitigation": "Bit-for-bit verify non-episodic suites (bench/train/world/fsm/plan/telemetry), verify boundary masks/tests directly (50/50 tests), validate on an independent 24-seed held-out set, and document default-seed trade-off honestly in README.",
-        "risks": "contract: Graph gains 24 B (18,728->18,752 B still under 24,576 B), snapshot magic MCRP0003->MCRP0004, reset_episode_state now marks next pushed sample as boundary; default-seed delayed-cue moves 0.0211->0.0936 (previously a lucky 1-in-16 draw); dependency: zero new crates; concurrency: unchanged deterministic single-thread; state: ring/probe masks serialize inside Graph.",
-        "why": "Swarm multi-seed evaluation exposed severe seed fragility in POMDP delayed-cue recall (16-world mean 0.6135, worst 1.2938, 10/16 seeds at chance ~1.2; independent 24-seed set mean 0.3029, 6/24 over 0.5). Root cause: (1) evolver offline z rolls carried latent state across explicit reset_episode_state() boundaries, so latent feature discovery and held-out acceptance used the wrong z trajectory; (2) gate logits saturate at 1e-4/0.9999, creating a vanishing-gradient dead-gate trap where a register closes permanently before learning a temporal cue."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "db21ef825378d8ccb5eaf12e50c69b1865e2b15e8b62ac6a4f124cd7a83fc7f2",
-      "status": "in_progress",
-      "task_id": "morphcore-episodic-memory-robustness-v1",
-      "timestamp": 1798189355.02401,
-      "timestamp_str": "2026-12-25 12:02:35",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/3] Episode-boundary awareness for recurrent working memory: Graph ring_ep_start/probe_ep_start/ep_reset_pending bitmasks + reset_episode_state_transient, boundary-aware evolver rolls, anti-dead-gate floor 0.03, MCRP0004 snapshot bump, ring_is_episode_start helper, and 2 new unit tests (50/50 pass, 5/5 gates).",
-      "files_affected": [
-        "src/graph.rs",
-        "src/evolver.rs",
-        "src/learner.rs",
-        "src/plasticity.rs",
-        "src/snapshot.rs",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "c592a5166451b10009f116f94706e9a35fa1258d",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-episodic-memory-robustness-v1",
-      "timestamp": 1798189369.91723,
-      "timestamp_str": "2026-12-25 12:02:49",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 2/3] Synced 18,752 B / 37,504 B state sizes across src comments (backend/planner/telemetry/world), llm_bridge 18.8 KB prompt, and README (sizes, Pillar #5 robustness table, refreshed parallel timings and train quick-ref).",
-      "files_affected": [
-        "README.md",
-        "src/backend.rs",
-        "src/llm_bridge.rs",
-        "src/planner.rs",
-        "src/telemetry.rs",
-        "src/world.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "930996f80b66c1721826b57f9aac793ee69cff81",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-episodic-memory-robustness-v1",
-      "timestamp": 1798189404.38358,
-      "timestamp_str": "2026-12-25 12:03:24",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -490,6 +394,89 @@
       "task_id": "morphcore-realdata-encoder-v1",
       "timestamp": 1798241380.73133,
       "timestamp_str": "2026-12-26 02:29:40"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 follow-up A: analyzed periodic-switch losses (seed 0 muts=0, seeds 1-2 track but still trail NLMS; oracle flip-synchronized reset 0.4894 vs NLMS 0.6797); probed 11 reset/detector variants, all reverted under the no-regression gate; README diagnostics updated.",
+      "files_affected": [],
+      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
+      "impact_assessment": {
+        "benefits": "Validated that a fast change-point reset is worth ~0.36 MSE (oracle 0.489) and ruled out 11 detector variants with measurements; no code regressions.",
+        "mitigation": "All probes reverted; 62/62 tests and suite outputs verified at baseline; results recorded in README.",
+        "risks": "contract: none; dependency: none; concurrency: none; state: none; docs-only commit 6ffcb64.",
+        "why": "Stress suite loses 11-periodic-switch (0.8497 vs NLMS 0.6797) and label-noise/missingness/lags; follow-up A targets the default-path reset policy trade-off."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "62ab078276943eb9ea6f166766c0dafe93c4f543e9b2329a174533f17f112948",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-adaptivity-v2",
+      "timestamp": 1798480496.03112,
+      "timestamp_str": "2026-12-28 20:54:56",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "description": "[milestone 1/1] Periodic-switch analysis and 11 detector probes documented; all code reverted; 62/62 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-adaptivity-v2",
+      "timestamp": 1798480530.30914,
+      "timestamp_str": "2026-12-28 20:55:30",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Periodic-switch analysis and 11 detector probes documented; all code reverted; 62/62 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-adaptivity-v2",
+      "timestamp": 1798480602.05217,
+      "timestamp_str": "2026-12-28 20:56:42",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-adaptivity-v2' completed successfully.",
+      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-adaptivity-v2",
+      "timestamp": 1798480602.31175,
+      "timestamp_str": "2026-12-28 20:56:42"
     }
   ],
   "version": 1
