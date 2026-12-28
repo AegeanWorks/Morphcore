@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798480602.31175,
-    "completed_head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
-    "completed_tree": "848cbc3ab0bd361ca2057e453c38fc9e1b834abe",
+    "completed_at": 1798485264.24779,
+    "completed_head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
+    "completed_tree": "d2a1d060c8fa99140005fc226b1cc13e6e38b92e",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798487802.05217,
+    "lease_until": 1798492463.48307,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-adaptivity-v2",
-    "updated_at": 1798480602.05217,
+    "task_id": "morphcore-p11-rls-nonlinear-v1",
+    "updated_at": 1798485263.48307,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,71 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 3/3] Verified before/after: 50/50 tests, bench/train/world/fsm/plan/telemetry 0.0000 MSE diff; POMDP vel 0.0302->0.0199, cue default 0.0211->0.0936 (formerly lucky seed); swarm-16 cue mean 0.6135->0.1437, worst 1.2938->0.2346, >0.5 failures 10/16->0/16; independent 24-seed cue mean 0.3029->0.1106, worst 1.3445->0.4230, >0.5 6/24->0/24; state 18,752 B; Python client self-test exit 0; 5/5 strict gates.",
-      "files_affected": [
-        "README.md",
-        ".aikit/codebase_map.md",
-        ".aikit/task_ledger.json"
-      ],
-      "head": "d10ac96bbbd70a257cd20be803dd5c1d509a14f1",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-episodic-memory-robustness-v1",
-      "timestamp": 1798189487.09967,
-      "timestamp_str": "2026-12-25 12:04:47",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-episodic-memory-robustness-v1' completed successfully.",
-      "head": "d10ac96bbbd70a257cd20be803dd5c1d509a14f1",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-episodic-memory-robustness-v1",
-      "timestamp": 1798189487.38342,
-      "timestamp_str": "2026-12-25 12:04:47"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/3] M1: On-policy local noisy exploration (plan +- 0.20 instead of global random) in world physics-flip control benchmark. [2/3] M2: Multi-head collinear product guard (skip pairs with |corr|>0.98 vs own factor on train window) + unit test #51 + README P6 section. [3/3] M3: Full before/after across 128 fresh seeds, 48 base seeds, swarm 16, all suites, 5/5 strict gates.",
-      "files_affected": [],
-      "head": "90fee8d9679a3628eb4f2c477164a3b4f12bfe1c",
-      "impact_assessment": {
-        "benefits": "World-model control becomes robust across all 128 fresh seeds (Post-Flip mean 1.6449->0.0006, worst 16.0->0.0014, failures 21/128->0/128, Phase1 worst 11.9558->0.0022) and swarm-16 world metric mean 1.1738->0.0007 (worst 16.0->0.0011), while default world runs faster (8.81->5.97 ms). All scalar suites (bench/train/fsm/memory/plan/telemetry) remain 0.0000 MSE diff.",
-        "mitigation": "Limit collinearity skip to multi-head feature selection, verify bench/train/fsm/memory/plan/telemetry exact diffs, validate on 128 independent fresh seeds plus 48 swarm/base seeds, and add unit test #51 guarding previously failing seeds.",
-        "risks": "contract: world exploration action distribution changes; multi-head product pair selection skips collinear pairs; dependency: zero new crates; concurrency: unchanged deterministic; state: Graph layout/size/snapshot unchanged (18,752 B, MCRP0004); scalar and plan/telemetry-2 suites verified bit-identical.",
-        "why": "Swarm multi-seed evaluation exposed severe seed variance in shifting-physics MPC control: 16-world mean Post-Flip MSE 1.1738 (worst 16.0 pegged at the position wall), 21/128 fresh seeds failing. Two root causes: (1) surprise exploration took uniform global random actions, driving the plant into saturated position walls; (2) after the actuator flip, a transient session saw a two-level action window where a^2 was collinear with a, so multi-head discovery admitted Product(Raw(4),Raw(4)) which locked in a wrong quadratic action response once the plant sat at the wall with error ~0."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "27fd70cfe3783aa10baf68189fb419a585400035dbbd855b84c1219e80ddab6e",
-      "status": "in_progress",
-      "task_id": "morphcore-world-control-robustness-v1",
-      "timestamp": 1798200232.44784,
-      "timestamp_str": "2026-12-25 15:03:52",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -477,6 +412,73 @@
       "task_id": "morphcore-p11-adaptivity-v2",
       "timestamp": 1798480602.31175,
       "timestamp_str": "2026-12-28 20:56:42"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 follow-up B: allow structural mutations under opt-in RLS readout (high-EMA non-CUSUM triggers, RLS_MUTATION_MARGIN=0.50) and rank RLS activation columns by slow err_ema for stable node identity; stress --rls wins 22 -> 25/33, mean_ratio 0.791 -> 0.736, nonlinear-mixture 0.1158 -> 0.0357; realdata RLS tasks and all default suites bit-identical.",
+      "files_affected": [],
+      "head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
+      "impact_assessment": {
+        "benefits": "stress --rls wins 22 -> 25/33, mean_ratio 0.791 -> 0.736, worst_decile 1.083 unchanged, recovery 41.0 unchanged, realdata RLS tasks 5/6/7 unchanged, default suites bit-identical, 63/63 tests.",
+        "mitigation": "Verified all default suites metric-identical and realdata 1-6 identical; 7-sunspots guard via margin sweep (0.60-0.70 regressed, 0.50 did not); new unit test p11_b_rls_mutation_phi_is_stable_by_err_ema.",
+        "risks": "contract: no Graph layout change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
+        "why": "Opt-in RLS readout lost 2-nonlinear-mixture (0.1158 vs 0.0359 default) because structural mutations were disabled while RLS was active."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "8bf664f6625131cbe331844c513983e40ac9ca22cb0c004b027e3d00b6513764",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-rls-nonlinear-v1",
+      "timestamp": 1798485246.31141,
+      "timestamp_str": "2026-12-28 22:14:06",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] RLS nonlinear mutations + stable phi committed (4740b11, fc89da8); 63/63 tests, 5/5 gates, stress --rls 25/33 mean_ratio 0.736, default suites bit-identical.",
+      "files_affected": [
+        "src/learner.rs",
+        "src/evolver.rs",
+        "src/lib.rs",
+        "tests/unit_tests.rs",
+        "README.md"
+      ],
+      "head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-rls-nonlinear-v1",
+      "timestamp": 1798485263.48307,
+      "timestamp_str": "2026-12-28 22:14:23",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-rls-nonlinear-v1' completed successfully.",
+      "head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-rls-nonlinear-v1",
+      "timestamp": 1798485264.24779,
+      "timestamp_str": "2026-12-28 22:14:24"
     }
   ],
   "version": 1
