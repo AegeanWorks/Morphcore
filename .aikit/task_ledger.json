@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798485264.24779,
-    "completed_head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
-    "completed_tree": "d2a1d060c8fa99140005fc226b1cc13e6e38b92e",
+    "completed_at": 1798495576.45471,
+    "completed_head": "572c4395cea4f829ff4673ecb86091d58094f813",
+    "completed_tree": "d6f4e74a626f9797683e52d320748485df655fd9",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798492463.48307,
+    "lease_until": 1798502776.22067,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-rls-nonlinear-v1",
-    "updated_at": 1798485263.48307,
+    "task_id": "morphcore-p11-sealed-eval-v1",
+    "updated_at": 1798495576.22067,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,71 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/3] Hardened shifting-physics world-model control: on-policy local noisy exploration (plan +- 0.20) in run_physics_flip_benchmark and multi-head collinear product guard pair_collinear_with_factor (|corr|>0.98 vs own factor) preventing spurious Product(Raw(4),Raw(4)); added unit test #51 and README P6 section; 51/51 tests, 5/5 gates.",
-      "files_affected": [
-        "src/world.rs",
-        "src/evolver.rs",
-        "tests/unit_tests.rs",
-        "README.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "90fee8d9679a3628eb4f2c477164a3b4f12bfe1c",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-world-control-robustness-v1",
-      "timestamp": 1798200348.65489,
-      "timestamp_str": "2026-12-25 15:05:48",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 2/3] Verified before/after: bench/train/fsm/memory/plan/telemetry exact 0.0000 MSE diff; default world Phase1 0.0013->0.0003, Post-Flip 0.0003->0.0011, 8.81->5.97 ms; 128 fresh seeds Post-Flip mean 1.6449->0.0006, worst 16.0->0.0014, fails 21/128->0/128, Phase1 worst 11.9558->0.0022; swarm-16 world mean 1.1738->0.0007 (worst 16.0->0.0011); 51/51 tests; 5/5 gates.",
-      "files_affected": [
-        "README.md",
-        ".aikit/codebase_map.md",
-        ".aikit/task_ledger.json"
-      ],
-      "head": "214989e7bf06de93a6007fa68e1f73fa3c0d9d47",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-world-control-robustness-v1",
-      "timestamp": 1798200423.31635,
-      "timestamp_str": "2026-12-25 15:07:03",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-world-control-robustness-v1' completed successfully.",
-      "head": "214989e7bf06de93a6007fa68e1f73fa3c0d9d47",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-world-control-robustness-v1",
-      "timestamp": 1798200424.18214,
-      "timestamp_str": "2026-12-25 15:07:04"
-    },
     {
       "agent": "kilo",
       "description": "[1/3] M1: Huber-capped held-out mutation evaluation (eval_heldout_mse e^2 min 9.0, both scalar & multi-head) and gated scalar |x|-correlation Abs feature selection (1.5x bar over best linear corr) in src/evolver.rs. [2/3] M2: De-flake wall-clock test gates with assert_best_of_3_us helper (best-of-3 samples, unchanged thresholds) across 8 timing gates, plus unit test #52 and README P7 section + world table sync. [3/3] M3: Full before/after benchmark diff (bench/train/world/fsm/memory/plan/telemetry + swarm-16 telemetry metrics), 5/5 strict AIKit gates.",
@@ -479,6 +414,74 @@
       "task_id": "morphcore-p11-rls-nonlinear-v1",
       "timestamp": 1798485264.24779,
       "timestamp_str": "2026-12-28 22:14:24"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/2] P11 follow-up M0: add src/sealed.rs + morphcore sealed [--rls] [--workers] -- 11 families x 12 seeds = 132 tasks with structure sampled per seed (length, slot permutation, lag offsets 1..=16, shift/drift/period timing, noise scale/tail, missing rate, scales, collinear pattern), own seed namespace, per-seed ratio med[min..max] and deterministic bootstrap 90% CI; README baseline at 7efda94; unit test p12_m0_sealed.",
+      "files_affected": [],
+      "head": "572c4395cea4f829ff4673ecb86091d58094f813",
+      "impact_assessment": {
+        "benefits": "Sealed baseline published: default wins=45/132 mean_ratio=1.133 [90% CI 1.073..1.196] worst_decile=2.033; --rls wins=86/132 mean_ratio=0.864 [0.829..0.899] worst_decile=1.120. Deterministic across reruns and workers; all existing suites metric-identical; 64/64 tests.",
+        "mitigation": "Verified 0 metric diffs across bench/train/world/fsm/memory/plan/telemetry/realdata/stress; bit-identical reruns and worker counts in test and release; sealed tests fast (0.09s).",
+        "risks": "contract: no Graph layout or snapshot change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
+        "why": "stress uses hand-authored fixed family structure; gains may be local tuning rather than adaptivity. Need a sealed randomized-structure scoreboard before further mechanism work."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "7274f85510e3c10857efa6e7bcde9e20d9007d56c52cf8ca76cc81a79bd04517",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-sealed-eval-v1",
+      "timestamp": 1798495558.07408,
+      "timestamp_str": "2026-12-29 01:05:58",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Sealed randomized-structure evaluation protocol committed (572c439); 64/64 tests, 5/5 gates; baseline documented in README; existing suites metric-identical.",
+      "files_affected": [
+        "src/sealed.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "src/stress.rs",
+        "tests/unit_tests.rs",
+        "README.md"
+      ],
+      "head": "572c4395cea4f829ff4673ecb86091d58094f813",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-sealed-eval-v1",
+      "timestamp": 1798495576.22067,
+      "timestamp_str": "2026-12-29 01:06:16",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-sealed-eval-v1' completed successfully.",
+      "head": "572c4395cea4f829ff4673ecb86091d58094f813",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-sealed-eval-v1",
+      "timestamp": 1798495576.45471,
+      "timestamp_str": "2026-12-29 01:06:16"
     }
   ],
   "version": 1
