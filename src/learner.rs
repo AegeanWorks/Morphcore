@@ -1241,27 +1241,32 @@ impl Graph {
         for i in 0..D {
             phi[i] = if x_norm[i].is_finite() { x_norm[i] as f64 } else { 0.0 };
         }
-        let mut top_idx = [usize::MAX; RLS_K];
-        let mut top_val = [0.0f64; RLS_K];
-        for i in 0..MAX_NODES {
-            if !fwd.selected[i] || !self.nodes[i].active {
-                continue;
-            }
-            let a = fwd.out[i] as f64;
-            let aa = a.abs();
-            let mut worst = 0usize;
-            for j in 1..RLS_K {
-                if top_val[j].abs() < top_val[worst].abs() {
-                    worst = j;
+        // Fill the RLS activation columns with the `RLS_K` selected active nodes with the
+        // lowest slow `err_ema` (tie: lowest node index). Selecting by a slow score keeps
+        // each column bound to the same node across ticks; ranking by the current output
+        // magnitude swaps column identities whenever activations reorder (label switching
+        // that scrambles the learned RLS weights once specialist nodes are active).
+        let mut used = [false; MAX_NODES];
+        let mut slot = 0usize;
+        while slot < RLS_K {
+            let mut best = usize::MAX;
+            let mut best_err = f64::INFINITY;
+            for i in 0..MAX_NODES {
+                if used[i] || !fwd.selected[i] || !self.nodes[i].active {
+                    continue;
+                }
+                let e = self.nodes[i].err_ema;
+                if e < best_err || (e == best_err && i < best) {
+                    best_err = e;
+                    best = i;
                 }
             }
-            if aa > top_val[worst].abs() {
-                top_idx[worst] = i;
-                top_val[worst] = a;
+            if best == usize::MAX {
+                break;
             }
-        }
-        for j in 0..RLS_K {
-            phi[D + j] = if top_idx[j] == usize::MAX { 0.0 } else { top_val[j] };
+            used[best] = true;
+            phi[D + slot] = fwd.out[best] as f64;
+            slot += 1;
         }
         phi[RLS_DIM - 1] = 1.0;
         phi
@@ -1504,12 +1509,15 @@ impl Graph {
         let triggered = crate::detector::observe_surprise(self, err * err);
         if triggered && self.rls_enabled {
             // RLS regime-shift reopen: the readout replaces the backbone as the predictor,
-            // and structural mutations / hard resets stay disabled while it is active.
-            // Only a strong surprise jump (surprise > RLS_REOPEN_RATIO * ema) re-opens the
-            // readout: inflate the covariance diagonal (keeps P SPD, raises gains) and decay
-            // readout weights so the new regime is learned in a few ticks. Mild/seasonal
-            // drift keeps the accumulated mapping. Clearing CUSUM/cooldown avoids repeated
-            // firing on the high-error plateau after a genuine flip.
+            // so hard backbone resets stay disabled while it is active.
+            // On a CUSUM shift only a strong surprise jump (surprise > RLS_REOPEN_RATIO *
+            // ema) re-opens the readout: inflate the covariance diagonal (keeps P SPD, raises
+            // gains) and decay readout weights so the new regime is learned in a few ticks.
+            // Mild/seasonal drift keeps the accumulated mapping. Clearing CUSUM/cooldown avoids
+            // repeated firing on the high-error plateau after a genuine flip.
+            // High-EMA triggers without a CUSUM shift instead propose structural mutations so
+            // the readout gets nonlinear specialist activation columns to mix in (accepted
+            // only on a large held-out gain, `RLS_MUTATION_MARGIN`).
             if self.cusum >= crate::detector::CUSUM_THRESHOLD {
                 if self.global_surprise
                     > RLS_REOPEN_RATIO * self.global_err_ema.max(0.05)
@@ -1521,6 +1529,8 @@ impl Graph {
                 }
                 self.cusum = 0.0;
                 self.cooldown = 12;
+            } else {
+                let _ = crate::evolver::try_mutate(self);
             }
         } else if triggered {
             // Two-stage plasticity hierarchy:

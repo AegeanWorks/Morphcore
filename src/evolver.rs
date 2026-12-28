@@ -11,7 +11,7 @@ use crate::plasticity::{
 };
 use crate::{
     D, LATENT_DIM, LATENT_IN, MAX_HEADS, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN,
-    MUTATION_WARMUP_TICKS, SHADOW_WINDOW,
+    MUTATION_WARMUP_TICKS, RLS_MUTATION_MARGIN, SHADOW_WINDOW,
 };
 
 #[derive(Clone, Copy)]
@@ -780,7 +780,13 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
     // mutations only commit for genuine nonlinear/compositional gains (not 1% noise).
     // Scalar graphs need a slightly stricter held-out gate (10% vs 8% relative MSE gain);
     // multi-head shared-trunk graphs keep 8% because plan tasks depend on fast head rewiring.
-    let margin = if backup.head_dim > 1 { 0.92 } else { 0.90 };
+    let margin = if backup.rls_enabled {
+        RLS_MUTATION_MARGIN
+    } else if backup.head_dim > 1 {
+        0.92
+    } else {
+        0.90
+    };
     let mut best_held = base_held * margin;
     let mut dirty = false;
 

@@ -3126,8 +3126,18 @@ fn p11_rls_reopen_on_strong_surprise() {
     // 2. Generated abrupt-flip regime: the RLS readout with reopen wins on all seeds.
     let (reports, summary, _t) =
         run_stress_suite_with_options(0x5EED_57E5, 1, StressOptions { rls: true });
-    assert!(summary.wins >= 20, "stress --rls wins {}", summary.wins);
-    assert!(summary.mean_ratio < 0.85, "stress --rls mean_ratio {:.3}", summary.mean_ratio);
+    assert!(summary.wins >= 24, "stress --rls wins {}", summary.wins);
+    assert!(summary.mean_ratio < 0.78, "stress --rls mean_ratio {:.3}", summary.mean_ratio);
+    let nonlinear = reports
+        .iter()
+        .find(|r| r.name == "2-nonlinear-mixture")
+        .expect("nonlinear report");
+    assert!(
+        nonlinear.morphcore_mse <= 0.045,
+        "RLS + mutations must fit nonlinear-mixture, got {:.4}",
+        nonlinear.morphcore_mse
+    );
+    assert_eq!(nonlinear.win_rate, 1.0, "nonlinear RLS win rate {}", nonlinear.win_rate);
     let flip = reports
         .iter()
         .find(|r| r.name == "9-abrupt-flip")
@@ -3466,5 +3476,78 @@ fn p11_m2_sin_basis_eval_trains_and_gated_consistency() {
     assert!(sun_mc <= 760.0, "sunspots morphcore MSE {sun_mc:.1} (must not regress)");
 
     // 5. BasisId::Sin is a plain u8 variant: Graph layout and snapshot magic are unchanged.
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+}
+
+#[test]
+fn p11_b_rls_mutation_phi_is_stable_by_err_ema() {
+    use morphcore::graph::Graph;
+    use morphcore::learner::ForwardPass;
+    use morphcore::stress::{generate_task, StressFamily};
+    use morphcore::{D, RLS_DIM, RLS_K};
+
+    // 1. rls_phi binds activation columns by the slow `err_ema` score (lowest first, ties
+    //    by node index), not by the current output magnitude: a specialist node with a
+    //    lower err_ema keeps its slot even when a backbone node's output is far larger.
+    let mut g = Graph::new_rls(1);
+    g.nodes[0].err_ema = 0.50;
+    g.nodes[1].err_ema = 0.40;
+    g.nodes[2].err_ema = 0.30;
+    g.nodes[3].err_ema = 0.20;
+    g.nodes[4].active = true;
+    g.nodes[4].err_ema = 0.05;
+    let mut fwd = ForwardPass {
+        out: [0.0; 32],
+        in_vals: [[0.0; 2]; 32],
+        selected: [false; 32],
+        y_norm: 0.0,
+    };
+    for i in 0..5 {
+        fwd.selected[i] = true;
+        fwd.out[i] = (i as f32 + 1.0) * 0.5;
+    }
+    fwd.out[4] = 7.0;
+    let x_norm = [0.0f32; D];
+    let phi = g.rls_phi(&x_norm, &fwd);
+    // slot order by ascending err_ema: node 4, node 3, node 2, node 1
+    assert_eq!(phi[D], 7.0, "lowest-err node 4 must hold first activation slot");
+    assert_eq!(phi[D + 1], 2.0, "node 3 next");
+    assert_eq!(phi[D + 2], 1.5, "node 2 next");
+    assert_eq!(phi[D + 3], 1.0, "node 1 next");
+    assert_eq!(phi[RLS_DIM - 1], 1.0, "bias stays last");
+    assert_eq!(RLS_K, 4);
+    // Flipping output magnitudes does not move node identities across slots.
+    fwd.out[0] = 100.0;
+    fwd.out[4] = 0.1;
+    let phi2 = g.rls_phi(&x_norm, &fwd);
+    assert!(
+        (phi2[D] - 0.1).abs() < 1e-6,
+        "node 4 keeps slot 0 despite tiny output, got {}",
+        phi2[D]
+    );
+    assert_eq!(phi2[D + 1], 2.0);
+
+    // 2. With the RLS readout active, a high-EMA trigger proposes structural mutations and
+    //    a large nonlinear gain commits; the readout then fits the generated
+    //    nonlinear-mixture task far better than the pure-linear RLS baseline.
+    let task = generate_task(StressFamily::NonlinearMixture, 0);
+    let mut gr = Graph::new_rls(0x5EED_57E5 ^ 2u64.wrapping_mul(0x9E37_79B9) ^ 1);
+    let es = task.xs.len() / 5;
+    let (mut se, mut n) = (0.0f64, 0usize);
+    for (t, (x, &y)) in task.xs.iter().zip(task.ys.iter()).enumerate() {
+        let yh = gr.predict(x);
+        if t >= es {
+            se += ((y - yh) as f64).powi(2);
+            n += 1;
+        }
+        gr.update(x, y);
+    }
+    let mse = se / n as f64;
+    assert!(
+        gr.committed_mutations > 0,
+        "RLS graph must commit a nonlinear specialist on nonlinear-mixture"
+    );
+    assert!(mse < 0.05, "RLS nonlinear-mixture MSE {mse:.4}");
+    // State layout unchanged by the mutations-under-RLS support.
     assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 }

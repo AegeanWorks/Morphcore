@@ -48,6 +48,11 @@ pub const RLS_REOPEN_RATIO: f64 = 3.0;
 pub const RLS_REOPEN_P_ADD: f64 = 0.5;
 /// Readout-weight decay on a strong-shift reopen (old regime is stale, re-learn fast).
 pub const RLS_REOPEN_W_SCALE: f64 = 0.2;
+/// Held-out MSE acceptance margin for structural mutations proposed while the RLS readout
+/// is active. Half the default-scalar margin (0.90) so only large nonlinear gains commit;
+/// calibrated on the generated stress suite (0.60-0.70 regressed `sunspots-lag8-rls` by
+/// one spurious mutation, 0.50 keeps every realdata RLS task unchanged).
+pub const RLS_MUTATION_MARGIN: f64 = 0.50;
 /// Target empirical coverage for the calibrated prediction interval (`y_hat ± half_width`).
 pub const UNC_TARGET_COVERAGE: f32 = 0.8;
 /// Initial uncertainty quantile multiplier before calibration observations arrive.
