@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798495576.45471,
-    "completed_head": "572c4395cea4f829ff4673ecb86091d58094f813",
-    "completed_tree": "d6f4e74a626f9797683e52d320748485df655fd9",
+    "completed_at": 1798496278.76111,
+    "completed_head": "9e800fb0534b373214de2abe4f0a019e3e9457d0",
+    "completed_tree": "cc37332147f32d0007c6602f802e9f41df1f971c",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798502776.22067,
+    "lease_until": 1798503478.46565,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-sealed-eval-v1",
-    "updated_at": 1798495576.22067,
+    "task_id": "morphcore-p11-sealed-perturb-v1",
+    "updated_at": 1798496278.46565,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,77 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/3] M1: Huber-capped held-out mutation evaluation (eval_heldout_mse e^2 min 9.0, both scalar & multi-head) and gated scalar |x|-correlation Abs feature selection (1.5x bar over best linear corr) in src/evolver.rs. [2/3] M2: De-flake wall-clock test gates with assert_best_of_3_us helper (best-of-3 samples, unchanged thresholds) across 8 timing gates, plus unit test #52 and README P7 section + world table sync. [3/3] M3: Full before/after benchmark diff (bench/train/world/fsm/memory/plan/telemetry + swarm-16 telemetry metrics), 5/5 strict AIKit gates.",
-      "files_affected": [],
-      "head": "4698f02a44e29458cb4bddfe60d9a62ebe48ab70",
-      "impact_assessment": {
-        "benefits": "Telemetry swarm-16 task 1 improves across mean (0.6875 -> 0.6724), worst (0.8962 -> 0.7928), best (0.5797 -> 0.5506) and seed wins (4/16 -> 6/16); task 2 mean 0.5757 -> 0.5599, default telemetry task 2 0.5926 -> 0.5919; bench/train/world/fsm/memory/plan remain bit-identical (0.0000 MSE diff). Timing gates stay at identical microsecond thresholds but no longer flake under background load.",
-        "mitigation": "Gate the |x|-correlation Abs switch behind a 1.5x dominance bar so linear-driven suites stay bit-identical; verify all 7 suites row-by-row before/after; validate on 16 swamp worlds and an independent run; document honestly that task 3 and remaining task-1 losses are unchanged.",
-        "risks": "contract: evolver candidate scoring changes (Huber-capped held-out MSE, gated abs_feat); dependency: zero new crates; concurrency: unchanged deterministic; state: unchanged 18,752 B / MCRP0004. Test edits change how wall-clock samples are taken (best of 3) without lowering any threshold; a single-sample failure now retries up to twice.",
-        "why": "Swarm multi-seed evaluation exposed that the telemetry suite's default-seed wins on 1-drift-sensor-missing (and task 2) were partly seed-luck: across 16 swarm worlds task 1 lost 12/16 seeds (mean 0.6875 vs best linear 0.653) and task 2 mean was 0.5757. Root causes: (1) eval_heldout_mse summed raw squared normalized error so a single +-4/+-6 target spike in the 16-sample shadow window (56% likely on 5% spikes) dominated structural acceptance; (2) scalar Abs candidate selection used linear feat_corr (E[x_i |x_i|] = 0 by symmetry), so symmetric magnitude laws like |z2| could not be seen and Abs(Raw(4)) was admitted instead. Also observed wall-clock test gates flaking 2-3x under host load from a local llama-server."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "d46700921e5e6ac9b7d0338d012941309d1844f9ee35fd8807eb2ea48d0fe3b0",
-      "status": "in_progress",
-      "task_id": "morphcore-telemetry-mutation-robustness-v1",
-      "timestamp": 1798229559.51251,
-      "timestamp_str": "2026-12-25 23:12:39",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/3] Fixed telemetry mutation robustness in src/evolver.rs: Huber-capped held-out evaluation (e^2 min 9.0) and gated scalar |x|-correlation Abs selection (1.5x dominance bar). Added unit test #52; de-flaked 8 wall-clock test gates via assert_best_of_3_us (best-of-3 samples, identical thresholds); added README P7 section and synced world table numbers. 52/52 tests, 5/5 gates.",
-      "files_affected": [
-        "src/evolver.rs",
-        "tests/unit_tests.rs",
-        "README.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "4698f02a44e29458cb4bddfe60d9a62ebe48ab70",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-telemetry-mutation-robustness-v1",
-      "timestamp": 1798229624.00711,
-      "timestamp_str": "2026-12-25 23:13:44",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 2/3] Verified before/after: bench (35 rows), train (44 rows), world, fsm, memory, plan bit-identical in MSE; default telemetry task2 0.5926->0.5919; swarm-16 telemetry task1 mean 0.6875->0.6724 (worst 0.8962->0.7928, best 0.5797->0.5506, wins 4/16->6/16), task2 mean 0.5757->0.5599; state unchanged 18,752 B; 52/52 tests (timing gates de-flaked with best-of-3), 5/5 gates.",
-      "files_affected": [
-        "README.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "d39ca1d76c559b17fb9c341ec91988124527708d",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-telemetry-mutation-robustness-v1",
-      "timestamp": 1798229687.68638,
-      "timestamp_str": "2026-12-25 23:14:47",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "delivery": {
@@ -482,6 +411,69 @@
       "task_id": "morphcore-p11-sealed-eval-v1",
       "timestamp": 1798495576.45471,
       "timestamp_str": "2026-12-29 01:06:16"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 follow-up M2: measured single-constant perturbation robustness of the sealed baseline (RLS_LAMBDA, RLS_REOPEN_RATIO, RLS_MUTATION_MARGIN, ALPHA_MAX_BACKBONE, CUSUM_THRESHOLD, MUTATION_COOLDOWN; 2 values each, rebuild + sealed + sealed --rls, restored); documented in README; refactored README to stay under 50k chars.",
+      "files_affected": [],
+      "head": "9e800fb0534b373214de2abe4f0a019e3e9457d0",
+      "impact_assessment": {
+        "benefits": "Across 12 single-constant perturbations RLS mean 0.854..0.893 (all 90% CI upper <= 0.929) and default 1.119..1.139 (CI straddles 1.0); headroom hint (ALPHA_MAX_BACKBONE 0.80 / MUTATION_COOLDOWN 18 -> default 48-49 wins) documented.",
+        "mitigation": "README size 49,330/50,000 (670 spare); 64/64 tests; 5/5 gates; no source change from perturbation runs (files restored, verified git status).",
+        "risks": "contract: docs-only commit 9e800fb; dependency: none; concurrency: none; state: none.",
+        "why": "Need evidence the sealed RLS advantage is architectural rather than one hand-tuned calibration."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "10826f1d521a8a3cb0a645f3af32cda4e6e3daf9c51649338a43f7bcde66ca3e",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-sealed-perturb-v1",
+      "timestamp": 1798496278.16624,
+      "timestamp_str": "2026-12-29 01:17:58",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Perturbation robustness pass documented (9e800fb); all constants restored; 64/64 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "9e800fb0534b373214de2abe4f0a019e3e9457d0",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-sealed-perturb-v1",
+      "timestamp": 1798496278.46565,
+      "timestamp_str": "2026-12-29 01:17:58",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-sealed-perturb-v1' completed successfully.",
+      "head": "9e800fb0534b373214de2abe4f0a019e3e9457d0",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-sealed-perturb-v1",
+      "timestamp": 1798496278.76111,
+      "timestamp_str": "2026-12-29 01:17:58"
     }
   ],
   "version": 1
