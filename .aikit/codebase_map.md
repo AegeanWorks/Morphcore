@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `32`
+- **Total Rust Modules**: `31`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `67`
 - **Total Rust Public Functions**: `194`
-- **Total Rust Source Lines**: `14002`
+- **Total Rust Source Lines**: `13981`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`32` module(s))
+- **Indexed**: python (`3` module(s)), rust (`31` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -72,8 +72,6 @@
 ---
 
 ## 🦀 Rust Modules
-
-### `examples/diag.rs` (21 lines)
 
 ### `src/backend.rs` (102 lines)
 > Pluggable execution backend boundary (PRINCIPLE-009).
