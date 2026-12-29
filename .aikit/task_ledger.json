@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798498639.26644,
-    "completed_head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
-    "completed_tree": "1e73d49b0c1ca9d334b0d6a7ecd3d716c0c1b272",
+    "completed_at": 1798520756.20797,
+    "completed_head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
+    "completed_tree": "f726ce776c1ea290279780745b5f46c1aff86ed7",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798505838.96563,
+    "lease_until": 1798527955.8465,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-heldout-real-v1",
-    "updated_at": 1798498638.96563,
+    "task_id": "morphcore-p11-m3-sealed-diag-v1",
+    "updated_at": 1798520755.8465,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,94 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 2/4] Added vendored real-world datasets (data/diabetes.csv 442x11, data/co2.csv 2284, data/sunspots.csv 309; ASSETS.md provenance), zero-dep baselines (PersistenceBaseline, OnlineRlsBaseline clipped ridge RLS, OnlineMlpBaseline 8->16 tanh SGD), src/realdata.rs prequential suite (20% burn-in, shared Welford scaler), morphcore realdata CLI, README section, and unit test #54 (54/54 tests, 5/5 gates). Honest results: diabetes-8 MC 3986.6 beats StdNLMS 4443.3 and StdReset 4902.2 but loses to RLS 3624.6 / MLP 3547.0; co2-lag4 MC 0.2895 loses to NLMS 0.2478 / RLS 0.2440 / persist 0.2487; sunspots-lag8 MC 752.6 loses to NLMS 424.2 / RLS 401.8 / MLP 336.5 / persist 643.7 (3 mostly spurious muts). Decision: pivot M3 from input encoder to learner consistency/capacity per plan.",
-      "files_affected": [
-        "ASSETS.md",
-        "README.md",
-        "data/diabetes.csv",
-        "data/co2.csv",
-        "data/sunspots.csv",
-        "src/baselines.rs",
-        "src/lib.rs",
-        "src/main.rs",
-        "src/realdata.rs",
-        "src/stream.rs",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "04e631d4c0c0c2afdab8706dcd330f497a62359e",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-realdata-encoder-v1",
-      "timestamp": 1798237774.03317,
-      "timestamp_str": "2026-12-26 01:29:34",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 3/4] Shipped opt-in wide raw-input encoder after M2 evidence rejected encoder-for-accuracy and all learner tweaks regressed synthetic suites: Graph::new_raw(seed, raw_dim 9..=32) with raw Welford stats, EWMA relevance moments, one-shot top-8 |corr(x_i,y)| selection at 24 obs before mutations, backbone/ring reset on remap, predict_raw/update_raw; inactive for raw_dim<=D (all 8-wide suites bit-identical). Exposed via stream --raw-dim, inspect text/JSON (raw_dim/raw_encoder_active/raw_selected/raw_sel), snapshot MCRP0005, size 19,808 B. Test #55 covers synthetic 12-feature selection, wide CSV streaming, missing hold, lag rejection, snapshot round-trip. 55/55 tests, 5/5 gates.",
-      "files_affected": [
-        "README.md",
-        "src/backend.rs",
-        "src/graph.rs",
-        "src/inspect.rs",
-        "src/learner.rs",
-        "src/llm_bridge.rs",
-        "src/main.rs",
-        "src/planner.rs",
-        "src/snapshot.rs",
-        "src/stream.rs",
-        "src/telemetry.rs",
-        "src/world.rs",
-        "tests/unit_tests.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "b8f2cb0fd03091b61a7c76770972c63531ea0726",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-realdata-encoder-v1",
-      "timestamp": 1798241166.08979,
-      "timestamp_str": "2026-12-26 02:26:06",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 4/4] Final verification: 55/55 tests, 5/5 strict AIKit gates (exit 0); 8-wide suites bit-identical before/after P8 (bench 35 rows, train 44 rows, world, fsm, memory, plan, telemetry, swarm 4) via summary probe; realdata suite 3 tasks 5.06 ms; wide encoder stream --raw-dim 12 selects cols [9,11,...] and saves/loads MCRP0005; Graph 19,808 B (4,768 B headroom); README synced with M1/M2/M3 details and honest verdict.",
-      "files_affected": [
-        "README.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "68c292dfde3aa617927d232d508a9efb14746564",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-realdata-encoder-v1",
-      "timestamp": 1798241380.41823,
-      "timestamp_str": "2026-12-26 02:29:40",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "delivery": {
@@ -472,6 +384,69 @@
       "task_id": "morphcore-p11-heldout-real-v1",
       "timestamp": 1798498639.26644,
       "timestamp_str": "2026-12-29 01:57:19"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 follow-up M3 diagnostics: analyzed sealed default failures (linear-mixture concentrated in cold-start mutation accepted at tick 32 with 16-sample holdout/probe; normal 0.158 vs no-mut 0.052 vs NLMS 0.0505; freeing specialists at 48/64 recovers 0.086/0.088); probed MIN_RING 48/64, plateau-gated Stage-2, non-shift margin 0.5-0.7 (sealed improves 1.133->1.072..1.117 but bench regresses) and RLS strong-ratio/coherence probes (periodic-switch CUSUM never fires; no separation); all reverted, README diagnostics updated.",
+      "files_affected": [],
+      "head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
+      "impact_assessment": {
+        "benefits": "Identified cold-start mutation acceptance as default sealed failure driver; measured that specialist retirement recovers most of the loss; documented 8 rejected probes with numbers.",
+        "mitigation": "All probes reverted; tests 65/65; sealed/sealed --rls/bench/realdata outputs bit-identical to baseline; README 48,181/50,000 chars.",
+        "risks": "contract: docs-only commit ba8bf6b; dependency: none; concurrency: none; state: none.",
+        "why": "M3 mechanism work must be gated by the sealed scoreboard without regressing existing suites."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "a17a75aef240ff38859ae6b2bed8f6d55d444af6526dcb4247423e91754052e0",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-m3-sealed-diag-v1",
+      "timestamp": 1798520746.89081,
+      "timestamp_str": "2026-12-29 08:05:46",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Sealed M3 diagnostics documented (ba8bf6b); all probes reverted; 65/65 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-m3-sealed-diag-v1",
+      "timestamp": 1798520755.8465,
+      "timestamp_str": "2026-12-29 08:05:55",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-m3-sealed-diag-v1' completed successfully.",
+      "head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-m3-sealed-diag-v1",
+      "timestamp": 1798520756.20797,
+      "timestamp_str": "2026-12-29 08:05:56"
     }
   ],
   "version": 1
