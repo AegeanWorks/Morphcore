@@ -1,17 +1,18 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798530187.99786,
-    "completed_head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
-    "completed_tree": "2fd62b0ed42772979fa211939dec1687fc2a15d8",
+    "completed_at": 1798532795.00378,
+    "completed_head": "62a57070ceaf7219e852a2eb0d87924dad0aa8f3",
+    "completed_tree": "68604096527af99692deaf13449371e46f9c3105",
+    "completed_without_impact_assessment": true,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798537387.72228,
+    "lease_until": 1798539994.62551,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-m3-autostep-v1",
-    "updated_at": 1798530187.72228,
+    "task_id": "morphcore-p11-m3-coldstart-v1",
+    "updated_at": 1798532794.62551,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,44 +21,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Periodic-switch analysis and 11 detector probes documented; all code reverted; 62/62 tests, 5/5 gates.",
-      "files_affected": [
-        "README.md"
-      ],
-      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-adaptivity-v2",
-      "timestamp": 1798480602.05217,
-      "timestamp_str": "2026-12-28 20:56:42",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-adaptivity-v2' completed successfully.",
-      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-adaptivity-v2",
-      "timestamp": 1798480602.31175,
-      "timestamp_str": "2026-12-28 20:56:42"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 follow-up B: allow structural mutations under opt-in RLS readout (high-EMA non-CUSUM triggers, RLS_MUTATION_MARGIN=0.50) and rank RLS activation columns by slow err_ema for stable node identity; stress --rls wins 22 -> 25/33, mean_ratio 0.791 -> 0.736, nonlinear-mixture 0.1158 -> 0.0357; realdata RLS tasks and all default suites bit-identical.",
@@ -448,6 +411,44 @@
       "task_id": "morphcore-p11-m3-autostep-v1",
       "timestamp": 1798530187.99786,
       "timestamp_str": "2026-12-29 10:43:07"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Cold-start acceptance probes documented; all code reverted; 65/65 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "62a57070ceaf7219e852a2eb0d87924dad0aa8f3",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-m3-coldstart-v1",
+      "timestamp": 1798532794.62551,
+      "timestamp_str": "2026-12-29 11:26:34",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-m3-coldstart-v1' completed successfully.",
+      "head": "62a57070ceaf7219e852a2eb0d87924dad0aa8f3",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-m3-coldstart-v1",
+      "timestamp": 1798532795.00378,
+      "timestamp_str": "2026-12-29 11:26:35"
     }
   ],
   "version": 1
