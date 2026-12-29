@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798520756.20797,
-    "completed_head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
-    "completed_tree": "f726ce776c1ea290279780745b5f46c1aff86ed7",
+    "completed_at": 1798530187.99786,
+    "completed_head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
+    "completed_tree": "2fd62b0ed42772979fa211939dec1687fc2a15d8",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798527955.8465,
+    "lease_until": 1798537387.72228,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-m3-sealed-diag-v1",
-    "updated_at": 1798520755.8465,
+    "task_id": "morphcore-p11-m3-autostep-v1",
+    "updated_at": 1798530187.72228,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,68 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-realdata-encoder-v1' completed successfully.",
-      "head": "68c292dfde3aa617927d232d508a9efb14746564",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-realdata-encoder-v1",
-      "timestamp": 1798241380.73133,
-      "timestamp_str": "2026-12-26 02:29:40"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 follow-up A: analyzed periodic-switch losses (seed 0 muts=0, seeds 1-2 track but still trail NLMS; oracle flip-synchronized reset 0.4894 vs NLMS 0.6797); probed 11 reset/detector variants, all reverted under the no-regression gate; README diagnostics updated.",
-      "files_affected": [],
-      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
-      "impact_assessment": {
-        "benefits": "Validated that a fast change-point reset is worth ~0.36 MSE (oracle 0.489) and ruled out 11 detector variants with measurements; no code regressions.",
-        "mitigation": "All probes reverted; 62/62 tests and suite outputs verified at baseline; results recorded in README.",
-        "risks": "contract: none; dependency: none; concurrency: none; state: none; docs-only commit 6ffcb64.",
-        "why": "Stress suite loses 11-periodic-switch (0.8497 vs NLMS 0.6797) and label-noise/missingness/lags; follow-up A targets the default-path reset policy trade-off."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "62ab078276943eb9ea6f166766c0dafe93c4f543e9b2329a174533f17f112948",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-adaptivity-v2",
-      "timestamp": 1798480496.03112,
-      "timestamp_str": "2026-12-28 20:54:56",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "description": "[milestone 1/1] Periodic-switch analysis and 11 detector probes documented; all code reverted; 62/62 tests, 5/5 gates.",
-      "files_affected": [
-        "README.md"
-      ],
-      "head": "6ffcb642eee6a009e4163da2153141b4ea30f959",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-adaptivity-v2",
-      "timestamp": 1798480530.30914,
-      "timestamp_str": "2026-12-28 20:55:30",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -447,6 +385,69 @@
       "task_id": "morphcore-p11-m3-sealed-diag-v1",
       "timestamp": 1798520756.20797,
       "timestamp_str": "2026-12-29 08:05:56"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 M3 follow-up: corrected bench metric parsing (MeanMSE, not WorstMSE); probed Autostep meta parameters (MU/NU/E_CLAMP/ALPHA_MIN/ALPHA_MAX/ALPHA_FLOOR_YOUNG/ALPHA_MAX_YOUNG/M_FLOOR), MATURITY_TICKS 20-64, MIN_RING 40-64, non-shift margins 0.5-0.8, warmup-controlled baseline variants (global and scalar cold-start-only), RLS lower-EMA mutation proposals and unconditional strong-ratio reopen; none cleared sealed + zero-regression gate. MU=0.05 improves sealed 1.133->1.095/wins54 and stress 0.919 but regresses train round4 and blows up 6-co2-lag4-rls (14738). All code reverted; README updated.",
+      "files_affected": [],
+      "head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
+      "impact_assessment": {
+        "benefits": "Re-validated rejected gates with correct bench MeanMSE; identified warmup-baseline asymmetry (candidate warmed, base not) and MU=0.05 as strong sealed signal; documented why each is blocked (train/plan/telemetry/RLS).",
+        "mitigation": "All probes reverted; src tree clean vs HEAD; 65/65 tests, 5/5 gates; sealed/sealed --rls/bench/stress outputs match 7efda94 baseline.",
+        "risks": "contract: docs-only commit 9a63b23; dependency: none; concurrency: none; state: none.",
+        "why": "M3 mechanism work must pass sealed scoreboard without existing-suite regressions; bench MeanMSE readings had been mis-parsed as WorstMSE in earlier probes, so candidate mechanisms needed re-validation."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "39d2a73f41e42248e7b0632724d6622c4dc1d7c02109872aaa26ae454ef00267",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-m3-autostep-v1",
+      "timestamp": 1798530177.57482,
+      "timestamp_str": "2026-12-29 10:42:57",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] M3 autostep/baseline-warm probes documented (9a63b23); all code reverted; 65/65 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-m3-autostep-v1",
+      "timestamp": 1798530187.72228,
+      "timestamp_str": "2026-12-29 10:43:07",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-m3-autostep-v1' completed successfully.",
+      "head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-m3-autostep-v1",
+      "timestamp": 1798530187.99786,
+      "timestamp_str": "2026-12-29 10:43:07"
     }
   ],
   "version": 1
