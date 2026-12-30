@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798643193.93467,
-    "completed_head": "c8ca2836fd189186b1139a24428b2d61c31129e5",
-    "completed_tree": "22e5cec3a25ad2b3f8444cb5db9c2d62d466fae5",
+    "completed_at": 1798661524.70941,
+    "completed_head": "a3693b302bf6637e5ade673f6dd8ebed1b876f4f",
+    "completed_tree": "943691640a7685501f7ebd3702e39a75fa49c22d",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798650393.60459,
+    "lease_until": 1798668723.45133,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-m3-rlsphi-v1",
-    "updated_at": 1798643193.60459,
+    "task_id": "morphcore-p11-longlags-v1",
+    "updated_at": 1798661523.45133,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,74 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/2] P11 follow-up M0: add src/sealed.rs + morphcore sealed [--rls] [--workers] -- 11 families x 12 seeds = 132 tasks with structure sampled per seed (length, slot permutation, lag offsets 1..=16, shift/drift/period timing, noise scale/tail, missing rate, scales, collinear pattern), own seed namespace, per-seed ratio med[min..max] and deterministic bootstrap 90% CI; README baseline at 7efda94; unit test p12_m0_sealed.",
-      "files_affected": [],
-      "head": "572c4395cea4f829ff4673ecb86091d58094f813",
-      "impact_assessment": {
-        "benefits": "Sealed baseline published: default wins=45/132 mean_ratio=1.133 [90% CI 1.073..1.196] worst_decile=2.033; --rls wins=86/132 mean_ratio=0.864 [0.829..0.899] worst_decile=1.120. Deterministic across reruns and workers; all existing suites metric-identical; 64/64 tests.",
-        "mitigation": "Verified 0 metric diffs across bench/train/world/fsm/memory/plan/telemetry/realdata/stress; bit-identical reruns and worker counts in test and release; sealed tests fast (0.09s).",
-        "risks": "contract: no Graph layout or snapshot change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
-        "why": "stress uses hand-authored fixed family structure; gains may be local tuning rather than adaptivity. Need a sealed randomized-structure scoreboard before further mechanism work."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "7274f85510e3c10857efa6e7bcde9e20d9007d56c52cf8ca76cc81a79bd04517",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-sealed-eval-v1",
-      "timestamp": 1798495558.07408,
-      "timestamp_str": "2026-12-29 01:05:58",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Sealed randomized-structure evaluation protocol committed (572c439); 64/64 tests, 5/5 gates; baseline documented in README; existing suites metric-identical.",
-      "files_affected": [
-        "src/sealed.rs",
-        "src/lib.rs",
-        "src/main.rs",
-        "src/stress.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "572c4395cea4f829ff4673ecb86091d58094f813",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-sealed-eval-v1",
-      "timestamp": 1798495576.22067,
-      "timestamp_str": "2026-12-29 01:06:16",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-sealed-eval-v1' completed successfully.",
-      "head": "572c4395cea4f829ff4673ecb86091d58094f813",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-sealed-eval-v1",
-      "timestamp": 1798495576.45471,
-      "timestamp_str": "2026-12-29 01:06:16"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 follow-up M2: measured single-constant perturbation robustness of the sealed baseline (RLS_LAMBDA, RLS_REOPEN_RATIO, RLS_MUTATION_MARGIN, ALPHA_MAX_BACKBONE, CUSUM_THRESHOLD, MUTATION_COOLDOWN; 2 values each, rebuild + sealed + sealed --rls, restored); documented in README; refactored README to stay under 50k chars.",
@@ -444,6 +376,72 @@
       "task_id": "morphcore-p11-m3-rlsphi-v1",
       "timestamp": 1798643193.93467,
       "timestamp_str": "2026-12-30 18:06:33"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 gap D: stream --lags accepts 1..=32; values > 8 auto-create wide raw encoder (raw_dim=lags), one raw column per lag; mismatch --lags/--raw-dim rejected with Why/Fix; long-lag window composes with --diff/--log-target; unit test p13_stream_long_lags_via_wide_encoder (lag-12 series: 16-wide 0.0048 vs 8-wide 0.0080).",
+      "files_affected": [],
+      "head": "a3693b302bf6637e5ade673f6dd8ebed1b876f4f",
+      "impact_assessment": {
+        "benefits": "Long-lag windows up to 32 work through the existing wide raw encoder (top-8 lag selection by correlation), zero Graph layout change (21,280 B), CLI stays backward-compatible for --lags 1..=8; 66/66 tests; all existing suites bit-identical (sealed 45/132 1.133, --rls 86/132 0.864, stress 14/33 0.961).",
+        "mitigation": "Mismatch paths return exit 2 with Why/Fix; unit test covers 16-wide vs 8-wide, --diff composition, mismatch error and size pin; README trimmed to 49,919/50,000 chars.",
+        "risks": "contract: stream CLI arg range/validation; no Graph/snapshot layout change (MCRP0009); dependency: none; concurrency: none; state: none.",
+        "why": "Input-breadth gap D: stream --lags was capped at 8 (D=8) and rejected with the wide encoder, so long-lag series could not be modeled."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "d10a3f00005c598348c7abeab0aa4209a1a3f28080ff386f1704a2bc43a9ded2",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-longlags-v1",
+      "timestamp": 1798661513.54565,
+      "timestamp_str": "2026-12-30 23:11:53",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Long-lag stream windows via wide raw encoder committed (a3693b3); 66/66 tests, 5/5 gates.",
+      "files_affected": [
+        "src/stream.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md"
+      ],
+      "head": "a3693b302bf6637e5ade673f6dd8ebed1b876f4f",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-longlags-v1",
+      "timestamp": 1798661523.45133,
+      "timestamp_str": "2026-12-30 23:12:03",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-longlags-v1' completed successfully.",
+      "head": "a3693b302bf6637e5ade673f6dd8ebed1b876f4f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-longlags-v1",
+      "timestamp": 1798661524.70941,
+      "timestamp_str": "2026-12-30 23:12:04"
     }
   ],
   "version": 1
