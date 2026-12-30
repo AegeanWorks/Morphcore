@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `70`
 - **Total Rust Public Functions**: `200`
-- **Total Rust Source Lines**: `15001`
+- **Total Rust Source Lines**: `15036`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`33` module(s))
@@ -139,7 +139,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1263 lines)
+### `src/main.rs` (1276 lines)
 
 ### `src/memory.rs` (407 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -197,7 +197,7 @@
 > CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
 - **Functions**: `save_snapshot_atomic`, `load_snapshot`
 
-### `src/stream.rs` (433 lines)
+### `src/stream.rs` (455 lines)
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
 - **Types**: `MissingPolicy`, `StreamSummary`, `StreamOptions`
 - **Functions**: `run_stream`, `run_stream_with_policy`, `run_stream_with_options`

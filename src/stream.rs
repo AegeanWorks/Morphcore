@@ -132,7 +132,9 @@ fn parse_row_into(line: &str, buf: &mut [f32; MAX_RAW_IN + MAX_HEADS]) -> usize 
 
 /// Stream a tabular numeric source online into `graph` with O(1) memory.
 /// If `lags > 0`, treats the first column as a univariate series and constructs
-/// a rolling lag feature vector `[y_{t-1}, ..., y_{t-lags}, 0...]` (clamped to `D`).
+/// a rolling lag feature vector `[y_{t-1}, ..., y_{t-lags}, 0...]` (clamped to `D`);
+/// a wide raw-encoder graph (`raw_dim > D`) instead accepts `lags == raw_dim` up to
+/// `MAX_RAW_IN` with one raw column per lag.
 pub fn run_stream<R: BufRead>(
     graph: &mut Graph,
     reader: R,
@@ -167,22 +169,30 @@ pub fn run_stream_with_options<R: BufRead>(
     let t0 = Instant::now();
     let wide_rd = (graph.raw_dim as usize).clamp(D, MAX_RAW_IN);
     let wide = wide_rd > D;
-    let lag_k = lags.min(D);
-    if wide && lag_k > 0 {
+    if wide && lags > 0 && lags != wide_rd {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!(
-                "--lags cannot be combined with a wide raw encoder (raw_dim={wide_rd}).\nWhy: lag windows are univariate 8-wide features.\nFix: omit --lags or omit --raw-dim."
+                "lag window {lags} does not match wide raw encoder raw_dim={wide_rd}.\nWhy: long lag windows feed the wide raw encoder, one raw column per lag.\nFix: pass --lags {wide_rd}, or use --lags <1..={D}> without --raw-dim."
             ),
         ));
     }
+    let lag_k = if lags == 0 {
+        0
+    } else if wide {
+        wide_rd
+    } else {
+        lags.min(D)
+    };
     if opts.diff && lag_k == 0 {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "--diff requires --lags <1..=8>.\nWhy: first differencing only applies to a univariate lag series.\nFix: pass --lags K or omit --diff.".to_string(),
+            format!(
+                "--diff requires --lags <1..={MAX_RAW_IN}>.\nWhy: first differencing only applies to a univariate lag series.\nFix: pass --lags K or omit --diff."
+            ),
         ));
     }
-    let mut lag_buf = [0.0f32; D];
+    let mut lag_buf = [0.0f32; MAX_RAW_IN];
     let mut lag_filled = 0usize;
     let mut last_series: Option<f32> = None;
     let mut prev_level: Option<f32> = None;
@@ -265,14 +275,26 @@ pub fn run_stream_with_options<R: BufRead>(
             };
             prev_level = Some(v);
             if lag_filled >= lag_k {
-                let z_hat = graph.predict(&lag_buf);
+                let z_hat = if wide {
+                    graph.predict_raw(&lag_buf[..wide_rd], wide_rd)
+                } else {
+                    let mut x8 = [0.0f32; D];
+                    x8.copy_from_slice(&lag_buf[..D]);
+                    graph.predict(&x8)
+                };
                 let v_hat = match base_level {
                     Some(pv) => pv + z_hat,
                     None => z_hat,
                 };
                 let y_hat = if opts.log_target { sexp1m(v_hat) } else { v_hat };
                 se_sum += sq_err(y, y_hat);
-                graph.update(&lag_buf, s_t);
+                if wide {
+                    graph.update_raw(&lag_buf[..wide_rd], wide_rd, s_t);
+                } else {
+                    let mut x8 = [0.0f32; D];
+                    x8.copy_from_slice(&lag_buf[..D]);
+                    graph.update(&x8, s_t);
+                }
                 rows += 1;
             }
             // Shift lag window right and insert newest (transformed) value at index 0.

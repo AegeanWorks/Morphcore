@@ -43,7 +43,7 @@ fn print_help() {
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
-    println!("  morphcore stream [--file <path>] [--lags <1..=8>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--rls] [--log-target] [--diff] [--load <snap>] [--save <snap>]");
+    println!("  morphcore stream [--file <path>] [--lags <1..=32>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--rls] [--log-target] [--diff] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
     println!();
     println!("--workers: 1 (default, single-core deterministic) .. 256, or 'auto' (all logical cores).");
@@ -283,9 +283,9 @@ fn run_stream_cli(args: &[String]) -> i32 {
             }
             "--lags" if i + 1 < args.len() => {
                 match args[i + 1].parse::<usize>() {
-                    Ok(v) if (1..=8).contains(&v) => lags = v,
+                    Ok(v) if (1..=MAX_RAW_IN).contains(&v) => lags = v,
                     _ => {
-                        eprintln!("Invalid --lags value.\nWhy: lags must be an integer in 1..=8.\nFix: pass e.g. --lags 4.");
+                        eprintln!("Invalid --lags value.\nWhy: lags must be an integer in 1..={MAX_RAW_IN} (values > {D} use the wide raw encoder).\nFix: pass e.g. --lags 4 or --lags 16.");
                         return 2;
                     }
                 }
@@ -355,6 +355,17 @@ fn run_stream_cli(args: &[String]) -> i32 {
         return 2;
     }
 
+    // Long lag windows (--lags > D) feed the wide raw encoder, one raw column per lag.
+    if lags > D {
+        match raw_dim_opt {
+            Some(rd) if rd != lags => {
+                eprintln!("--lags {lags} requires --raw-dim {lags} (got {rd}).\nWhy: long lag windows feed the wide raw encoder, one raw column per lag.\nFix: pass --raw-dim {lags}, or omit --raw-dim.");
+                return 2;
+            }
+            _ => raw_dim_opt = Some(lags),
+        }
+    }
+
     let mut graph = match load_path {
         Some(ref p) => match load_snapshot(p) {
             Ok(mut g) => {
@@ -403,14 +414,16 @@ fn run_stream_cli(args: &[String]) -> i32 {
         return 2;
     }
     if lags > 0 && graph.raw_encoder_active() {
-        eprintln!(
-            "--lags cannot be combined with a wide raw encoder (raw_dim={}).\nWhy: lag windows are univariate 8-wide features.\nFix: omit --lags or omit --raw-dim.",
-            graph.raw_dim
-        );
-        return 2;
+        let rd = graph.raw_dim as usize;
+        if lags != rd {
+            eprintln!(
+                "--lags {lags} does not match wide raw encoder raw_dim={rd}.\nWhy: long lag windows feed the wide raw encoder, one raw column per lag.\nFix: pass --lags {rd}, or use --lags <1..={D}> without --raw-dim."
+            );
+            return 2;
+        }
     }
     if stream_opts.diff && lags == 0 {
-        eprintln!("--diff requires --lags <1..=8>.\nWhy: first differencing only applies to a univariate lag series.\nFix: pass --lags K or omit --diff.");
+        eprintln!("--diff requires --lags <1..={MAX_RAW_IN}>.\nWhy: first differencing only applies to a univariate lag series.\nFix: pass --lags K or omit --diff.");
         return 2;
     }
 

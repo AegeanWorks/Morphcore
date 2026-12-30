@@ -3670,3 +3670,91 @@ fn p12_m1_heldout_checksums_and_baselines() {
     }
     assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
 }
+
+#[test]
+fn p13_stream_long_lags_via_wide_encoder() {
+    use morphcore::graph::Graph;
+    use morphcore::stream::{run_stream_with_options, MissingPolicy, StreamOptions};
+    use std::io::Cursor;
+
+    // Series with an explicit lag-12 dependency: y_t = 0.8*y_{t-12} + 0.2*y_{t-1} + noise.
+    let mut s: u64 = 0x1234_5678;
+    let mut next = || -> f64 {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((s >> 33) as f64 / (1u64 << 31) as f64) - 1.0
+    };
+    let n = 600usize;
+    let mut series = vec![0.0f32; n];
+    for t in 12..n {
+        let noise = next() * 0.1;
+        series[t] = (0.8 * series[t - 12] as f64 + 0.2 * series[t - 1] as f64 + noise) as f32;
+    }
+    let mut csv = String::new();
+    for v in &series {
+        csv.push_str(&format!("{v:.5}\n"));
+    }
+
+    // 1. 8-wide lag window (existing path) vs 16-wide wide raw encoder (one column per lag):
+    //    the wide encoder selects the informative lag-12 column once 24 rows are seen.
+    let mut narrow = Graph::new(0x5EED);
+    let narrow_sum = run_stream_with_options(
+        &mut narrow,
+        Cursor::new(csv.as_bytes()),
+        8,
+        MissingPolicy::Skip,
+        StreamOptions::default(),
+    )
+    .unwrap();
+    let mut wide = Graph::new_raw(0x5EED, 16);
+    let wide_sum = run_stream_with_options(
+        &mut wide,
+        Cursor::new(csv.as_bytes()),
+        16,
+        MissingPolicy::Skip,
+        StreamOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(narrow_sum.rows, wide_sum.rows + 8);
+    assert!(wide_sum.mean_mse.is_finite() && narrow_sum.mean_mse.is_finite());
+    assert!(
+        wide_sum.mean_mse < narrow_sum.mean_mse * 0.75,
+        "16-wide long-lag encoder {:.4} should beat 8-wide {:.4}",
+        wide_sum.mean_mse,
+        narrow_sum.mean_mse
+    );
+    assert!(wide.raw_dim == 16 && wide.raw_selected);
+    assert!(
+        wide.raw_sel.contains(&11),
+        "selected top lags should include lag 12 (column index 11), got {:?}",
+        wide.raw_sel
+    );
+
+    // 2. Long-lag window composes with --diff (value-space first differencing).
+    let mut wide_diff = Graph::new_raw(0x5EED, 16);
+    let diff_sum = run_stream_with_options(
+        &mut wide_diff,
+        Cursor::new(csv.as_bytes()),
+        16,
+        MissingPolicy::Skip,
+        StreamOptions { log_target: false, diff: true },
+    )
+    .unwrap();
+    assert!(diff_sum.mean_mse.is_finite() && diff_sum.rows >= wide_sum.rows - 1);
+
+    // 3. A lag window must match the wide encoder width exactly.
+    let mut mismatch = Graph::new_raw(0x5EED, 12);
+    let err = run_stream_with_options(
+        &mut mismatch,
+        Cursor::new(csv.as_bytes()),
+        16,
+        MissingPolicy::Skip,
+        StreamOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    let msg = err.to_string();
+    assert!(msg.contains("wide raw encoder") && msg.contains("raw_dim=12"), "unexpected: {msg}");
+
+    // 4. State layout is unchanged by the stream-side long-lag support.
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+}
