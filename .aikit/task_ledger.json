@@ -1,18 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798532795.00378,
-    "completed_head": "62a57070ceaf7219e852a2eb0d87924dad0aa8f3",
-    "completed_tree": "68604096527af99692deaf13449371e46f9c3105",
-    "completed_without_impact_assessment": true,
+    "completed_at": 1798643193.93467,
+    "completed_head": "c8ca2836fd189186b1139a24428b2d61c31129e5",
+    "completed_tree": "22e5cec3a25ad2b3f8444cb5db9c2d62d466fae5",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798539994.62551,
+    "lease_until": 1798650393.60459,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-m3-coldstart-v1",
-    "updated_at": 1798532794.62551,
+    "task_id": "morphcore-p11-m3-rlsphi-v1",
+    "updated_at": 1798643193.60459,
     "workspaces": [
       {
         "name": "morphcore",
@@ -21,73 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 follow-up B: allow structural mutations under opt-in RLS readout (high-EMA non-CUSUM triggers, RLS_MUTATION_MARGIN=0.50) and rank RLS activation columns by slow err_ema for stable node identity; stress --rls wins 22 -> 25/33, mean_ratio 0.791 -> 0.736, nonlinear-mixture 0.1158 -> 0.0357; realdata RLS tasks and all default suites bit-identical.",
-      "files_affected": [],
-      "head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
-      "impact_assessment": {
-        "benefits": "stress --rls wins 22 -> 25/33, mean_ratio 0.791 -> 0.736, worst_decile 1.083 unchanged, recovery 41.0 unchanged, realdata RLS tasks 5/6/7 unchanged, default suites bit-identical, 63/63 tests.",
-        "mitigation": "Verified all default suites metric-identical and realdata 1-6 identical; 7-sunspots guard via margin sweep (0.60-0.70 regressed, 0.50 did not); new unit test p11_b_rls_mutation_phi_is_stable_by_err_ema.",
-        "risks": "contract: no Graph layout change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
-        "why": "Opt-in RLS readout lost 2-nonlinear-mixture (0.1158 vs 0.0359 default) because structural mutations were disabled while RLS was active."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "8bf664f6625131cbe331844c513983e40ac9ca22cb0c004b027e3d00b6513764",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-rls-nonlinear-v1",
-      "timestamp": 1798485246.31141,
-      "timestamp_str": "2026-12-28 22:14:06",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] RLS nonlinear mutations + stable phi committed (4740b11, fc89da8); 63/63 tests, 5/5 gates, stress --rls 25/33 mean_ratio 0.736, default suites bit-identical.",
-      "files_affected": [
-        "src/learner.rs",
-        "src/evolver.rs",
-        "src/lib.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-rls-nonlinear-v1",
-      "timestamp": 1798485263.48307,
-      "timestamp_str": "2026-12-28 22:14:23",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-rls-nonlinear-v1' completed successfully.",
-      "head": "fc89da8f2240231e2a3c11f1a61f4753e323c64e",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-rls-nonlinear-v1",
-      "timestamp": 1798485264.24779,
-      "timestamp_str": "2026-12-28 22:14:24"
-    },
     {
       "agent": "kilo",
       "description": "[1/2] P11 follow-up M0: add src/sealed.rs + morphcore sealed [--rls] [--workers] -- 11 families x 12 seeds = 132 tasks with structure sampled per seed (length, slot permutation, lag offsets 1..=16, shift/drift/period timing, noise scale/tail, missing rate, scales, collinear pattern), own seed namespace, per-seed ratio med[min..max] and deterministic bootstrap 90% CI; README baseline at 7efda94; unit test p12_m0_sealed.",
@@ -449,6 +381,69 @@
       "task_id": "morphcore-p11-m3-coldstart-v1",
       "timestamp": 1798532795.00378,
       "timestamp_str": "2026-12-29 11:26:35"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 M3 probe: specialists-only RLS activation columns (drop 4 backbone linear inputs from rls_phi) regress sealed --rls (wins 86->82, 0.864->0.996, wd 1.120->2.116) and stress --rls (0.736->0.886), realdata 5/6 worse; sunspots-rls alone improves 324.8->309.6. Reverted; README note added.",
+      "files_affected": [],
+      "head": "c8ca2836fd189186b1139a24428b2d61c31129e5",
+      "impact_assessment": {
+        "benefits": "Measured that backbone columns carry most RLS readout signal; documented negative result.",
+        "mitigation": "Probe edit reverted (git status clean except README); 65/65 tests; sealed/sealed --rls/stress baselines unchanged.",
+        "risks": "contract: none; dependency: none; concurrency: none; state: none; docs-only.",
+        "why": "RLS readout still trails on sealed 8-lags and 11-periodic-switch; tested whether backbone linear columns dilute the activation columns."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "ffd48e3881c80cfcead93f7214576292eab08583125ca490044ac17ae6594abc",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-m3-rlsphi-v1",
+      "timestamp": 1798643192.68879,
+      "timestamp_str": "2026-12-30 18:06:32",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] RLS specialists-only phi probe documented; all code reverted; 65/65 tests.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "c8ca2836fd189186b1139a24428b2d61c31129e5",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-m3-rlsphi-v1",
+      "timestamp": 1798643193.60459,
+      "timestamp_str": "2026-12-30 18:06:33",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-m3-rlsphi-v1' completed successfully.",
+      "head": "c8ca2836fd189186b1139a24428b2d61c31129e5",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-m3-rlsphi-v1",
+      "timestamp": 1798643193.93467,
+      "timestamp_str": "2026-12-30 18:06:33"
     }
   ],
   "version": 1
