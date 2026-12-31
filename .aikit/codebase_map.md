@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `70`
 - **Total Rust Public Functions**: `200`
-- **Total Rust Source Lines**: `15110`
+- **Total Rust Source Lines**: `15114`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`33` module(s))
@@ -93,7 +93,7 @@
 - **Types**: `ChatSession`
 - **Functions**: `new`, `handle_message`, `parse_feature_vector`, `run_chat_loop`
 
-### `src/detector.rs` (62 lines)
+### `src/detector.rs` (66 lines)
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 

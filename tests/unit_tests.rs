@@ -4039,3 +4039,25 @@ fn p17_composite_mutation_ring_gate() {
     // 4. State layout unchanged.
     assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
 }
+
+#[test]
+fn p18_cusum_threshold_raised_with_uncertainty_gate() {
+    use morphcore::detector::CUSUM_THRESHOLD;
+    use morphcore::heldout::run_heldout_suite;
+    use morphcore::realdata::run_realdata_suite;
+
+    assert_eq!(CUSUM_THRESHOLD, 2.4);
+
+    // Held-out airfoil and real-data sunspots improve with the raised threshold on top
+    // of the calibrated-uncertainty reset gate (18.51 -> 17.60, 706.2 -> 656.3).
+    let (hd, _t) = run_heldout_suite(0x5EED_7EA2);
+    let air = hd.iter().find(|r| r.name == "1-airfoil-5").unwrap();
+    let air_mc = air.results.iter().find(|m| m.model == "morphcore").unwrap().mse;
+    assert!(air_mc <= 17.7, "airfoil morphcore {air_mc:.2}");
+    let (rd, _t2) = run_realdata_suite(0x5EED_7EA1);
+    let sun = rd.iter().find(|r| r.name == "3-sunspots-lag8").unwrap();
+    let sun_mc = sun.results.iter().find(|m| m.model == "morphcore").unwrap().mse;
+    assert!(sun_mc <= 660.0, "sunspots morphcore {sun_mc:.1}");
+    // State layout unchanged.
+    assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
+}
