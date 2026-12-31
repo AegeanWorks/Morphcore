@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798743535.28925,
-    "completed_head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
-    "completed_tree": "badc11ef645ce4962094a1248c1afd96ce2df916",
+    "completed_at": 1798746138.36444,
+    "completed_head": "90511f54980cc319ca4a59722c45b07e28a3f705",
+    "completed_tree": "5defe0f098d6bdb4757cb3b22d2b44ff7612a7d4",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798750734.98095,
+    "lease_until": 1798753337.76188,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-uncertainty-reset-v1",
-    "updated_at": 1798743534.98095,
+    "task_id": "morphcore-p11-stream-wide-rls-v1",
+    "updated_at": 1798746137.76188,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,69 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 follow-up M3 diagnostics: analyzed sealed default failures (linear-mixture concentrated in cold-start mutation accepted at tick 32 with 16-sample holdout/probe; normal 0.158 vs no-mut 0.052 vs NLMS 0.0505; freeing specialists at 48/64 recovers 0.086/0.088); probed MIN_RING 48/64, plateau-gated Stage-2, non-shift margin 0.5-0.7 (sealed improves 1.133->1.072..1.117 but bench regresses) and RLS strong-ratio/coherence probes (periodic-switch CUSUM never fires; no separation); all reverted, README diagnostics updated.",
-      "files_affected": [],
-      "head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
-      "impact_assessment": {
-        "benefits": "Identified cold-start mutation acceptance as default sealed failure driver; measured that specialist retirement recovers most of the loss; documented 8 rejected probes with numbers.",
-        "mitigation": "All probes reverted; tests 65/65; sealed/sealed --rls/bench/realdata outputs bit-identical to baseline; README 48,181/50,000 chars.",
-        "risks": "contract: docs-only commit ba8bf6b; dependency: none; concurrency: none; state: none.",
-        "why": "M3 mechanism work must be gated by the sealed scoreboard without regressing existing suites."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "a17a75aef240ff38859ae6b2bed8f6d55d444af6526dcb4247423e91754052e0",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-m3-sealed-diag-v1",
-      "timestamp": 1798520746.89081,
-      "timestamp_str": "2026-12-29 08:05:46",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Sealed M3 diagnostics documented (ba8bf6b); all probes reverted; 65/65 tests, 5/5 gates.",
-      "files_affected": [
-        "README.md"
-      ],
-      "head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-m3-sealed-diag-v1",
-      "timestamp": 1798520755.8465,
-      "timestamp_str": "2026-12-29 08:05:55",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-m3-sealed-diag-v1' completed successfully.",
-      "head": "ba8bf6b591fd8d96f4a2a13b8137302bdbf2e3ad",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-m3-sealed-diag-v1",
-      "timestamp": 1798520756.20797,
-      "timestamp_str": "2026-12-29 08:05:56"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 M3 follow-up: corrected bench metric parsing (MeanMSE, not WorstMSE); probed Autostep meta parameters (MU/NU/E_CLAMP/ALPHA_MIN/ALPHA_MAX/ALPHA_FLOOR_YOUNG/ALPHA_MAX_YOUNG/M_FLOOR), MATURITY_TICKS 20-64, MIN_RING 40-64, non-shift margins 0.5-0.8, warmup-controlled baseline variants (global and scalar cold-start-only), RLS lower-EMA mutation proposals and unconditional strong-ratio reopen; none cleared sealed + zero-regression gate. MU=0.05 improves sealed 1.133->1.095/wins54 and stress 0.919 but regresses train round4 and blows up 6-co2-lag4-rls (14738). All code reverted; README updated.",
@@ -444,6 +381,71 @@
       "task_id": "morphcore-p11-uncertainty-reset-v1",
       "timestamp": 1798743535.28925,
       "timestamp_str": "2026-12-31 21:58:55"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 gap B/D engineering fix: stream CLI silently ignored --rls when combined with --raw-dim > D / --lags > D (wide encoder branch built Graph::new_raw without rls), silently ignored --recurrent with --rls, and silently ignored --head-dim with --rls. Now wide+RLS sets rls_enabled, --rls+--recurrent sets z_enabled, --rls with --head-dim>1 exits 2 with Why/Fix, loading a non-RLS snapshot with --rls exits 2. Measured: diabetes --raw-dim 10 3926.9 -> 3659.5; lag-12 --lags 16 0.0046 -> 0.0040. Test p16_stream_wide_rls_combination; all existing suites 0 metric diffs.",
+      "files_affected": [],
+      "head": "90511f54980cc319ca4a59722c45b07e28a3f705",
+      "impact_assessment": {
+        "benefits": "Stream CLI honors --rls with wide encoder/long-lag windows (diabetes-10-wide 3926.9 -> 3659.5, -6.8%; lag-12 --lags 16 0.0046 -> 0.0040, -13.7%); conflicting flags now exit 2 with clear guidance instead of silent ignore; 69/69 tests.",
+        "mitigation": "Existing suites re-verified 0 metric diffs across bench/train/world/fsm/memory/plan/telemetry/realdata/stress/sealed/heldout; unit test covers wide+RLS MSE gain, snapshot flag round trip, flag behavior and size pin; README updated to 49,922/50,000.",
+        "risks": "contract: stream CLI option handling only; no Graph layout/snapshot change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
+        "why": "Gap B/D composition: wide encoder (long-lag windows, >8 columns) and the opt-in RLS readout were implemented independently and predict_raw/update_raw already supported RLS, but the stream CLI dropped --rls (and --recurrent) silently in the wide branch."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "0656d5606cec9004e037aa67225ccbff2fe6abab07e040b0acef687b8ea928cf",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-stream-wide-rls-v1",
+      "timestamp": 1798746121.92779,
+      "timestamp_str": "2026-12-31 22:42:01",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Stream wide+RLS fix committed (90511f5); 69/69 tests, 5/5 gates.",
+      "files_affected": [
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md"
+      ],
+      "head": "90511f54980cc319ca4a59722c45b07e28a3f705",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-stream-wide-rls-v1",
+      "timestamp": 1798746137.76188,
+      "timestamp_str": "2026-12-31 22:42:17",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-stream-wide-rls-v1' completed successfully.",
+      "head": "90511f54980cc319ca4a59722c45b07e28a3f705",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-stream-wide-rls-v1",
+      "timestamp": 1798746138.36444,
+      "timestamp_str": "2026-12-31 22:42:18"
     }
   ],
   "version": 1
