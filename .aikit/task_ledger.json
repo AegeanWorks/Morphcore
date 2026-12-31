@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798746138.36444,
-    "completed_head": "90511f54980cc319ca4a59722c45b07e28a3f705",
-    "completed_tree": "5defe0f098d6bdb4757cb3b22d2b44ff7612a7d4",
+    "completed_at": 1798750188.37003,
+    "completed_head": "1801500917c7b7be9ff518f2c8e98ad0d436afd5",
+    "completed_tree": "c9e9d391b875afd87b4434674c2031f4730547f4",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798753337.76188,
+    "lease_until": 1798757387.9906,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-stream-wide-rls-v1",
-    "updated_at": 1798746137.76188,
+    "task_id": "morphcore-p11-composite-ring-gate-v1",
+    "updated_at": 1798750187.9906,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,69 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 M3 follow-up: corrected bench metric parsing (MeanMSE, not WorstMSE); probed Autostep meta parameters (MU/NU/E_CLAMP/ALPHA_MIN/ALPHA_MAX/ALPHA_FLOOR_YOUNG/ALPHA_MAX_YOUNG/M_FLOOR), MATURITY_TICKS 20-64, MIN_RING 40-64, non-shift margins 0.5-0.8, warmup-controlled baseline variants (global and scalar cold-start-only), RLS lower-EMA mutation proposals and unconditional strong-ratio reopen; none cleared sealed + zero-regression gate. MU=0.05 improves sealed 1.133->1.095/wins54 and stress 0.919 but regresses train round4 and blows up 6-co2-lag4-rls (14738). All code reverted; README updated.",
-      "files_affected": [],
-      "head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
-      "impact_assessment": {
-        "benefits": "Re-validated rejected gates with correct bench MeanMSE; identified warmup-baseline asymmetry (candidate warmed, base not) and MU=0.05 as strong sealed signal; documented why each is blocked (train/plan/telemetry/RLS).",
-        "mitigation": "All probes reverted; src tree clean vs HEAD; 65/65 tests, 5/5 gates; sealed/sealed --rls/bench/stress outputs match 7efda94 baseline.",
-        "risks": "contract: docs-only commit 9a63b23; dependency: none; concurrency: none; state: none.",
-        "why": "M3 mechanism work must pass sealed scoreboard without existing-suite regressions; bench MeanMSE readings had been mis-parsed as WorstMSE in earlier probes, so candidate mechanisms needed re-validation."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "39d2a73f41e42248e7b0632724d6622c4dc1d7c02109872aaa26ae454ef00267",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-m3-autostep-v1",
-      "timestamp": 1798530177.57482,
-      "timestamp_str": "2026-12-29 10:42:57",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] M3 autostep/baseline-warm probes documented (9a63b23); all code reverted; 65/65 tests, 5/5 gates.",
-      "files_affected": [
-        "README.md"
-      ],
-      "head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-m3-autostep-v1",
-      "timestamp": 1798530187.72228,
-      "timestamp_str": "2026-12-29 10:43:07",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-m3-autostep-v1' completed successfully.",
-      "head": "9a63b23ded84ce569a2b2dbaaabe301c7c919bae",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-m3-autostep-v1",
-      "timestamp": 1798530187.99786,
-      "timestamp_str": "2026-12-29 10:43:07"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -446,6 +383,72 @@
       "task_id": "morphcore-p11-stream-wide-rls-v1",
       "timestamp": 1798746138.36444,
       "timestamp_str": "2026-12-31 22:42:18"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 mechanism gate: MULTI_NODE_MIN_RING=48 defers multi-node (>=2 added nodes) composite mutations until ring 48 on scalar non-recurrent non-RLS graphs (single-node early mutations stay). Sealed default 1.126 -> 1.088 [1.040..1.140], worst_decile 2.033 -> 1.747 (linear-mixture median 1.64 -> 1.41, collinear max 3.37 -> 1.79, periodic max 1.95 -> 1.49); stress 0.961 -> 0.940, missingness 0.407 -> 0.332, periodic 0.850 -> 0.789; bench 1-compositional 0.2870 -> 0.2804, 3-overlap 0.1614 -> 0.1566; fsm 3-flip 0.0356 -> 0.0353; memory/plan/world/heldout/realdata/sealed--rls/stress--rls identical. Trade-offs: telemetry 1-drift 0.7211 -> 0.7342 (+1.8%), train 4-round mean 0.1859 -> 0.1779 (r1/r2 better, r3/r4 worse). Test p17_composite_mutation_ring_gate; 70/70 tests.",
+      "files_affected": [],
+      "head": "1801500917c7b7be9ff518f2c8e98ad0d436afd5",
+      "impact_assessment": {
+        "benefits": "Sealed default mean_ratio 1.126 -> 1.088 (CI [1.040..1.140]), worst_decile 2.033 -> 1.747; stress 0.961 -> 0.940, worst_decile 1.427 -> 1.378; bench 1-compositional and 3-overlap improve; memory/plan/world/heldout/realdata/RLS suites unchanged; +0 B state (21,280 B, MCRP0009); 70/70 tests.",
+        "mitigation": "Threshold plateau: ring 34/36/40/44/48 identical; all 70 tests pass; documented trade-offs telemetry 1-drift +1.8% and train r3/r4; README trimmed to 49,961/50,000.",
+        "risks": "contract: scalar graph mutation timing only; no Graph layout/snapshot change; dependency: none; concurrency: none; state: none.",
+        "why": "Sealed 1-linear-mixture loss traced to cold-start 2-node Threshold+Product gate accepted at tick 32 while backbone under-converged, trapping the backbone long-run (0.158 vs no-mut 0.052). Threshold is frozen 0/1 step (derivs 0) and helper+parent both summed; rather than changing basis semantics (helper exclusion regressed diabetes/telemetry/memory/plan), defer composite multi-node commits until the ring has 48 samples."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "ac685630361ba3aebbdcd93f9a2608e958bdf80e8b9d9791a36c486978fb773b",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-composite-ring-gate-v1",
+      "timestamp": 1798750172.83657,
+      "timestamp_str": "2026-12-31 23:49:32",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Composite mutation ring gate committed (1801500); 70/70 tests, 5/5 gates.",
+      "files_affected": [
+        "src/evolver.rs",
+        "src/lib.rs",
+        "tests/unit_tests.rs",
+        "README.md"
+      ],
+      "head": "1801500917c7b7be9ff518f2c8e98ad0d436afd5",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-composite-ring-gate-v1",
+      "timestamp": 1798750187.9906,
+      "timestamp_str": "2026-12-31 23:49:47",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-composite-ring-gate-v1' completed successfully.",
+      "head": "1801500917c7b7be9ff518f2c8e98ad0d436afd5",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-composite-ring-gate-v1",
+      "timestamp": 1798750188.37003,
+      "timestamp_str": "2026-12-31 23:49:48"
     }
   ],
   "version": 1
