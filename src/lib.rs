@@ -55,6 +55,13 @@ pub const RLS_REOPEN_W_SCALE: f64 = 0.2;
 /// calibrated on the generated stress suite (0.60-0.70 regressed `sunspots-lag8-rls` by
 /// one spurious mutation, 0.50 keeps every realdata RLS task unchanged).
 pub const RLS_MUTATION_MARGIN: f64 = 0.50;
+/// Upper bound for the largest diagonal entry of the RLS readout covariance `P`.
+/// When exceeded (weak/collinear excitation under the 0.99 forgetting factor on long
+/// non-stationary streams), the whole matrix is rescaled to this bound (preserves
+/// symmetry and positive-semidefiniteness). Without it the covariance diverges, loses
+/// SPD through round-off and the readout weights saturate at the ±8 clamp (a twice-
+/// repeated CO2 stream gave MSE 15,903 vs 1.34 with the cap).
+pub const RLS_P_DIAG_MAX: f64 = 1000.0;
 /// Target empirical coverage for the calibrated prediction interval (`y_hat ± half_width`).
 pub const UNC_TARGET_COVERAGE: f32 = 0.8;
 /// Initial uncertainty quantile multiplier before calibration observations arrive.

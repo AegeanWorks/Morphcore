@@ -8,7 +8,8 @@ use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
     LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
-    RLS_DIM, RLS_K, RLS_LAMBDA, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO, RLS_REOPEN_W_SCALE,
+    RLS_DIM, RLS_K, RLS_LAMBDA, RLS_P_DIAG_MAX, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO,
+    RLS_REOPEN_W_SCALE,
     PREFILTER_TOP, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR, W_MAX,
 };
 
@@ -1330,6 +1331,21 @@ impl Graph {
                 let p_next = (self.rls_p[i][j] - k_i * px[j]) / RLS_LAMBDA;
                 if p_next.is_finite() {
                     self.rls_p[i][j] = p_next.clamp(-1e6, 1e6);
+                }
+            }
+        }
+        // Covariance cap: bound exponential growth under weak/collinear excitation.
+        let mut max_diag = 0.0f64;
+        for i in 0..RLS_DIM {
+            if self.rls_p[i][i] > max_diag {
+                max_diag = self.rls_p[i][i];
+            }
+        }
+        if max_diag > RLS_P_DIAG_MAX {
+            let scale = RLS_P_DIAG_MAX / max_diag;
+            for i in 0..RLS_DIM {
+                for j in 0..RLS_DIM {
+                    self.rls_p[i][j] *= scale;
                 }
             }
         }

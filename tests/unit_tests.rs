@@ -3758,3 +3758,93 @@ fn p13_stream_long_lags_via_wide_encoder() {
     // 4. State layout is unchanged by the stream-side long-lag support.
     assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 }
+
+#[test]
+fn p14_rls_covariance_cap_prevents_long_stream_divergence() {
+    use morphcore::graph::Graph;
+    use morphcore::realdata::run_realdata_suite;
+    use morphcore::{Predictor, D, RLS_P_DIAG_MAX};
+
+    assert_eq!(RLS_P_DIAG_MAX, 1000.0);
+
+    // Reconstruct the vendored CO2 series the same way realdata does (first column,
+    // forward-filled `NaN` weeks), then build the 4-lag window.
+    let mut series: Vec<f32> = Vec::new();
+    let mut last = 0.0f32;
+    for raw in include_str!("../data/co2.csv").lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let tok = line.split(',').next().unwrap_or("").trim();
+        if let Ok(v) = tok.parse::<f32>() {
+            if v.is_finite() {
+                last = v;
+            }
+        }
+        series.push(last);
+    }
+    assert_eq!(series.len(), 2284);
+    let build = |reps: usize| -> (Vec<[f32; D]>, Vec<f32>) {
+        let mut all = Vec::with_capacity(series.len() * reps);
+        for _ in 0..reps {
+            all.extend_from_slice(&series);
+        }
+        let mut xs = Vec::with_capacity(all.len() - 4);
+        let mut ys = Vec::with_capacity(all.len() - 4);
+        for t in 4..all.len() {
+            let mut x = [0.0f32; D];
+            for l in 1..=4 {
+                x[l - 1] = all[t - l];
+            }
+            xs.push(x);
+            ys.push(all[t]);
+        }
+        (xs, ys)
+    };
+    let run = |xs: &[[f32; D]], ys: &[f32]| -> (f64, f64) {
+        let mut g = Graph::new_rls(0x5EED ^ 0xC02);
+        let es = xs.len() / 5;
+        let (mut se, mut n) = (0.0f64, 0usize);
+        let mut max_diag = 0.0f64;
+        for (t, (x, &y)) in xs.iter().zip(ys.iter()).enumerate() {
+            let yh = g.predict(x);
+            if t >= es {
+                se += ((y - yh) as f64).powi(2);
+                n += 1;
+            }
+            g.update(x, y);
+            for i in 0..13 {
+                if g.rls_p[i][i] > max_diag {
+                    max_diag = g.rls_p[i][i];
+                }
+            }
+        }
+        (se / n as f64, max_diag)
+    };
+
+    // 1. Single pass matches the pinned realdata task and never exceeds the cap.
+    let (x1, y1) = build(1);
+    let (mse1, max1) = run(&x1, &y1);
+    assert!(max1 <= RLS_P_DIAG_MAX * (1.0 + 1e-9), "single-pass max diag {max1}");
+    assert!(mse1 > 0.19 && mse1 < 0.23, "single-pass co2-rls MSE {mse1:.4}");
+
+    // 2. Long (twice-repeated) CO2 stream: without the cap the covariance diverged to
+    //    the 1e6 clamp, lost SPD and the readout blew up to MSE 15903.8; the cap keeps
+    //    the diagonal bounded and MSE near the online-rls baseline scale (~1.34).
+    let (x2, y2) = build(2);
+    let (mse2, max2) = run(&x2, &y2);
+    assert!(max2 <= RLS_P_DIAG_MAX * (1.0 + 1e-9), "long-stream max diag {max2}");
+    assert!(mse2 < 2.0, "long-stream co2-rls MSE {mse2:.4} (cap failed)");
+
+    // 3. Documented realdata suite task 6 reflects the capped readout.
+    let (reports, _t) = run_realdata_suite(0x5EED_7EA1);
+    let co2r = reports.iter().find(|r| r.name == "6-co2-lag4-rls").unwrap();
+    let mc = co2r.results.iter().find(|m| m.model == "morphcore").unwrap().mse;
+    let on_rls = co2r.results.iter().find(|m| m.model == "online-rls").unwrap().mse;
+    assert!((mc - 0.2071).abs() < 0.002, "pinned co2-lag4-rls {mc:.4}");
+    assert!(mc < on_rls, "RLS readout {mc:.4} must still beat online-rls {on_rls:.4}");
+
+    // 4. State layout unchanged.
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+}
