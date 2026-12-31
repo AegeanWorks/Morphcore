@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798716891.73258,
-    "completed_head": "e589696c650d0b71f88ca304d00b83a0162b4211",
-    "completed_tree": "5592da98f1f5e06176815314867e01a10c5ce57d",
+    "completed_at": 1798743535.28925,
+    "completed_head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
+    "completed_tree": "badc11ef645ce4962094a1248c1afd96ce2df916",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798724091.41175,
+    "lease_until": 1798750734.98095,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-rls-pcap-v1",
-    "updated_at": 1798716891.41175,
+    "task_id": "morphcore-p11-uncertainty-reset-v1",
+    "updated_at": 1798743534.98095,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,73 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 follow-up M1: vendored two never-tuned real datasets and added morphcore heldout -- 1-airfoil-5 (UCI Airfoil Self-Noise CC BY 4.0, 1503 rows, 5 features zero-padded to 8) and 2-nile-lag4 (statsmodels v0.15.0 BSD-3-Clause Nile flow 1871-1970, 4-lag window, ~1898 shift); FNV-1a pinned checksums test; ASSETS.md provenance; README table appended.",
-      "files_affected": [],
-      "head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
-      "impact_assessment": {
-        "benefits": "Held-out baseline recorded: airfoil MorphCore 18.51 / MorphRLS 20.23 vs StdNLMS 17.66, OnlineRLS 29.34, OnlineMLP 16.77, mean 51.72; nile MorphCore 22024 / MorphRLS 24294 vs StdNLMS 131695, OnlineRLS 36047, OnlineMLP 21662, persist 25439. Default/RLS beat online-rls and floor on both; MLP best on both (honest). Suites unchanged; +0 B Graph.",
-        "mitigation": "FNV-1a checksums pinned (airfoil 13644362883618350393, nile 2644702625533075703); determinism test; existing suites 0 metric diffs; 65/65 tests.",
-        "risks": "contract: new data files and command; no Graph layout/snapshot change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
-        "why": "Held-out real evaluation was empty; all existing realdata datasets were used during development."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "e04d9f8b260b22216afe2afc5639a268a43c13283f7bba57b943f3b97241b789",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-heldout-real-v1",
-      "timestamp": 1798498638.69011,
-      "timestamp_str": "2026-12-29 01:57:18",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Held-out airfoil+nile datasets and heldout command committed (9392b5e); 65/65 tests, 5/5 gates.",
-      "files_affected": [
-        "src/heldout.rs",
-        "data/airfoil.csv",
-        "data/nile.csv",
-        "ASSETS.md",
-        "README.md"
-      ],
-      "head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-heldout-real-v1",
-      "timestamp": 1798498638.96563,
-      "timestamp_str": "2026-12-29 01:57:18",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-heldout-real-v1' completed successfully.",
-      "head": "9392b5e2519a9a1fffcd8d538e9283dc1bf2c5b1",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-heldout-real-v1",
-      "timestamp": 1798498639.26644,
-      "timestamp_str": "2026-12-29 01:57:19"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 follow-up M3 diagnostics: analyzed sealed default failures (linear-mixture concentrated in cold-start mutation accepted at tick 32 with 16-sample holdout/probe; normal 0.158 vs no-mut 0.052 vs NLMS 0.0505; freeing specialists at 48/64 recovers 0.086/0.088); probed MIN_RING 48/64, plateau-gated Stage-2, non-shift margin 0.5-0.7 (sealed improves 1.133->1.072..1.117 but bench regresses) and RLS strong-ratio/coherence probes (periodic-switch CUSUM never fires; no separation); all reverted, README diagnostics updated.",
@@ -445,6 +378,72 @@
       "task_id": "morphcore-p11-rls-pcap-v1",
       "timestamp": 1798716891.73258,
       "timestamp_str": "2026-12-31 14:34:51"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P11 gap C: calibrated uncertainty now drives decisions. Stage-1 hard reset gated by z = |err| / (unc_q * unc) >= RESET_UNCERTAINTY_Z=0.75 (else CUSUM cleared, cooldown 12). sealed default wins 45->46 mean 1.133->1.126 CI [1.064..1.190] recovery 17.0->16.7 gradual-drift 0.0840->0.0806; realdata 3-sunspots-lag8 752.6->706.2; memory 2-velocity 0.0199->0.0078; bench 6-long-horizon-20 0.4644->0.4623; stress/train/fsm/plan/telemetry/world/heldout unchanged; sealed --rls 86/132 0.864 and stress --rls 25/33 0.736 unchanged. Rejected probes: z-gate on Stage-2 mutation (bench 1-compositional 0.287->0.327 at z=0.5); VFF-RLS; RLS-error-driven detector; lambda=1.0; specialists-only phi. Test p15_reset_calibrated_uncertainty_gate; 68/68 tests.",
+      "files_affected": [],
+      "head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
+      "impact_assessment": {
+        "benefits": "Uncertainty-driven Stage-1 gate: sealed wins 45->46, mean 1.133->1.126, gradual-drift 0.0840->0.0806; sunspots-lag8 default 752.6->706.2; memory 2-velocity 0.0199->0.0078; bench 6-long-horizon-20 0.4644->0.4623; no suite regresses (threshold plateau 0.72-0.80).",
+        "mitigation": "Threshold plateau verified 0.60 no change / 0.72-0.80 identical / 1.0 regresses bench; 68/68 tests pass; full-suite diff shows only improvements + tiny 9-abrupt-flip 0.1262->0.1292 and 8-lags median 1.17->1.18; README 49,858/50,000.",
+        "risks": "contract: default scalar graph behavior change only via reset gating (+0 B Graph 21,280 B, MCRP0009 unchanged); dependency: none; concurrency: none; state: none.",
+        "why": "Gap C: unc_q was calibrated and reported but never used to gate reset/mutation/exploration. CUSUM resets fired inside the model's own calibrated uncertainty (noise/imputation), causing futile weight wipes."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "3ca3644ec6dad23ae832cf1a780e1b526f45e2e97367c83ba7892156f121bbb4",
+      "status": "in_progress",
+      "task_id": "morphcore-p11-uncertainty-reset-v1",
+      "timestamp": 1798743521.20664,
+      "timestamp_str": "2026-12-31 21:58:41",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Uncertainty-gated hard reset committed (f208d9b); 68/68 tests, 5/5 gates.",
+      "files_affected": [
+        "src/lib.rs",
+        "src/learner.rs",
+        "tests/unit_tests.rs",
+        "README.md"
+      ],
+      "head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p11-uncertainty-reset-v1",
+      "timestamp": 1798743534.98095,
+      "timestamp_str": "2026-12-31 21:58:54",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p11-uncertainty-reset-v1' completed successfully.",
+      "head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p11-uncertainty-reset-v1",
+      "timestamp": 1798743535.28925,
+      "timestamp_str": "2026-12-31 21:58:55"
     }
   ],
   "version": 1
