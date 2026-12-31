@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `70`
 - **Total Rust Public Functions**: `200`
-- **Total Rust Source Lines**: `15096`
+- **Total Rust Source Lines**: `15110`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`33` module(s))
@@ -97,7 +97,7 @@
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 
-### `src/evolver.rs` (1175 lines)
+### `src/evolver.rs` (1183 lines)
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
@@ -125,7 +125,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (141 lines)
+### `src/lib.rs` (147 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`

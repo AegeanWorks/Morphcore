@@ -85,6 +85,12 @@ pub const RING_CAP: usize = 64;
 pub const PROBE_RING_CAP: usize = 64;
 pub const SHADOW_WINDOW: usize = 16;
 pub const MIN_RING_FOR_MUTATION: usize = 32;
+/// Minimum ring length before multi-node (>=2 added nodes) composite mutations may
+/// commit on scalar non-recurrent graphs. At tick 32 the backbone is still converging,
+/// so a 2+ node gate can look strong on the tiny holdout/probe and then trap the
+/// backbone long-run (sealed `1-linear-mixture`); deferring composites to 48 keeps
+/// single-node mutations available early.
+pub const MULTI_NODE_MIN_RING: usize = 48;
 pub const MUTATION_COOLDOWN: u32 = 24;
 pub const MUTATION_WARMUP_TICKS: usize = 1;
 pub const RIDGE_LAMBDA: f32 = 1e-3;

@@ -10,8 +10,8 @@ use crate::plasticity::{
     spawn_feature_for_head, spawn_feature_with_residuals, split_region,
 };
 use crate::{
-    D, LATENT_DIM, LATENT_IN, MAX_HEADS, MAX_NODES, MIN_RING_FOR_MUTATION, MUTATION_COOLDOWN,
-    MUTATION_WARMUP_TICKS, RLS_MUTATION_MARGIN, SHADOW_WINDOW,
+    D, LATENT_DIM, LATENT_IN, MAX_HEADS, MAX_NODES, MIN_RING_FOR_MUTATION, MULTI_NODE_MIN_RING,
+    MUTATION_COOLDOWN, MUTATION_WARMUP_TICKS, RLS_MUTATION_MARGIN, SHADOW_WINDOW,
 };
 
 #[derive(Clone, Copy)]
@@ -1108,6 +1108,14 @@ pub fn try_mutate(graph: &mut Graph) -> bool {
         // MDL / Occam's Razor complexity penalty scaled by added structural nodes
         // (1 node: 1.00, 2-node new split: 1.05, 3-node depth-2 chain: 1.11).
         let added_nodes = graph.node_count.saturating_sub(backup.node_count);
+        if added_nodes >= 2
+            && !backup.z_enabled
+            && backup.head_dim <= 1
+            && !backup.rls_enabled
+            && (backup.ring_len as usize) < MULTI_NODE_MIN_RING
+        {
+            continue;
+        }
         let mdl_factor = if added_nodes >= 3 {
             1.11
         } else if added_nodes == 2 {

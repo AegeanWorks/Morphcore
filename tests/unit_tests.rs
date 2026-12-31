@@ -3990,3 +3990,52 @@ fn p16_stream_wide_rls_combination() {
     assert!(y_rls.is_finite() && y_plain.is_finite());
     assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 }
+
+#[test]
+fn p17_composite_mutation_ring_gate() {
+    use morphcore::sealed::{run_sealed_suite, SEALED_FAMILY_COUNT, SEALED_SEEDS};
+    use morphcore::stress::{run_stress_suite, StressOptions};
+    use morphcore::{MULTI_NODE_MIN_RING, MIN_RING_FOR_MUTATION};
+
+    assert_eq!(MULTI_NODE_MIN_RING, 48);
+    assert!(MULTI_NODE_MIN_RING > MIN_RING_FOR_MUTATION);
+
+    // 1. Sealed default improves over the pre-gate baseline (wins 46, mean 1.126, wd 2.033):
+    //    cold-start 2-node gates no longer trap the backbone on linear-mixture/collinear.
+    let (reports, summary, _t) = run_sealed_suite(0x5EA1_ED17_BA5E_0001, StressOptions::default());
+    assert_eq!(reports.len(), SEALED_FAMILY_COUNT);
+    assert_eq!(summary.tasks, SEALED_FAMILY_COUNT * SEALED_SEEDS);
+    assert!(summary.wins >= 46, "sealed wins {}", summary.wins);
+    assert!(summary.mean_ratio <= 1.092, "sealed mean_ratio {:.3}", summary.mean_ratio);
+    assert!(
+        summary.worst_decile_ratio <= 1.76,
+        "sealed worst_decile {:.3}",
+        summary.worst_decile_ratio
+    );
+    let linear = reports.iter().find(|r| r.name == "1-linear-mixture").unwrap();
+    assert!(linear.ratio_max <= 2.5, "linear-mixture ratio max {:.2}", linear.ratio_max);
+    let collinear = reports.iter().find(|r| r.name == "7-collinear").unwrap();
+    assert!(collinear.ratio_max <= 1.9, "collinear ratio max {:.2}", collinear.ratio_max);
+
+    // 2. Stress: missingness and periodic-switch improve; overall mean/worst-decile better.
+    let (sreports, ssummary, _t2) = run_stress_suite(0x5EED_57E5);
+    assert!(ssummary.mean_ratio <= 0.945, "stress mean_ratio {:.3}", ssummary.mean_ratio);
+    assert!(
+        ssummary.worst_decile_ratio <= 1.38,
+        "stress worst_decile {:.3}",
+        ssummary.worst_decile_ratio
+    );
+    let miss = sreports.iter().find(|r| r.name == "6-missingness").unwrap();
+    assert!(miss.morphcore_mse <= 0.34, "stress missingness {:.4}", miss.morphcore_mse);
+    let periodic = sreports.iter().find(|r| r.name == "11-periodic-switch").unwrap();
+    assert!(periodic.morphcore_mse <= 0.80, "stress periodic {:.4}", periodic.morphcore_mse);
+
+    // 3. Opt-in RLS readout is unaffected by the scalar composite ring gate.
+    let (_rreports, rsummary, _t3) =
+        run_sealed_suite(0x5EA1_ED17_BA5E_0001, StressOptions { rls: true });
+    assert_eq!(rsummary.wins, 86);
+    assert!((rsummary.mean_ratio - 0.864).abs() < 0.002);
+
+    // 4. State layout unchanged.
+    assert_eq!(core::mem::size_of::<morphcore::graph::Graph>(), 21_280);
+}
