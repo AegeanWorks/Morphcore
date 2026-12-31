@@ -9,8 +9,8 @@ use crate::{
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
     LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
     RLS_DIM, RLS_K, RLS_LAMBDA, RLS_P_DIAG_MAX, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO,
-    RLS_REOPEN_W_SCALE,
-    PREFILTER_TOP, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR, W_MAX,
+    RLS_REOPEN_W_SCALE, PREFILTER_TOP, RESET_UNCERTAINTY_Z, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR,
+    W_MAX,
 };
 
 /// Raw observations before the wide-input encoder performs its one-shot relevance selection.
@@ -1510,9 +1510,11 @@ impl Graph {
         self.seed_centroids_if_needed(x_norm);
         let fwd = self.forward(x_norm);
         let err = (y_norm - fwd.y_norm) as f64;
+        let mut unc_now = 0.0f32;
         if !self.rls_enabled {
             let unc = self.uncertainty_from_forward(&fwd, x_obs, x_norm);
             self.observe_calibration(unc, (err as f32).abs());
+            unc_now = unc;
         }
         self.backward_and_update(&fwd, y_norm);
         self.push_ring(*x_norm, y_norm);
@@ -1555,28 +1557,38 @@ impl Graph {
             // and re-open backbone plasticity; give Autostep a short settling window (12 ticks)
             // before invoking structural search so pure linear shifts adapt at sub-us speed.
             if self.cusum >= crate::detector::CUSUM_THRESHOLD {
-                for i in BACKBONE_NODES..MAX_NODES {
-                    if self.nodes[i].active && self.nodes[i].err_ema > 0.30 {
-                        let score = (1.0 / (1.0 + self.nodes[i].baseline_err_ema)) as f32;
-                        let _ = crate::memory::archive_node_to_bank(self, i, score);
-                        let _ = self.free_node(i);
-                    }
-                }
-                for i in 0..BACKBONE_NODES {
-                    let n = &mut self.nodes[i];
-                    if n.active {
-                        for k in 0..(FANIN + 1) {
-                            n.w[k] *= 0.05;
-                            n.alpha[k] = ALPHA_MAX_BACKBONE;
-                            n.h[k] = 0.0;
+                // Calibrated-uncertainty gate: only wipe weights when the error actually
+                // exceeds the model's own calibrated interval (`unc_q * unc`); a trigger
+                // inside the predicted uncertainty is noise/imputation, not a regime shift.
+                let z_now =
+                    (err.abs() / (self.unc_q.max(1e-3) as f64 * unc_now.max(1e-3) as f64)).max(0.0);
+                if z_now < RESET_UNCERTAINTY_Z as f64 {
+                    self.cusum = 0.0;
+                    self.cooldown = 12;
+                } else {
+                    for i in BACKBONE_NODES..MAX_NODES {
+                        if self.nodes[i].active && self.nodes[i].err_ema > 0.30 {
+                            let score = (1.0 / (1.0 + self.nodes[i].baseline_err_ema)) as f32;
+                            let _ = crate::memory::archive_node_to_bank(self, i, score);
+                            let _ = self.free_node(i);
                         }
                     }
+                    for i in 0..BACKBONE_NODES {
+                        let n = &mut self.nodes[i];
+                        if n.active {
+                            for k in 0..(FANIN + 1) {
+                                n.w[k] *= 0.05;
+                                n.alpha[k] = ALPHA_MAX_BACKBONE;
+                                n.h[k] = 0.0;
+                            }
+                        }
+                    }
+                    self.cusum = 0.0;
+                    self.global_err_ema = 0.25;
+                    self.global_err_var = 0.15;
+                    self.global_surprise = 0.25;
+                    self.cooldown = 12;
                 }
-                self.cusum = 0.0;
-                self.global_err_ema = 0.25;
-                self.global_err_var = 0.15;
-                self.global_surprise = 0.25;
-                self.cooldown = 12;
             } else {
                 // Stage 2 (Structural Plasticity): synaptic Autostep alone could not reduce
                 // persistent unexplained error -> spawn/compose/recall structural features.

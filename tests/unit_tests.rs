@@ -3848,3 +3848,68 @@ fn p14_rls_covariance_cap_prevents_long_stream_divergence() {
     // 4. State layout unchanged.
     assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 }
+
+#[test]
+fn p15_reset_calibrated_uncertainty_gate() {
+    use morphcore::graph::{Graph, BACKBONE_NODES};
+    use morphcore::{Predictor, D, RESET_UNCERTAINTY_Z};
+
+    assert_eq!(RESET_UNCERTAINTY_Z, 0.75);
+
+    // Prepare a graph state where a CUSUM trigger is pending (cusum far above the
+    // threshold, cooldown clear, ring long enough) and the target residual is chosen as
+    // `z_target * unc_q * unc` in normalized units. Stage-1 hard reset must happen only
+    // when z_target >= RESET_UNCERTAINTY_Z.
+    let run = |z_target: f32| -> (f32, f64, f64) {
+        let mut g = Graph::new(0);
+        g.tick = 5000;
+        g.ring_len = 32;
+        g.cooldown = 0;
+        g.cusum = 10.0;
+        g.global_err_ema = 0.05;
+        g.global_err_var = 0.02;
+        g.global_surprise = 0.10;
+        g.scaler.count = 100;
+        g.scaler.m2_y = 100.0;
+        for i in 0..D {
+            g.scaler.m2_x[i] = 100.0;
+        }
+        for i in 0..BACKBONE_NODES {
+            g.nodes[i].age = 1000;
+            g.nodes[i].alpha = [0.08; 3];
+            g.nodes[i].w = [0.0; 3];
+        }
+        g.nodes[0].w = [1.0, 0.0, 0.0];
+        let x = [0.5f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let (y_hat, unc) = g.predict_with_uncertainty(&x);
+        let y_hat_norm = g.scaler.normalize_y(y_hat);
+        let resid = z_target * g.unc_q * unc.max(1e-3);
+        let y = ((y_hat_norm + resid) as f64 * g.scaler.std_y() + g.scaler.mu_y) as f32;
+        g.update(&x, y);
+        (g.nodes[0].w[0], g.global_err_ema, g.cusum)
+    };
+
+    // Inside the calibrated interval (z = 0.3 < 0.75): reset cancelled, weights preserved.
+    let (w_skip, ema_skip, cusum_skip) = run(0.3);
+    assert!(w_skip > 0.5, "in-interval trigger must preserve weights, got {w_skip}");
+    assert!(ema_skip < 0.2, "cancelled reset must not rebase EMA to 0.25, got {ema_skip}");
+    assert_eq!(cusum_skip, 0.0, "cancelled trigger clears CUSUM");
+
+    // Outside the calibrated interval (z = 2.0 > 0.75): hard reset fires (x0.05 weights).
+    let (w_reset, ema_reset, _cusum_reset) = run(2.0);
+    assert!(w_reset < 0.2, "out-of-interval trigger must wipe weights, got {w_reset}");
+    assert!((ema_reset - 0.25).abs() < 1e-6, "reset rebases EMA, got {ema_reset}");
+    assert!(w_skip > 4.0 * w_reset, "gate must separate skip vs reset: {w_skip} vs {w_reset}");
+
+    // Sealed default improves over the pre-gate baseline (wins 45, mean 1.133).
+    let (reports, summary, _t) = morphcore::sealed::run_sealed_suite(
+        0x5EA1_ED17_BA5E_0001,
+        morphcore::stress::StressOptions::default(),
+    );
+    assert!(summary.wins >= 46, "sealed wins {}", summary.wins);
+    assert!(summary.mean_ratio <= 1.13, "sealed mean {:.3}", summary.mean_ratio);
+    let drift = reports.iter().find(|r| r.name == "10-gradual-drift").unwrap();
+    assert!(drift.morphcore_mse <= 0.082, "gradual-drift {:.4}", drift.morphcore_mse);
+    // State layout unchanged.
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+}

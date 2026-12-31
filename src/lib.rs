@@ -66,6 +66,12 @@ pub const RLS_P_DIAG_MAX: f64 = 1000.0;
 pub const UNC_TARGET_COVERAGE: f32 = 0.8;
 /// Initial uncertainty quantile multiplier before calibration observations arrive.
 pub const UNC_Q_INIT: f32 = 1.0;
+/// Calibrated-uncertainty exceedance gate for Stage-1 hard resets: a CUSUM trigger is
+/// cancelled (CUSUM cleared, short cooldown) unless the normalized error exceeds
+/// `RESET_UNCERTAINTY_Z * unc_q * uncertainty` (the calibrated 80% interval scaled by this
+/// factor). Prevents futile weight wipes on errors inside the model's own calibrated
+/// uncertainty (noise/imputation blips). 0.72-0.80 is a stable plateau on sealed.
+pub const RESET_UNCERTAINTY_Z: f32 = 0.75;
 pub const MAX_HEADS: usize = 4;
 pub const EXTRA_HEADS: usize = MAX_HEADS - 1;
 pub const LATENT_DIM: usize = 4;
