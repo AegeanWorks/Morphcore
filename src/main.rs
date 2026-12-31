@@ -354,6 +354,10 @@ fn run_stream_cli(args: &[String]) -> i32 {
         eprintln!("--raw-dim > {D} cannot be combined with multi-head (--head-dim > 1).\nWhy: the wide raw encoder supports scalar graphs only.\nFix: omit --head-dim or use --raw-dim <= {D}.");
         return 2;
     }
+    if rls && head_dim_opt.unwrap_or(1) > 1 {
+        eprintln!("--rls cannot be combined with multi-head (--head-dim > 1).\nWhy: the RLS readout replaces the scalar head only.\nFix: omit --rls or use --head-dim 1.");
+        return 2;
+    }
 
     // Long lag windows (--lags > D) feed the wide raw encoder, one raw column per lag.
     if lags > D {
@@ -383,6 +387,12 @@ fn run_stream_cli(args: &[String]) -> i32 {
                         return 2;
                     }
                 }
+                if rls && !g.rls_enabled {
+                    eprintln!(
+                        "Snapshot was saved without the RLS readout (rls_enabled=false), but --rls was requested.\nWhy: the RLS readout state is stored in the snapshot.\nFix: omit --rls to use the saved graph, or use a snapshot saved with --rls."
+                    );
+                    return 2;
+                }
                 if recurrent {
                     g.z_enabled = true;
                 }
@@ -396,12 +406,21 @@ fn run_stream_cli(args: &[String]) -> i32 {
         None => match raw_dim_opt {
             Some(rd) if rd > D => {
                 let mut g = Box::new(Graph::new_raw(0x5EED_0001, rd));
+                if rls {
+                    g.rls_enabled = true;
+                }
                 if recurrent {
                     g.z_enabled = true;
                 }
                 g
             }
-            _ if rls => Box::new(Graph::new_rls(0x5EED_0001)),
+            _ if rls => {
+                let mut g = Box::new(Graph::new_rls(0x5EED_0001));
+                if recurrent {
+                    g.z_enabled = true;
+                }
+                g
+            }
             _ => build_graph(0x5EED_0001, recurrent, head_dim_opt.unwrap_or(1)),
         },
     };

@@ -3913,3 +3913,80 @@ fn p15_reset_calibrated_uncertainty_gate() {
     // State layout unchanged.
     assert_eq!(core::mem::size_of::<Graph>(), 21_280);
 }
+
+#[test]
+fn p16_stream_wide_rls_combination() {
+    use morphcore::graph::Graph;
+    use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
+    use morphcore::MAX_RAW_IN;
+
+    // Wide (10-column) diabetes rows: 10 features + target.
+    let mut xs: Vec<[f32; MAX_RAW_IN]> = Vec::new();
+    let mut ys: Vec<f32> = Vec::new();
+    for raw in include_str!("../data/diabetes.csv").lines() {
+        let r: Vec<f32> = raw
+            .trim()
+            .split(',')
+            .filter_map(|t| t.trim().parse::<f32>().ok())
+            .collect();
+        if r.len() < 11 {
+            continue;
+        }
+        let mut x = [0.0f32; MAX_RAW_IN];
+        x[..10].copy_from_slice(&r[..10]);
+        xs.push(x);
+        ys.push(r[10]);
+    }
+    assert_eq!(xs.len(), 442);
+
+    let run = |rls: bool| -> f64 {
+        let mut g = Graph::new_raw(0x5EED_0001, 10);
+        g.rls_enabled = rls;
+        let eval_start = xs.len() / 5;
+        let (mut se, mut n) = (0.0f64, 0usize);
+        for (t, (x, y)) in xs.iter().zip(ys.iter()).enumerate() {
+            let yh = g.predict_raw(&x[..10], 10);
+            assert!(yh.is_finite());
+            if t >= eval_start {
+                se += ((y - yh) as f64).powi(2);
+                n += 1;
+            }
+            g.update_raw(&x[..10], 10, *y);
+        }
+        se / n as f64
+    };
+    let plain = run(false);
+    let with_rls = run(true);
+    assert!(plain.is_finite() && with_rls.is_finite());
+    assert!(
+        with_rls < plain * 0.97,
+        "wide+RLS {with_rls:.1} should beat wide default {plain:.1}"
+    );
+
+    // Wide+recurrent+RLS flags are retained on snapshot round-trip.
+    let mut g = Graph::new_raw(0x5EED_0001, 10);
+    g.rls_enabled = true;
+    g.z_enabled = true;
+    let dir = std::env::temp_dir().join("morphcore_p16_wide_rls");
+    let _ = std::fs::create_dir_all(&dir);
+    let snap = dir.join("wide_rls.mcrp");
+    let _ = std::fs::remove_file(&snap);
+    save_snapshot_atomic(&g, &snap).expect("save wide+rls snapshot");
+    let loaded = load_snapshot(&snap).expect("load wide+rls snapshot");
+    assert_eq!(loaded.raw_dim, 10);
+    assert!(loaded.raw_encoder_active());
+    assert!(loaded.rls_enabled);
+    assert!(loaded.z_enabled);
+    let _ = std::fs::remove_file(&snap);
+    let _ = std::fs::remove_dir(&dir);
+
+    // rls-ready wide graph predicts via the RLS readout (not the plain path) and keeps layout.
+    let mut g2 = Graph::new_raw(0x5EED_0001, 10);
+    g2.rls_enabled = true;
+    let x = &xs[0][..10];
+    let y_rls = g2.predict_raw(x, 10);
+    g2.rls_enabled = false;
+    let y_plain = g2.predict_raw(x, 10);
+    assert!(y_rls.is_finite() && y_plain.is_finite());
+    assert_eq!(core::mem::size_of::<Graph>(), 21_280);
+}

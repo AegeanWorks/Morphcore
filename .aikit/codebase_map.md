@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `70`
 - **Total Rust Public Functions**: `200`
-- **Total Rust Source Lines**: `15077`
+- **Total Rust Source Lines**: `15096`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`33` module(s))
@@ -139,7 +139,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1276 lines)
+### `src/main.rs` (1295 lines)
 
 ### `src/memory.rs` (407 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
