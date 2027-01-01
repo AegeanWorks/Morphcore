@@ -8,10 +8,9 @@ use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
     LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
-    HEDGE_ETA, HEDGE_WARMUP_TICKS, HEDGE_W_MAX, RLS_DIM, RLS_K, RLS_LAMBDA, RLS_P_DIAG_MAX,
-    RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO,
-    RLS_REOPEN_W_SCALE, PREFILTER_TOP, RESET_UNCERTAINTY_Z, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR,
-    W_MAX,
+    HEDGE_ETA, HEDGE_MAX_DOWN, HEDGE_REOPEN_W_SCALE, HEDGE_WARMUP_TICKS, HEDGE_W_MAX, RLS_DIM,
+    RLS_K, RLS_LAMBDA, RLS_P_DIAG_MAX, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO, RLS_REOPEN_W_SCALE,
+    PREFILTER_TOP, RESET_UNCERTAINTY_Z, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR, W_MAX,
 };
 
 /// Raw observations before the wide-input encoder performs its one-shot relevance selection.
@@ -1321,7 +1320,9 @@ impl Graph {
     /// Online Hedge weight update for the default scalar readout blend plus one RLS
     /// readout step. Multiplicative update: `w *= exp(-HEDGE_ETA * (e_rls^2 - e_base^2))`,
     /// clamped to `[0, HEDGE_W_MAX]`; once the weight collapses to 0 the RLS readout is
-    /// bypassed on this graph (the backbone is clearly better).
+    /// bypassed on this graph (the backbone is clearly better). On feed-forward scalar
+    /// graphs the downward exponent step is capped (`HEDGE_MAX_DOWN`) so a transient bad
+    /// patch cannot collapse the weight to the absorbing 0 before the readout catches up.
     fn hedge_step(&mut self, x_norm: &[f32; D], y_norm: f32) {
         if self.head_dim > 1 || self.rls_enabled || self.hedge_w <= 0.0 {
             return;
@@ -1334,7 +1335,8 @@ impl Graph {
         let er = (y_norm - yr) as f64;
         if self.tick >= HEDGE_WARMUP_TICKS {
             let diff = (er * er - eb * eb).clamp(-1e4, 1e4);
-            let next = (self.hedge_w as f64) * ((-HEDGE_ETA * diff).clamp(-2.0, 2.0)).exp();
+            let down = if self.z_enabled { 2.0 } else { HEDGE_MAX_DOWN };
+            let next = (self.hedge_w as f64) * ((-HEDGE_ETA * diff).clamp(-down, 2.0)).exp();
             self.hedge_w = next.clamp(0.0, HEDGE_W_MAX as f64) as f32;
         }
         self.rls_update(&phi, y_norm);
@@ -1631,6 +1633,16 @@ impl Graph {
                                 n.alpha[k] = ALPHA_MAX_BACKBONE;
                                 n.h[k] = 0.0;
                             }
+                        }
+                    }
+                    // The Stage-1 wipe resets the backbone but the mixed RLS readout would
+                    // otherwise stay stale on the old regime; on a strong-surprise shift
+                    // mirror the pure-RLS reopen (covariance inflation + partial weight
+                    // decay) so the blend expert re-learns the new mapping in a few ticks.
+                    if self.global_surprise > RLS_REOPEN_RATIO * self.global_err_ema.max(0.05) {
+                        for i in 0..RLS_DIM {
+                            self.rls_p[i][i] += RLS_REOPEN_P_ADD;
+                            self.rls_w[i] *= HEDGE_REOPEN_W_SCALE;
                         }
                     }
                     self.cusum = 0.0;

@@ -75,6 +75,23 @@ pub const HEDGE_ETA: f64 = 0.2;
 pub const HEDGE_WARMUP_TICKS: u32 = 32;
 pub const HEDGE_W_INIT: f32 = 0.5;
 pub const HEDGE_W_MAX: f32 = 0.98;
+/// Cap on the per-tick downward step of the Hedge weight exponent on feed-forward scalar
+/// graphs (P15). The multiplicative update has an absorbing 0: a transient post-shift
+/// stretch where the RLS readout is stale used to collapse the weight to 0 in a few ticks
+/// and lock the blend on the backbone for good (`11-periodic-switch`), even though a
+/// continuously updated readout is the better expert there. Capping the downward step at
+/// `e^-0.2` (~0.82/tick) keeps the readout alive through the bad patch so the blend can
+/// recover, while a persistently worse readout still decays to the 0 fast-path in ~40
+/// ticks. Recurrent graphs (`z_enabled`) are exempt: their latent registers are not in the
+/// stateless RLS feature vector, so the readout cannot compete on memory tasks and the
+/// uncapped Hedge must be able to abandon it quickly (`3-delayed-cue-recall`).
+pub const HEDGE_MAX_DOWN: f64 = 0.2;
+/// Readout-weight decay at a default-path Stage-1 hard reset (P15). A strong-surprise
+/// CUSUM wipe resets the backbone but used to leave the mixed RLS readout stale, so the
+/// hedge blend dragged on post-shift recovery; this mirrors the pure-RLS reopen
+/// (`RLS_REOPEN_RATIO`, `RLS_REOPEN_P_ADD`) with a gentler weight decay (0.5 vs 0.2) so
+/// the readout re-learns the new regime in a few ticks without a full-reset transient.
+pub const HEDGE_REOPEN_W_SCALE: f64 = 0.5;
 /// Calibrated-uncertainty exceedance gate for Stage-1 hard resets: a CUSUM trigger is
 /// cancelled (CUSUM cleared, short cooldown) unless the normalized error exceeds
 /// `RESET_UNCERTAINTY_Z * unc_q * uncertainty` (the calibrated 80% interval scaled by this

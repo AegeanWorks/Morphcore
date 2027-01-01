@@ -113,13 +113,13 @@ MorphCore is an L1-cache-resident (**~21.3 KB** live state, `<= 24 KB`) composit
 
 | Scenario (3-seed Mean MSE) | `fixed-nlms` | `reset-nlms` | `flat-moe` (ablation) | **`morphcore`** |
 | :--- | :---: | :---: | :---: | :---: |
-| `1-compositional-shift` | 0.3689 | 0.3192 | 0.4114 | **0.2663** |
-| `2-multi-modal` | 0.5133 | 0.5573 | 0.6145 | **0.5075** |
-| `3-overlapping-switch` | 0.3145 | 0.1211 | 0.6215 | **0.1412** |
-| `4-nested-drift` | 0.6630 | 0.6612 | 0.8190 | **0.7195** |
-| `5-revisit-transfer` | 0.2981 | 0.2529 | 0.4211 | **0.2020** |
-| `6-long-horizon-20` | 0.8565 | 0.5047 | 1.2630 | **0.4590** |
-| `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.3732** (`≤1` mut) |
+| `1-compositional-shift` | 0.3689 | 0.3192 | 0.4114 | **0.2634** |
+| `2-multi-modal` | 0.5133 | 0.5573 | 0.6145 | **0.5029** |
+| `3-overlapping-switch` | 0.3145 | 0.1211 | 0.6215 | **0.1417** |
+| `4-nested-drift` | 0.6630 | 0.6612 | 0.8190 | **0.7156** |
+| `5-revisit-transfer` | 0.2981 | 0.2529 | 0.4211 | **0.2035** |
+| `6-long-horizon-20` | 0.8565 | 0.5047 | 1.2630 | **0.4583** |
+| `7-stationary-spikes` | 1.5198 | 1.6462 | 1.5929 | **1.3525** (`≤1` mut) |
 
 *Full 7-scenario × 5-model × 3-seed suite runs in **~17.8 ms** on 1 CPU core (0 GPU); `morphcore` beats the fair `flat-moe` ablation on **7/7 scenarios** and beats every baseline on `1-compositional-shift`, `2-multi-modal`, `5-revisit-transfer`, `6-long-horizon-20`, and `7-stationary-spikes` (still behind `reset-nlms` on `3-overlapping-switch` and `4-nested-drift`).*
 
@@ -129,11 +129,11 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 
 | Telemetry Task | Metric | **`morphcore`** | Best normalized linear | `Alt` |
 | :--- | :---: | :---: | :---: | :---: |
-| `1-drift-sensor-missing` (4% missing, 2% spikes, drift, regime shift) | MSE | **0.7014** | 0.8224 | 1.0831 (`flat-moe`) |
-| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `21,288 B` K=2 graph) | MSE | **0.5919** | 1.2135 (2× linear) | 0.5301 (2× scalar `Graph`, `42,576 B`) |
-| `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **3.5257** | 4.4974 (AR(4)) | 6.2020 (persistence) |
+| `1-drift-sensor-missing` (4% missing, 2% spikes, drift, regime shift) | MSE | **0.6775** | 0.8224 | 1.0831 (`flat-moe`) |
+| `2-coupled-multi-sensor` (shared `z0*z1`, 1× `21,288 B` K=2 graph) | MSE | **0.5919** | 1.2135 (2× linear) | 0.5262 (2× scalar `Graph`, `42,576 B`) |
+| `3-lag-series-drift` (nonlinear oscillator, 4% missing, regime shift) | PostShiftMSE | **3.4840** | 4.4974 (AR(4)) | 6.2020 (persistence) |
 
-*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `21,288 B` graph; two independent scalar graphs reach lower MSE (`0.5301`) at twice the state (`42,576 B`), so the shared trunk trades some accuracy for half the memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
+*On Task 2 the shared K=2 trunk beats two scale-normalized linear heads (~2× lower MSE) using one `21,288 B` graph; two independent scalar graphs reach lower MSE (`0.5262`) at twice the state (`42,576 B`), so the shared trunk trades some accuracy for half the memory. Multi-head graphs emit the zero prior mean before their first observation (`scaler.count == 0`), avoiding unscaled cold-start extrapolation.*
 
 ### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets / 4 tasks, ~6 ms)
 
@@ -141,12 +141,12 @@ Protocol: every model predicts then updates online on every row, but MSE is scor
 
 | Task (rows / scored) | **MorphCore** | StdNLMS | StdReset | OnlineRLS | OnlineMLP | Floor | MC muts |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `1-diabetes-8` (442 / 354) | **3414.2** | 4443.3 | 4902.2 | 3624.6 | 3547.0 | 6231.9 (mean) | 1 |
-| `2-co2-lag4` (2280 / 1824) | **0.2065** | 0.2478 | 0.7868 | 0.2440 | 0.3251 | 0.2487 (persist) | 0 |
-| `3-sunspots-lag8` (301 / 241) | 353.7 | 424.2 | 432.6 | 401.8 | **336.5** | 643.7 (persist) | 4 |
-| `4-diabetes-10-wide` (442 / 354) | **3263.8** | 3983.2 (wide) | — | 3408.4 (wide) | — | 6231.9 (mean) | 1 |
+| `1-diabetes-8` (442 / 354) | **3387.2** | 4443.3 | 4902.2 | 3624.6 | 3547.0 | 6231.9 (mean) | 1 |
+| `2-co2-lag4` (2280 / 1824) | **0.2064** | 0.2478 | 0.7868 | 0.2440 | 0.3251 | 0.2487 (persist) | 0 |
+| `3-sunspots-lag8` (301 / 241) | 351.6 | 424.2 | 432.6 | 401.8 | **336.5** | 643.7 (persist) | 4 |
+| `4-diabetes-10-wide` (442 / 354) | **3263.6** | 3983.2 (wide) | — | 3408.4 (wide) | — | 6231.9 (mean) | 1 |
 
-**Honest verdict:** with the default scalar Hedge readout (P13), MorphCore beats every normalized linear/MLP baseline and the mean floor on `diabetes-8` (`3414.2` vs best baseline `3547.0`) and on `co2-lag4` (`0.2065` vs `0.2440`); on `sunspots-lag8` it beats `std-nlms`/`online-rls`/persistence (`353.7` vs `401.8`) but still trails `online-mlp` (`336.5`); the wide encoder on all 10 columns beats wide NLMS (`3983.2`) and wide RLS (`3408.4`) with `3263.8`. Before the Hedge blend, hard CUSUM wipes on mild drift and spurious mutations drove the gap (evidence below).
+**Honest verdict:** with the default scalar Hedge readout (P13/P15), MorphCore beats every normalized linear/MLP baseline and the mean floor on `diabetes-8` (`3387.2` vs best baseline `3547.0`) and on `co2-lag4` (`0.2064` vs `0.2440`); on `sunspots-lag8` it beats `std-nlms`/`online-rls`/persistence (`351.6` vs `401.8`) but still trails `online-mlp` (`336.5`); the wide encoder on all 10 columns beats wide NLMS (`3983.2`) and wide RLS (`3408.4`) with `3263.6`. Before the Hedge blend, hard CUSUM wipes on mild drift and spurious mutations drove the gap (evidence below).
 
 ### 🧬 Wide Raw-Input Encoder (`P8`, opt-in for >8 raw features, `21,288 B`)
 
@@ -172,9 +172,9 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 
 | `realdata` task | MorphCore | **MorphCore+RLS** | OnlineRLS |
 | :--- | :---: | :---: | :---: |
-| `1-diabetes-8` / `5-diabetes-8-rls` | 3414.2 | **3383.1** | 3624.6 |
-| `2-co2-lag4` / `6-co2-lag4-rls` | **0.2065** | 0.2071 | 0.2440 |
-| `3-sunspots-lag8` / `7-sunspots-lag8-rls` | 353.7 | **324.8** | 401.8 |
+| `1-diabetes-8` / `5-diabetes-8-rls` | 3387.2 | **3383.1** | 3624.6 |
+| `2-co2-lag4` / `6-co2-lag4-rls` | **0.2064** | 0.2071 | 0.2440 |
+| `3-sunspots-lag8` / `7-sunspots-lag8-rls` | 351.6 | **324.8** | 401.8 |
 
 *The default scalar graph now runs the 13×13 RLS update every tick (Hedge blend), adding ~25–35% per-sample time (`bench` ns/smp ~1.64 → ~2.18 µs on scenario 1; `sealed` ~76 → ~99 ms).*
 
@@ -186,6 +186,16 @@ The scalar graph blends its backbone output with the RLS readout via an online H
 
 **Measured (release):** sealed `wins 46 -> 87/132`, `mean_ratio 1.086 -> 0.879 [0.846..0.911]`, `worst_decile 1.747 -> 1.123`, median `1.084 -> 0.964`; stress `wins 14 -> 24/33`, `mean 0.940 -> 0.762`, `wd 1.378 -> 1.121`; realdata `1-diabetes 3986.6 -> 3414.2`, `2-co2 0.2895 -> 0.2065`, `3-sunspots 752.6 -> 353.7`, `4-wide 3728.9 -> 3263.8`; heldout airfoil `17.60 -> 16.67`, nile `22024 -> 22781`; bench all 7 improve (`1-comp 0.2804 -> 0.2663`, `2-multi 0.5354 -> 0.5075`, `3-overlap 0.1566 -> 0.1412`, `4-nested 0.7321 -> 0.7195`, `5-revisit 0.2115 -> 0.2020`, `6-long 0.4623 -> 0.4590`, `7-spikes 1.4631 -> 1.3732`); telemetry `1-drift 0.7328 -> 0.7014`, `3-lag 4.1061 -> 3.5257`; world post-intervention `0.0301 -> 0.0284`; memory stateless improves, recurrent identical; fsm/train/plan identical; `--rls` suites unchanged (86/132, 0.864; 25/33, 0.736). Trade-offs: nile +3.4%, stress `9-abrupt 0.0997 -> 0.1168`, recovery ticks worse, ~25–35% slower; `Graph` `21,288 B` (`MCRP0010`).
 
+### 🪢 Hedge Step Cap & Stage-1 Readout Reopen (`P15`, `21,288 B`)
+
+Default scalar Hedge readout (P13) fixes:
+- **Capped down-step** (`HEDGE_MAX_DOWN = 0.2`, feed-forward scalar only): the multiplicative update has an absorbing 0, so a post-shift stretch with a stale readout collapsed `hedge_w` to 0 and froze the readout (`11-periodic-switch`: `hw=0` from tick 42). Clamping the downward exponent step to `-0.2` (~0.82/tick) keeps the readout updating so the blend recovers; a persistently worse readout still reaches the 0 fast-path in ~40 ticks. Recurrent graphs (`z_enabled`) keep the uncapped step (stateless readout cannot see latent registers; `3-delayed-cue-recall` seeds fail otherwise).
+- **Stage-1 readout reopen** (`HEDGE_REOPEN_W_SCALE = 0.5`): a strong-surprise Stage-1 reset re-opens the mixed readout as the pure-RLS path does (`RLS_REOPEN_RATIO`, `RLS_REOPEN_P_ADD`), with gentler weight decay, so the blend expert is not stale after the backbone wipe.
+
+**Measured (release):** sealed `wins 87 -> 90/132`, `mean_ratio 0.879 -> 0.861 [0.827..0.896]`, `median 0.964 -> 0.948`, `worst_decile 1.123 -> 1.108`, `recovery 22.8 -> 19.9`; stress `mean 0.762 -> 0.738`, `wd 1.121 -> 1.099`, `recovery 35.6 -> 26.7`, `9-abrupt 0.1168 -> 0.0838`, `10-drift 0.0690 -> 0.0643`, `11-periodic 0.7605 -> 0.7307`; sealed `9-abrupt 0.1372 -> 0.1151`, `10-drift 0.0803 -> 0.0735`, `11-periodic 0.6852 -> 0.6603`; bench `1-comp 0.2663 -> 0.2634`, `2-mm 0.5075 -> 0.5029`, `4-nested 0.7195 -> 0.7156`, `7-spikes 1.3732 -> 1.3525`; heldout airfoil `16.67 -> 16.28`, nile `22781 -> 22737`; realdata `1-diabetes 3414 -> 3387`, `3-sunspots 353.7 -> 351.6`; telemetry `1-drift 0.7014 -> 0.6775`, `3-lag 3.5257 -> 3.4840`; world post-intervention `0.0284 -> 0.0064`; `--rls`, `train`, `plan`, recurrent memory identical. Trade-offs: fsm `2-stack 0.1314 -> 0.1325`, `3-flip 0.0353 -> 0.0364`; bench `3-overlap 0.1412 -> 0.1417`, `5-revisit 0.2020 -> 0.2035`; sealed `2-nonlinear 0.0818 -> 0.0828`, `7-collinear 0.0303 -> 0.0311`; stateless cue `1.29 -> 1.75`. `Graph` `21,288 B` (`MCRP0010`).
+
+**P15 probes (reverted):** flat floor `0.05` (periodic `0.685 -> 0.666` but train symbolic `0.0001 -> 0.39`); down-cap on all graphs / symmetric `±0.2` / up-`0.6` (cue seeds `0.38-0.92`); dropping `rls_phi` activation columns (`--rls` `0.864 -> 0.999`); reopen `(P+=0.25,w*=0.5)` wins 91 `0.864` but `3-overlap 0.1423`.
+
 ### 🧪 Generated Unseen-Task Stress Protocol (`P11 M0`, `morphcore stress`, ~24 ms)
 
 `morphcore stress` generates 11 families x 3 seeds = 33 tasks at run time from parameterized families (no fixed bench scenarios), with a shared 20% burn-in and online mean-imputation of NaN inputs, and scores MorphCore against `std-nlms`, `online-rls`, `online-mlp` and the mean floor. `--rls` evaluates `Graph::new_rls` instead of the default graph; `--workers <N|auto>` is supported; rows are bit-identical across worker counts. `Win%` is the fraction of seeds where MorphCore MSE is at most the best of the three model baselines; `RecTicks` is mean ticks to recover to `1.5 x pre-shift MSE + 0.05` after a regime change (gradual drift measured after the 64-tick transition completes).
@@ -193,25 +203,25 @@ The scalar graph blends its backbone output with the RLS readout via an online H
 | Family | MorphCore | StdNLMS | OnlineRLS | OnlineMLP | Floor | Win% | RecTicks |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `1-linear-mixture` | **0.0041** | 0.0085 | 0.0081 | 0.0684 | 0.7449 | 100% | — |
-| `2-nonlinear-mixture` | **0.0338** | 0.1228 | 0.1131 | 0.1193 | 0.2020 | 100% | — |
+| `2-nonlinear-mixture` | **0.0333** | 0.1228 | 0.1131 | 0.1193 | 0.2020 | 100% | — |
 | `3-scale-shift` | **73692.5** | 1494019.7 | 364960.7 | 254887.4 | 1007615.0 | 100% | — |
-| `4-heavy-tail` | **0.4239** | 0.4926 | 0.4648 | 0.5185 | 1.5792 | 100% | — |
-| `5-label-noise` | **0.9549** | 1.0594 | 1.0084 | 1.0915 | 1.9082 | 100% | — |
+| `4-heavy-tail` | **0.4238** | 0.4926 | 0.4648 | 0.5185 | 1.5792 | 100% | — |
+| `5-label-noise` | **0.9489** | 1.0594 | 1.0084 | 1.0915 | 1.9082 | 100% | — |
 | `6-missingness` | **0.2773** | 0.2955 | 0.2841 | 0.3412 | 1.1847 | 33% | — |
 | `7-collinear` | **0.0039** | 0.0044 | 0.0174 | 0.0403 | 1.3910 | 67% | — |
 | `8-lags` | 0.0027 | 0.0030 | **0.0025** | 0.0029 | 0.0039 | 0% | — |
-| `9-abrupt-flip` | **0.1168** | 0.2266 | 0.9991 | 0.3157 | 0.9971 | 100% | 55.0 |
-| `10-gradual-drift` | **0.0690** | 0.1247 | 0.7139 | 0.2243 | 0.9801 | 100% | 11.7 |
-| `11-periodic-switch` | 0.7605 | **0.6797** | 0.6936 | 0.6929 | 1.0560 | 0% | 40.0 |
+| `9-abrupt-flip` | **0.0838** | 0.2266 | 0.9991 | 0.3157 | 0.9971 | 100% | 31.7 |
+| `10-gradual-drift` | **0.0643** | 0.1247 | 0.7139 | 0.2243 | 0.9801 | 100% | 9.3 |
+| `11-periodic-switch` | 0.7307 | **0.6797** | 0.6936 | 0.6929 | 1.0560 | 0% | 39.0 |
 
-*Suite total ~`24 ms` (single core; rows bit-identical across `--workers`), `state=21288 B`, `tasks=33 wins=24 mean_ratio=0.762 worst_decile_ratio=1.121 recovery=35.6 ticks`. With the Hedge readout MorphCore now beats the baselines on linear, nonlinear, scale-shift, heavy-tail, label-noise, missingness, collinear, abrupt-flip and gradual-drift families; it still loses `8-lags` and `11-periodic-switch` to RLS/NLMS — the M0 scoreboard M1-M5 target.*
+*Suite total ~`24 ms` (single core; rows bit-identical across `--workers`), `state=21288 B`, `tasks=33 wins=24 mean_ratio=0.738 worst_decile_ratio=1.099 recovery=26.7 ticks` (P15). With the Hedge readout MorphCore now beats the baselines on linear, nonlinear, scale-shift, heavy-tail, label-noise, missingness, collinear, abrupt-flip and gradual-drift families; it still loses `8-lags` and `11-periodic-switch` to RLS/NLMS — the M0 scoreboard M1-M5 target.*
 
 **Diagnostics (measured, reverted):**
 - Stage-1 resets across the 33 stress tasks: `lags 8`, `label-noise 3`, `missingness 2`, `abrupt-flip 3`, `gradual-drift 2`, `heavy-tail 1`; suppressing resets/mutations helps noisy families (`label-noise 1.133→1.075`, `missingness 0.407→0.314`, `lags 0.0034→0.0029`, `periodic 0.850→0.783`) but hurts `linear` (`0.0064→0.0099`), `nonlinear` (`0.038→0.131`), `abrupt-flip` (`0.100→0.212`), wins `13→8`.
 - Post-reset credit gate: thresholds barely moved (2.28–2.37), stress bit-identical. Post-trigger confirmation window (2 hits/4 ticks): helps `label-noise 1.133→1.079`, `missingness 0.407→0.389`, `co2-lag4 0.290→0.234` but regresses `abrupt-flip 0.100→0.112`, `gradual-drift 0.075→0.091`, `bench` (`1-compositional 0.287→0.321`, `6-long-horizon 0.464→0.899`) and `telemetry:1/3`; reverted.
 - RLS stress: no reopen `19/33` (`0.891`), strong-surprise reopen `22/33` (`0.791`), + mutations under RLS `25/33` (`0.736`); realdata RLS tasks unchanged.
 - M4 probes (reverted): ring-window evidence gate improved `sunspots-lag8 752.6→473.3` and stress `0.967→0.943` but regressed `co2-lag4 0.290→0.418`, `6-long-horizon 0.464→0.535`, `train 6-math-polynomial 0.267→0.944`, `telemetry:1`; regime archive never recalled (ring window at wipe spans the old regime; `0` recalls on `5-revisit-transfer`).
-- `11-periodic-switch` (reverted): per-seed default `0.8165/0.9845/0.7481` (`0.8497`) vs NLMS `0.6993/0.7246/0.6153` (`0.6797`); seed 0 `muts=0`, seeds 1–2 `3`; no hard reset (CUSUM peaks only during cooldown, decays via failed-mutation `cusum*=0.5`). Oracle flip-synchronized reset `0.4894`. NLMS `lr 0.18–0.6` all `~0.70`; fixed backbone alpha `0.25/0.35/0.5` worse; normalized-gradient clamp `0.835`, cooldown bypass `0.801/0.805`, fast/slow ratio `0/27` flips, residual–prediction anti-correlation, gradient coherence, recent-min, failed-mutation reopen and error-EMA-0.08 all regressed other suites.
+- `11-periodic-switch` (P12 diagnostics; P15 fixes the weight collapse): seed 0 default `0.8165` vs NLMS `0.6993`, `muts=0`, CUSUM peaks only during mutation cooldown (`cusum*=0.5`) so no Stage-1 reset fired; oracle flip-synchronized reset `0.4894`. Rejected: fixed backbone alpha, normalized-gradient clamp `0.835`, cooldown bypass, fast/slow ratio, gradient coherence, recent-min, error-EMA-0.08 (all regressed other suites).
 
 ### 🔒 Sealed Randomized Evaluation (`P11 follow-up M0`, `morphcore sealed`, ~99 ms)
 
@@ -239,7 +249,7 @@ Unlike `stress` (fixed family structure: fixed columns, lag depth, shift tick, 3
 | `10-gradual-drift` | **0.0840** | 0.1171 | 0.5529 | 0.1945 | 1.0509 | 75% | 0.80 [0.31..1.49] |
 | `11-periodic-switch` | 0.7961 | 0.6275 | 0.6118 | 0.6424 | 1.1805 | 0% | 1.27 [1.09..1.95] |
 
-*Summary: `tasks=132 wins=45 mean_ratio=1.133 [90% CI 1.073..1.196] median=1.089 worst_decile=2.033 recovery=17.0 ticks` — default graph is behind the best baseline on 6/11 families; this is the pre-registered reference. After P11 gates (uncertainty-gated resets, `MULTI_NODE_MIN_RING`, `CUSUM_THRESHOLD=2.4`): `wins=46 mean_ratio=1.086 [1.038..1.138] worst_decile=1.747`. With the default Mixed RLS Hedge blend (P13): `wins=87 mean_ratio=0.879 [0.846..0.911] median=0.964 worst_decile=1.123 recovery=22.8 ticks`.*
+*Summary: `tasks=132 wins=45 mean_ratio=1.133 [90% CI 1.073..1.196] median=1.089 worst_decile=2.033 recovery=17.0 ticks` — default graph is behind the best baseline on 6/11 families; this is the pre-registered reference. After P11 gates (uncertainty-gated resets, `MULTI_NODE_MIN_RING`, `CUSUM_THRESHOLD=2.4`): `wins=46 mean_ratio=1.086 [1.038..1.138] worst_decile=1.747`. With the default Mixed RLS Hedge blend (P13): `wins=87 mean_ratio=0.879 [0.846..0.911] median=0.964 worst_decile=1.123 recovery=22.8 ticks`; with P15: `wins=90 mean_ratio=0.861 [0.827..0.896] median=0.948 worst_decile=1.108 recovery=19.9 ticks`.*
 
 **M3 diagnostics (resolved):** the `1-linear-mixture` loss was cold-start mutation: at tick 32 the under-converged base let a 2-node `Threshold+Product` gate commit, trapping the backbone (`0.158` vs no-mut `0.052` vs NLMS `0.0505`); `MULTI_NODE_MIN_RING=48` fixes it.
 - Gating probes (reverted): `MIN_RING_FOR_MUTATION 48/64` -> sealed `1.133 -> 1.072/1.103`, `wd 2.033 -> 1.810/2.014` but bench `5-revisit 0.2115 -> 0.2401/0.2263`, stress wins `14 -> 13/11`; non-shift margin `0.6/0.7` -> sealed `1.097/1.117`, stress `0.964/0.942` but bench `2-multi-modal 0.5354 -> 0.5556` and `train`/`memory`/`telemetry` regress.
@@ -249,7 +259,7 @@ Unlike `stress` (fixed family structure: fixed columns, lag depth, shift tick, 3
 
 **Cold-start/composite acceptance:** cold margin `0.86-0.88` or multi-node margin `0.85` regress `train` R4 / telemetry `Alt` / the 16-world seed test (reverted). **Shipped `MULTI_NODE_MIN_RING = 48`:** multi-node (>=2 added) scalar non-recurrent mutations wait until ring 48. Sealed `1.126 -> 1.088 [1.040..1.140]`, `wd 2.033 -> 1.747` (linear median `1.64 -> 1.41`, collinear max `3.37 -> 1.79`), stress `0.961 -> 0.940` (`missingness 0.407 -> 0.332`, `periodic 0.850 -> 0.789`), bench `1-compositional 0.2870 -> 0.2804`, `3-overlap 0.1614 -> 0.1566`, fsm `3-flip 0.0356 -> 0.0353`; memory/plan/world/heldout/RLS identical. Trade-offs: telemetry `1-drift 0.7211 -> 0.7328`, train mean `0.1859 -> 0.1779`.
 
-**`morphcore sealed --rls` (same 132 tasks):** `wins=86/132`, `mean_ratio=0.864 [0.829..0.899]`, `median=0.968`, `worst_decile=1.120`, `recovery=28.2 ticks`. Wins 9/11 families (100% linear/scale-shift/heavy-tail/abrupt-flip; 83% label-noise, 75% missingness/gradual-drift, 58% collinear; partial nonlinear 25%); trails `8-lags` and `11-periodic-switch`. The default Hedge blend now scores slightly more wins than this pure-RLS mode (87 vs 86) at a slightly higher mean_ratio (0.879 vs 0.864), both far ahead of the pure backbone (45→46 wins).
+**`morphcore sealed --rls` (same 132 tasks):** `wins=86/132`, `mean_ratio=0.864 [0.829..0.899]`, `median=0.968`, `worst_decile=1.120`, `recovery=28.2 ticks`. Wins 9/11 families (100% linear/scale-shift/heavy-tail/abrupt-flip; 83% label-noise, 75% missingness/gradual-drift, 58% collinear; partial nonlinear 25%); trails `8-lags` and `11-periodic-switch`. The default Hedge blend now scores more wins than this pure-RLS mode (90 vs 86, P15) at a similar mean_ratio (0.861 vs 0.864), both far ahead of the pure backbone (45→46 wins).
 
 **Perturbation robustness (`M2`, baseline `7efda94`):** each tuned constant patched alone (rebuild, `sealed` + `sealed --rls`, restore). Over 12 single-constant perturbations RLS mean `0.854..0.893` (all CI upper `<= 0.929`), default `1.119..1.139`: the advantage is architectural, not knife-edge tuning. `ALPHA_MAX_BACKBONE`/`MUTATION_COOLDOWN` headroom (`48-49` wins) not adopted.
 
@@ -268,10 +278,10 @@ Two datasets vendored after the sealed protocol and never used for tuning (prove
 
 | Task | MorphCore | MorphRLS | StdNLMS | OnlineRLS | OnlineMLP | Floor |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `1-airfoil-5` | **16.67** | 20.23 | 17.66 | 29.34 | 16.77 | 51.72 (mean) |
-| `2-nile-lag4` | 22781 | 24294 | 131695 | 36047 | **21662** | 25439 (persist) |
+| `1-airfoil-5` | **16.28** | 20.23 | 17.66 | 29.34 | 16.77 | 51.72 (mean) |
+| `2-nile-lag4` | 22737 | 24294 | 131695 | 36047 | **21662** | 25439 (persist) |
 
-*Honest read: the default Hedge readout beats `online-mlp` on airfoil (`16.67` vs `16.77`) and beats `std-nlms` on both; nile still trails `online-mlp` (`22781` vs `21662`) but beats `std-nlms`, `online-rls` and persistence. Guardrail only.*
+*Honest read: the default Hedge readout beats `online-mlp` on airfoil (`16.28` vs `16.77`) and beats `std-nlms` on both; nile still trails `online-mlp` (`22737` vs `21662`) but beats `std-nlms`, `online-rls` and persistence. Guardrail only.*
 
 ### 🧾 Input Adaptation Wrapper (`P11 M1`, `stream --log-target` / `--diff`, `serve` typed schema, `+0 B` Graph)
 
