@@ -1,92 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798773553.80507,
-    "completed_head": "f5bdce91025ccbe1e38bd8a2d3044e88a23bd9a1",
-    "completed_tree": "07e91952dee82d7938c3b5f8469777877bc92828",
-    "completed_without_impact_assessment": true,
+    "completed_at": 1798829096.81983,
+    "completed_head": "621e61a6fa4bad34f23ac3671e168f6e2942aada",
+    "completed_tree": "6b6930a88e4e152f13a8fda5f56c3b2c240248b1",
     "continuations": [],
-    "last_phase": "phase 4",
-    "lease_until": 1798780753.42743,
+    "last_phase": "in_progress",
+    "lease_until": 1798836295.39925,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p13-hedge-default-v1",
-    "updated_at": 1798773553.42743,
-    "workspaces": [
-      {
-        "name": "morphcore",
-        "path": "projects/morphcore"
-      }
-    ]
+    "task_id": "morphcore-p14-rls-reopen-v1",
+    "updated_at": 1798829095.39925
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 gap B/stability: RLS covariance diagonal cap RLS_P_DIAG_MAX=1000 in rls_update (whole-matrix rescale preserving SPD). Fixed long-stream divergence: twice-repeated CO2 stream 15903.8 -> 1.3391 MSE (3x 13082 -> 1.5986; 5x -> 1.4216), max P diag bounded 1000. Single-pass co2-lag4-rls 0.1971 -> 0.2071 (+5%, still beats online-rls 0.2440); diabetes/sunspots RLS unchanged; sealed --rls 86/132 0.864 and stress --rls 25/33 0.736 unchanged; all default suites 0 metric diffs. Unit test p14_rls_covariance_cap_prevents_long_stream_divergence.",
-      "files_affected": [],
-      "head": "e589696c650d0b71f88ca304d00b83a0162b4211",
-      "impact_assessment": {
-        "benefits": "Long stream stability: 2x CO2 MSE 15903.8 -> 1.339, 3x 13082 -> 1.599; max diag bounded to 1000; single-pass co2-lag4-rls 0.2071 (beats online-rls 0.2440); sealed --rls/stress --rls unchanged; diabetes/sunspots-rls unchanged; 67/67 tests.",
-        "mitigation": "Cap rescale preserves symmetry/PSD; tests pin cap, single-pass (0.2071 +-0.002), long stream (<2.0 MSE), realdata task; README updated and trimmed under 50k (49,315).",
-        "risks": "contract: opt-in RLS numeric behavior only (co2-lag4-rls 0.1971->0.2071; heldout airfoil MorphRLS 20.225->20.299); dependency: none; concurrency: none; state: none (RLS_P_DIAG_MAX const, +0 B Graph 21,280 B, MCRP0009).",
-        "why": "RLS readout covariance P with lambda=0.99 grows unbounded under weak/collinear excitation; on longer streams it hits the 1e6 clamp, loses SPD via round-off and weights saturate at +-8, causing MSE explosion (15903 on 2x CO2). Found while probing MU. Genuine robustness bug of the opt-in RLS readout."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "2311f3883200e503591e8d6d0b4aebc37238cc59678e3265d1049ab2f567a30d",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-rls-pcap-v1",
-      "timestamp": 1798716858.66242,
-      "timestamp_str": "2026-12-31 14:34:18",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] RLS covariance cap committed (e589696); 67/67 tests, 5/5 gates.",
-      "files_affected": [
-        "src/lib.rs",
-        "src/learner.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "e589696c650d0b71f88ca304d00b83a0162b4211",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-rls-pcap-v1",
-      "timestamp": 1798716891.41175,
-      "timestamp_str": "2026-12-31 14:34:51",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-rls-pcap-v1' completed successfully.",
-      "head": "e589696c650d0b71f88ca304d00b83a0162b4211",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-rls-pcap-v1",
-      "timestamp": 1798716891.73258,
-      "timestamp_str": "2026-12-31 14:34:51"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 gap C: calibrated uncertainty now drives decisions. Stage-1 hard reset gated by z = |err| / (unc_q * unc) >= RESET_UNCERTAINTY_Z=0.75 (else CUSUM cleared, cooldown 12). sealed default wins 45->46 mean 1.133->1.126 CI [1.064..1.190] recovery 17.0->16.7 gradual-drift 0.0840->0.0806; realdata 3-sunspots-lag8 752.6->706.2; memory 2-velocity 0.0199->0.0078; bench 6-long-horizon-20 0.4644->0.4623; stress/train/fsm/plan/telemetry/world/heldout unchanged; sealed --rls 86/132 0.864 and stress --rls 25/33 0.736 unchanged. Rejected probes: z-gate on Stage-2 mutation (bench 1-compositional 0.287->0.327 at z=0.5); VFF-RLS; RLS-error-driven detector; lambda=1.0; specialists-only phi. Test p15_reset_calibrated_uncertainty_gate; 68/68 tests.",
@@ -455,6 +382,57 @@
       "task_id": "morphcore-p13-hedge-default-v1",
       "timestamp": 1798773553.80507,
       "timestamp_str": "2027-01-01 06:19:13"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P14 probes: default-path RLS reopen variants after a Stage-1 hard reset (full reopen, P-only reopen, 1-tick and 3-tick blended-error-confirmed reopen, and zeroing RLS activation columns). None cleared the sealed+zero-regression gate; all source reverted; README records the negative space.",
+      "files_affected": [],
+      "head": "25fe7b47e7620735e0b14f2ae86f9b0d4b049e4e",
+      "impact_assessment": {
+        "benefits": "Documented negative space: full reopen sealed 0.879 -> 0.868 (wd 1.160, airfoil 16.91) though bench 1-comp 0.2663 -> 0.2588, 3-overlap 0.1412 -> 0.1262, 6-long 0.4590 -> 0.4550; P-only 0.872 (wd 1.132, airfoil 16.80, lags max 1.14); 1-tick confirm 0.871 (wd 1.129, stress 0.746); 3-tick confirm 0.868 (wd 1.129, heavy-tail seed 6 0.984 -> 1.041); column-zeroing 0.882 (co2 0.211, sunspots 358, airfoil 17.19).",
+        "mitigation": "All source files restored from git (clean tree except README); 72/72 tests, 5/5 gates pass.",
+        "risks": "contract: docs-only commit; dependency: none; concurrency: none; state: none (Graph 21,288 B, MCRP0010 unchanged).",
+        "why": "Continue closing the remaining default-path gaps (stress 9-abrupt-flip 0.1168 vs --rls 0.0773 and 10-gradual-drift 0.0690 vs 0.0736; sealed 9-abrupt 0.1372) after P13's Hedge readout: the default scalar path never reopens RLS on CUSUM shifts while pure --rls does."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "41db2aea6f0ed66952d4979d6e406759942bae60aa83a86f9178965390e36b4d",
+      "status": "in_progress",
+      "task_id": "morphcore-p14-rls-reopen-v1",
+      "timestamp": 1798829048.7698,
+      "timestamp_str": "2027-01-01 21:44:08"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] P14 rejected probes documented (621e61a); code unchanged; 72/72 tests, 5/5 gates.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "25fe7b47e7620735e0b14f2ae86f9b0d4b049e4e",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p14-rls-reopen-v1",
+      "timestamp": 1798829095.39925,
+      "timestamp_str": "2027-01-01 21:44:55"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p14-rls-reopen-v1' completed successfully.",
+      "head": "621e61a6fa4bad34f23ac3671e168f6e2942aada",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p14-rls-reopen-v1",
+      "timestamp": 1798829096.81983,
+      "timestamp_str": "2027-01-01 21:44:56"
     }
   ],
   "version": 1
