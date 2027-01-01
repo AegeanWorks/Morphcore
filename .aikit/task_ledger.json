@@ -1,17 +1,18 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798763891.7347,
-    "completed_head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
-    "completed_tree": "0dfacdc4fbbe6ec7702da42ff53ef1f9b051f3f0",
+    "completed_at": 1798773553.80507,
+    "completed_head": "f5bdce91025ccbe1e38bd8a2d3044e88a23bd9a1",
+    "completed_tree": "07e91952dee82d7938c3b5f8469777877bc92828",
+    "completed_without_impact_assessment": true,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798771091.43571,
+    "lease_until": 1798780753.42743,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p12-sweeps-v1",
-    "updated_at": 1798763891.43571,
+    "task_id": "morphcore-p13-hedge-default-v1",
+    "updated_at": 1798773553.42743,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,47 +21,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Long-lag stream windows via wide raw encoder committed (a3693b3); 66/66 tests, 5/5 gates.",
-      "files_affected": [
-        "src/stream.rs",
-        "src/main.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "a3693b302bf6637e5ade673f6dd8ebed1b876f4f",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-longlags-v1",
-      "timestamp": 1798661523.45133,
-      "timestamp_str": "2026-12-30 23:12:03",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-longlags-v1' completed successfully.",
-      "head": "a3693b302bf6637e5ade673f6dd8ebed1b876f4f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-longlags-v1",
-      "timestamp": 1798661524.70941,
-      "timestamp_str": "2026-12-30 23:12:04"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 gap B/stability: RLS covariance diagonal cap RLS_P_DIAG_MAX=1000 in rls_update (whole-matrix rescale preserving SPD). Fixed long-stream divergence: twice-repeated CO2 stream 15903.8 -> 1.3391 MSE (3x 13082 -> 1.5986; 5x -> 1.4216), max P diag bounded 1000. Single-pass co2-lag4-rls 0.1971 -> 0.2071 (+5%, still beats online-rls 0.2440); diabetes/sunspots RLS unchanged; sealed --rls 86/132 0.864 and stress --rls 25/33 0.736 unchanged; all default suites 0 metric diffs. Unit test p14_rls_covariance_cap_prevents_long_stream_divergence.",
@@ -451,6 +411,50 @@
       "task_id": "morphcore-p12-sweeps-v1",
       "timestamp": 1798763891.7347,
       "timestamp_str": "2027-01-01 03:38:11"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Hedge readout committed f5bdce9; 72/72 tests, 5/5 gates.",
+      "files_affected": [
+        "src/lib.rs",
+        "src/graph.rs",
+        "src/learner.rs",
+        "src/inspect.rs",
+        "src/snapshot.rs",
+        "tests/unit_tests.rs",
+        "README.md"
+      ],
+      "head": "f5bdce91025ccbe1e38bd8a2d3044e88a23bd9a1",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p13-hedge-default-v1",
+      "timestamp": 1798773553.42743,
+      "timestamp_str": "2027-01-01 06:19:13",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p13-hedge-default-v1' completed successfully.",
+      "head": "f5bdce91025ccbe1e38bd8a2d3044e88a23bd9a1",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p13-hedge-default-v1",
+      "timestamp": 1798773553.80507,
+      "timestamp_str": "2027-01-01 06:19:13"
     }
   ],
   "version": 1
