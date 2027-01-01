@@ -1,85 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798829096.81983,
-    "completed_head": "621e61a6fa4bad34f23ac3671e168f6e2942aada",
-    "completed_tree": "6b6930a88e4e152f13a8fda5f56c3b2c240248b1",
+    "completed_at": 1798847316.21839,
+    "completed_head": "99ad623c6062d0ea6950ad6bda564ca35e02b9b8",
+    "completed_tree": "5f81114d33a31e62da1f4f25b297aa507de991e1",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798836295.39925,
+    "lease_until": 1798854486.5109,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p14-rls-reopen-v1",
-    "updated_at": 1798829095.39925
+    "task_id": "morphcore-p15-hedge-cap-reopen-v1",
+    "updated_at": 1798847286.5109
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 gap C: calibrated uncertainty now drives decisions. Stage-1 hard reset gated by z = |err| / (unc_q * unc) >= RESET_UNCERTAINTY_Z=0.75 (else CUSUM cleared, cooldown 12). sealed default wins 45->46 mean 1.133->1.126 CI [1.064..1.190] recovery 17.0->16.7 gradual-drift 0.0840->0.0806; realdata 3-sunspots-lag8 752.6->706.2; memory 2-velocity 0.0199->0.0078; bench 6-long-horizon-20 0.4644->0.4623; stress/train/fsm/plan/telemetry/world/heldout unchanged; sealed --rls 86/132 0.864 and stress --rls 25/33 0.736 unchanged. Rejected probes: z-gate on Stage-2 mutation (bench 1-compositional 0.287->0.327 at z=0.5); VFF-RLS; RLS-error-driven detector; lambda=1.0; specialists-only phi. Test p15_reset_calibrated_uncertainty_gate; 68/68 tests.",
-      "files_affected": [],
-      "head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
-      "impact_assessment": {
-        "benefits": "Uncertainty-driven Stage-1 gate: sealed wins 45->46, mean 1.133->1.126, gradual-drift 0.0840->0.0806; sunspots-lag8 default 752.6->706.2; memory 2-velocity 0.0199->0.0078; bench 6-long-horizon-20 0.4644->0.4623; no suite regresses (threshold plateau 0.72-0.80).",
-        "mitigation": "Threshold plateau verified 0.60 no change / 0.72-0.80 identical / 1.0 regresses bench; 68/68 tests pass; full-suite diff shows only improvements + tiny 9-abrupt-flip 0.1262->0.1292 and 8-lags median 1.17->1.18; README 49,858/50,000.",
-        "risks": "contract: default scalar graph behavior change only via reset gating (+0 B Graph 21,280 B, MCRP0009 unchanged); dependency: none; concurrency: none; state: none.",
-        "why": "Gap C: unc_q was calibrated and reported but never used to gate reset/mutation/exploration. CUSUM resets fired inside the model's own calibrated uncertainty (noise/imputation), causing futile weight wipes."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "3ca3644ec6dad23ae832cf1a780e1b526f45e2e97367c83ba7892156f121bbb4",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-uncertainty-reset-v1",
-      "timestamp": 1798743521.20664,
-      "timestamp_str": "2026-12-31 21:58:41",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Uncertainty-gated hard reset committed (f208d9b); 68/68 tests, 5/5 gates.",
-      "files_affected": [
-        "src/lib.rs",
-        "src/learner.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-uncertainty-reset-v1",
-      "timestamp": 1798743534.98095,
-      "timestamp_str": "2026-12-31 21:58:54",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-uncertainty-reset-v1' completed successfully.",
-      "head": "f208d9b9454d748a936e86c1f14bf6901b37a7c0",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-uncertainty-reset-v1",
-      "timestamp": 1798743535.28925,
-      "timestamp_str": "2026-12-31 21:58:55"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 gap B/D engineering fix: stream CLI silently ignored --rls when combined with --raw-dim > D / --lags > D (wide encoder branch built Graph::new_raw without rls), silently ignored --recurrent with --rls, and silently ignored --head-dim with --rls. Now wide+RLS sets rls_enabled, --rls+--recurrent sets z_enabled, --rls with --head-dim>1 exits 2 with Why/Fix, loading a non-RLS snapshot with --rls exits 2. Measured: diabetes --raw-dim 10 3926.9 -> 3659.5; lag-12 --lags 16 0.0046 -> 0.0040. Test p16_stream_wide_rls_combination; all existing suites 0 metric diffs.",
@@ -433,6 +367,60 @@
       "task_id": "morphcore-p14-rls-reopen-v1",
       "timestamp": 1798829096.81983,
       "timestamp_str": "2027-01-01 21:44:56"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P15: cap the default Hedge downward step on feed-forward scalar graphs (HEDGE_MAX_DOWN=0.2) and reopen the mixed RLS readout at strong-surprise Stage-1 resets (HEDGE_REOPEN_W_SCALE=0.5); recurrent graphs keep the uncapped Hedge; README before/after + rejected probes; codebase map regenerated.",
+      "files_affected": [],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "impact_assessment": {
+        "benefits": "sealed wins 87->90/132 mean_ratio 0.879->0.861 [0.827..0.896] median 0.964->0.948 worst_decile 1.123->1.108 recovery 22.8->19.9; sealed 9-abrupt 0.1372->0.1151, 10-gradual 0.0803->0.0735, 11-periodic 0.6852->0.6603; stress mean 0.762->0.738 wd 1.121->1.099 recovery 35.6->26.7, 9-abrupt 0.1168->0.0838, 10-gradual 0.0690->0.0643, 11-periodic 0.7605->0.7307; bench 1-comp 0.2663->0.2634, 4-nested 0.7195->0.7156, 7-spikes 1.3732->1.3525; heldout airfoil 16.67->16.28, nile 22781->22737; realdata diabetes 3414.2->3387.2, sunspots 353.7->351.6; telemetry 1-drift 0.7014->0.6775, 3-lag 3.5257->3.4840; world 0.0284->0.0064.",
+        "mitigation": "Trade-offs measured and recorded: fsm 2-stack 0.1314->0.1325, 3-flip 0.0353->0.0364; bench 3-overlap 0.1412->0.1417, 5-revisit 0.2020->0.2035; sealed 2-nonlinear 0.0818->0.0828, 7-collinear 0.0303->0.0311; stateless cue baseline 1.29->1.75 (recurrent 0.0936 unchanged). 72/72 tests pass.",
+        "risks": "contract: none (Graph layout 21,288 B, snapshot MCRP0010 unchanged; --rls path and recurrent graphs bit-identical); dependency: none; concurrency: none; state: hedge_w/rls_w/rls_p update rules on feed-forward scalar graphs only.",
+        "why": "The default scalar Hedge path still lagged --rls on shifts (stress 9-abrupt 0.1168 vs 0.0773, 10-gradual 0.0690 vs 0.0736) and lost 11-periodic-switch (0.7605 vs 0.6797 NLMS): the multiplicative Hedge has an absorbing 0 so one stale-readout patch froze the readout (hw=0 from tick 42 on seed 0), and Stage-1 wipes reset the backbone but left the readout stale."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "4f1f26fd278a36cccac845c1bf3d3674ea086b7d0c90b45a76d97bb257d7a8e4",
+      "status": "in_progress",
+      "task_id": "morphcore-p15-hedge-cap-reopen-v1",
+      "timestamp": 1798847081.24089,
+      "timestamp_str": "2027-01-02 02:44:41"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] P15 shipped in 99ad623: Hedge down-step cap on feed-forward scalar graphs + Stage-1 readout reopen; README P15 section and codebase map updated; 72/72 tests, 5/5 gates pass.",
+      "files_affected": [
+        "README.md",
+        "src/learner.rs",
+        "src/lib.rs",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p15-hedge-cap-reopen-v1",
+      "timestamp": 1798847286.5109,
+      "timestamp_str": "2027-01-02 02:48:06"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p15-hedge-cap-reopen-v1' completed successfully.",
+      "head": "99ad623c6062d0ea6950ad6bda564ca35e02b9b8",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p15-hedge-cap-reopen-v1",
+      "timestamp": 1798847316.21839,
+      "timestamp_str": "2027-01-02 02:48:36"
     }
   ],
   "version": 1
