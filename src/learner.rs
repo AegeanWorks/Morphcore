@@ -8,7 +8,8 @@ use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
     LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
-    RLS_DIM, RLS_K, RLS_LAMBDA, RLS_P_DIAG_MAX, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO,
+    HEDGE_ETA, HEDGE_WARMUP_TICKS, HEDGE_W_MAX, RLS_DIM, RLS_K, RLS_LAMBDA, RLS_P_DIAG_MAX,
+    RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO,
     RLS_REOPEN_W_SCALE, PREFILTER_TOP, RESET_UNCERTAINTY_Z, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR,
     W_MAX,
 };
@@ -631,7 +632,7 @@ impl Graph {
         }
         let x_norm = self.scaler.normalize_x(x);
         let fwd = self.forward(&x_norm);
-        let y_norm = if self.rls_enabled { self.rls_predict_norm(&x_norm, &fwd) } else { fwd.y_norm };
+        let y_norm = self.scalar_readout_norm(&x_norm, &fwd);
         let y_hat = self.scaler.unscale_y(y_norm);
         let unc = self.uncertainty_from_forward(&fwd, x, &x_norm);
         (y_hat, unc)
@@ -828,7 +829,13 @@ impl Graph {
         let k = (self.head_dim as usize).clamp(1, MAX_HEADS);
         let x_norm = self.scaler.normalize_x(x);
         let fwd = self.forward(&x_norm);
-        let y_norm = self.readout_multi(&fwd);
+        let y_norm = if k <= 1 {
+            let mut single = [0.0f32; MAX_HEADS];
+            single[0] = self.scalar_readout_norm(&x_norm, &fwd);
+            single
+        } else {
+            self.readout_multi(&fwd)
+        };
         let mut out = [0.0f32; MAX_HEADS];
         for h in 0..k {
             out[h] = self.unscale_y_head(h, y_norm[h]);
@@ -1288,6 +1295,51 @@ impl Graph {
         }
     }
 
+    /// Scalar normalized readout: pure RLS when `rls_enabled`; otherwise the online
+    /// Hedge blend of the backbone output and the RLS readout weighted by `hedge_w`
+    /// (0 = backbone only, 1 = pure RLS). Multi-head graphs keep their own readout.
+    #[inline]
+    pub fn scalar_readout_norm(&self, x_norm: &[f32; D], fwd: &ForwardPass) -> f32 {
+        if self.head_dim > 1 {
+            return fwd.y_norm;
+        }
+        if self.rls_enabled {
+            return self.rls_predict_norm(x_norm, fwd);
+        }
+        if self.hedge_w <= 0.0 {
+            return fwd.y_norm;
+        }
+        let yr = self.rls_predict_norm(x_norm, fwd);
+        let y = (1.0 - self.hedge_w) * fwd.y_norm + self.hedge_w * yr;
+        if y.is_finite() {
+            y.clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0)
+        } else {
+            fwd.y_norm
+        }
+    }
+
+    /// Online Hedge weight update for the default scalar readout blend plus one RLS
+    /// readout step. Multiplicative update: `w *= exp(-HEDGE_ETA * (e_rls^2 - e_base^2))`,
+    /// clamped to `[0, HEDGE_W_MAX]`; once the weight collapses to 0 the RLS readout is
+    /// bypassed on this graph (the backbone is clearly better).
+    fn hedge_step(&mut self, x_norm: &[f32; D], y_norm: f32) {
+        if self.head_dim > 1 || self.rls_enabled || self.hedge_w <= 0.0 {
+            return;
+        }
+        let fwd = self.forward(x_norm);
+        let yb = fwd.y_norm;
+        let yr = self.rls_predict_norm(x_norm, &fwd);
+        let phi = self.rls_phi(x_norm, &fwd);
+        let eb = (y_norm - yb) as f64;
+        let er = (y_norm - yr) as f64;
+        if self.tick >= HEDGE_WARMUP_TICKS {
+            let diff = (er * er - eb * eb).clamp(-1e4, 1e4);
+            let next = (self.hedge_w as f64) * ((-HEDGE_ETA * diff).clamp(-2.0, 2.0)).exp();
+            self.hedge_w = next.clamp(0.0, HEDGE_W_MAX as f64) as f32;
+        }
+        self.rls_update(&phi, y_norm);
+    }
+
     /// One damped recursive-least-squares step on the mixed feature vector.
     pub fn rls_update(&mut self, phi: &[f64; RLS_DIM], y_norm: f32) {
         let mut y_hat = 0.0f64;
@@ -1382,11 +1434,7 @@ impl Graph {
             x_norm[j] = self.raw_norm_value(raw[idx], idx);
         }
         let fwd = self.forward(&x_norm);
-        let y_norm = if self.rls_enabled && self.head_dim <= 1 {
-            self.rls_predict_norm(&x_norm, &fwd)
-        } else {
-            fwd.y_norm
-        };
+        let y_norm = self.scalar_readout_norm(&x_norm, &fwd);
         self.scaler.unscale_y(y_norm)
     }
 
@@ -1430,6 +1478,8 @@ impl Graph {
             self.observe_calibration(unc, (y_norm - y_hat_pre).abs());
             let phi = self.rls_phi(&x_norm, &fwd);
             self.rls_update(&phi, y_norm);
+        } else if !self.rls_enabled && self.head_dim <= 1 {
+            self.hedge_step(&x_norm, y_norm);
         }
         self.learn_normalized(&x_norm, &x_obs, y, y_norm);
 
@@ -1609,7 +1659,7 @@ impl Predictor for Graph {
         }
         let x_norm = self.scaler.normalize_x(x);
         let fwd = self.forward(&x_norm);
-        let y_norm = if self.rls_enabled { self.rls_predict_norm(&x_norm, &fwd) } else { fwd.y_norm };
+        let y_norm = self.scalar_readout_norm(&x_norm, &fwd);
         self.scaler.unscale_y(y_norm)
     }
 
@@ -1632,6 +1682,8 @@ impl Predictor for Graph {
             self.observe_calibration(unc, (y_norm - y_hat_pre).abs());
             let phi = self.rls_phi(&x_norm, &fwd);
             self.rls_update(&phi, y_norm);
+        } else if !self.rls_enabled && self.head_dim <= 1 {
+            self.hedge_step(&x_norm, y_norm);
         }
         self.learn_normalized(&x_norm, x, y, y_norm);
     }

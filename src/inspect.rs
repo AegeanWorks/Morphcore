@@ -307,6 +307,14 @@ pub fn explain_prediction(
     if rls_on {
         y_hat_vec[0] = graph.scaler.unscale_y(graph.rls_predict_norm(&x_norm, &fwd));
     }
+    let hedge_on = !graph.rls_enabled && graph.head_dim <= 1 && graph.hedge_w > 0.0;
+    let mut hedge_delta_norm = 0.0f64;
+    if hedge_on {
+        let y_blend = (1.0 - graph.hedge_w) * fwd.y_norm
+            + graph.hedge_w * graph.rls_predict_norm(&x_norm, &fwd);
+        y_hat_vec[0] = graph.scaler.unscale_y(y_blend);
+        hedge_delta_norm = (y_blend - fwd.y_norm) as f64;
+    }
     let y_hat = y_hat_vec[0];
     let uncertainty = graph.uncertainty_from_forward(&fwd, x, &x_norm);
     let mu_y = graph.scaler.mu_y;
@@ -337,6 +345,16 @@ pub fn explain_prediction(
             formula: "rls-readout(8 inputs + 3 activations + bias)".to_string(),
             contrib_norm: delta_norm as f32,
             contrib_raw: delta_norm * std_y,
+        });
+    }
+    if hedge_on && hedge_delta_norm != 0.0 {
+        contributions.push(NodeContribution {
+            node_idx: MAX_NODES,
+            is_backbone: false,
+            depth: 0,
+            formula: "hedge-blend(backbone + RLS readout)".to_string(),
+            contrib_norm: hedge_delta_norm as f32,
+            contrib_raw: hedge_delta_norm * std_y,
         });
     }
     contributions.sort_by(|a, b| {

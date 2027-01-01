@@ -4,7 +4,7 @@ use crate::prng::SplitMix64;
 use crate::scaler::OnlineScaler;
 use crate::{
     ALPHA_FLOOR_YOUNG, D, EXTRA_HEADS, FANIN, LATENT_DIM, LATENT_IN, MAX_EDGES, MAX_HEADS,
-    MAX_NODES, MAX_RAW_IN, PROBE_RING_CAP, RING_CAP, RLS_DIM, SKILL_BANK_CAP, UNC_Q_INIT,
+    HEDGE_W_INIT, MAX_NODES, MAX_RAW_IN, PROBE_RING_CAP, RING_CAP, RLS_DIM, SKILL_BANK_CAP, UNC_Q_INIT,
 };
 
 /// Number of paired linear backbone nodes covering all `D = 8` raw features (`4 × 2 = 8`).
@@ -272,6 +272,9 @@ pub struct Graph {
     // target empirical coverage; `unc_n` counts observations for the annealing rate.
     pub unc_q: f32,
     pub unc_n: u32,
+    // Online exponential-gradient blend weight between the scalar backbone output and the
+    // RLS readout (0 = backbone only, 1 = pure RLS readout); see `HEDGE_ETA`.
+    pub hedge_w: f32,
 }
 
 // Compile-time L1-cache guarantee (<= 24,576 bytes).
@@ -342,6 +345,7 @@ impl Graph {
             rls_err_ema: 0.5,
             unc_q: UNC_Q_INIT,
             unc_n: 0,
+            hedge_w: HEDGE_W_INIT,
         };
 
         // Symmetry-breaking SplitMix64 init for recurrent drive/gate weights (prevents z===0 deadlock).

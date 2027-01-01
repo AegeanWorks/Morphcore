@@ -66,6 +66,15 @@ pub const RLS_P_DIAG_MAX: f64 = 1000.0;
 pub const UNC_TARGET_COVERAGE: f32 = 0.8;
 /// Initial uncertainty quantile multiplier before calibration observations arrive.
 pub const UNC_Q_INIT: f32 = 1.0;
+/// Online exponential-gradient (Hedge) blend between the scalar backbone output and the
+/// RLS readout (`hedge_w`: 0 = backbone only, 1 = pure RLS readout). Used on scalar
+/// graphs when `rls_enabled == false`; the weight starts at `HEDGE_W_INIT`, adapts by
+/// `HEDGE_ETA * (e_rls^2 - e_backbone^2)` per tick after `HEDGE_WARMUP_TICKS`, and
+/// collapses to 0 when the RLS readout is clearly worse.
+pub const HEDGE_ETA: f64 = 0.2;
+pub const HEDGE_WARMUP_TICKS: u32 = 32;
+pub const HEDGE_W_INIT: f32 = 0.5;
+pub const HEDGE_W_MAX: f32 = 0.98;
 /// Calibrated-uncertainty exceedance gate for Stage-1 hard resets: a CUSUM trigger is
 /// cancelled (CUSUM cleared, short cooldown) unless the normalized error exceeds
 /// `RESET_UNCERTAINTY_Z * unc_q * uncertainty` (the calibrated 80% interval scaled by this
