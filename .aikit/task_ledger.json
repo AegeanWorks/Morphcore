@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798758052.15342,
-    "completed_head": "172d5826f0574d90518bf1cc4b7f3f412434a1aa",
-    "completed_tree": "36b406f4c67429376d97d9772437153f4496f2c6",
+    "completed_at": 1798763891.7347,
+    "completed_head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
+    "completed_tree": "0dfacdc4fbbe6ec7702da42ff53ef1f9b051f3f0",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798765250.40303,
+    "lease_until": 1798771091.43571,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p11-cusum24-v1",
-    "updated_at": 1798758050.40303,
+    "task_id": "morphcore-p12-sweeps-v1",
+    "updated_at": 1798763891.43571,
     "workspaces": [
       {
         "name": "morphcore",
@@ -20,69 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] RLS specialists-only phi probe documented; all code reverted; 65/65 tests.",
-      "files_affected": [
-        "README.md"
-      ],
-      "head": "c8ca2836fd189186b1139a24428b2d61c31129e5",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-m3-rlsphi-v1",
-      "timestamp": 1798643193.60459,
-      "timestamp_str": "2026-12-30 18:06:33",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-m3-rlsphi-v1' completed successfully.",
-      "head": "c8ca2836fd189186b1139a24428b2d61c31129e5",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-m3-rlsphi-v1",
-      "timestamp": 1798643193.93467,
-      "timestamp_str": "2026-12-30 18:06:33"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 gap D: stream --lags accepts 1..=32; values > 8 auto-create wide raw encoder (raw_dim=lags), one raw column per lag; mismatch --lags/--raw-dim rejected with Why/Fix; long-lag window composes with --diff/--log-target; unit test p13_stream_long_lags_via_wide_encoder (lag-12 series: 16-wide 0.0048 vs 8-wide 0.0080).",
-      "files_affected": [],
-      "head": "a3693b302bf6637e5ade673f6dd8ebed1b876f4f",
-      "impact_assessment": {
-        "benefits": "Long-lag windows up to 32 work through the existing wide raw encoder (top-8 lag selection by correlation), zero Graph layout change (21,280 B), CLI stays backward-compatible for --lags 1..=8; 66/66 tests; all existing suites bit-identical (sealed 45/132 1.133, --rls 86/132 0.864, stress 14/33 0.961).",
-        "mitigation": "Mismatch paths return exit 2 with Why/Fix; unit test covers 16-wide vs 8-wide, --diff composition, mismatch error and size pin; README trimmed to 49,919/50,000 chars.",
-        "risks": "contract: stream CLI arg range/validation; no Graph/snapshot layout change (MCRP0009); dependency: none; concurrency: none; state: none.",
-        "why": "Input-breadth gap D: stream --lags was capped at 8 (D=8) and rejected with the wide encoder, so long-lag series could not be modeled."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "d10a3f00005c598348c7abeab0aa4209a1a3f28080ff386f1704a2bc43a9ded2",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-longlags-v1",
-      "timestamp": 1798661513.54565,
-      "timestamp_str": "2026-12-30 23:11:53",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -451,6 +388,69 @@
       "task_id": "morphcore-p11-cusum24-v1",
       "timestamp": 1798758052.15342,
       "timestamp_str": "2027-01-01 02:00:52"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P12 probes: swept CUSUM_SLACK (0.45-0.65), detector promotion constants (ratio 2.0/2.8, err2 0.25/0.50, ema 0.40/0.50), SHADOW_WINDOW 12/20/24, MUTATION_WARMUP_TICKS 0/2/3, MIN_RING_FOR_MUTATION 24/28/36/40, and an online Hedge pair (default+RLS graphs) on sealed/stress/bench/realdata/train. None cleared the sealed+zero-regression gate; all reverted; README notes added (e02951c).",
+      "files_affected": [],
+      "head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
+      "impact_assessment": {
+        "benefits": "Documented negative space: SLACK 0.60 (sealed 1.076, bench long-horizon 0.486, co2 0.292, telemetry 0.746, stress--rls 0.770); promotion err2>0.50 (sealed 1.082, co2 0.270, train r2-r4 0.20-0.21); ema>=0.50/ratio 2.8 (multiple regressions); SHADOW/WARMUP/MIN_RING sweeps regress at least one suite. Hedge pair probe beats both on nonlinear/gradual-drift/bench-1comp but needs 2x state and trails RLS on linear/scale.",
+        "mitigation": "All source files restored from git (verified clean status except README); 71/71 tests; sealed 1.086, stress 0.940 baselines re-verified.",
+        "risks": "contract: docs-only commit e02951c; dependency: none; concurrency: none; state: none.",
+        "why": "Continue closing the remaining gaps (label-noise/missingness/lags/periodic-switch on default path) after CUSUM_THRESHOLD=2.4."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "a1012c05ed3ada7239076e5f470cb727f40e9928713611dc10adf69093e525b2",
+      "status": "in_progress",
+      "task_id": "morphcore-p12-sweeps-v1",
+      "timestamp": 1798763891.10924,
+      "timestamp_str": "2027-01-01 03:38:11",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] P12 sweeps documented (e02951c); code unchanged; 71/71 tests.",
+      "files_affected": [
+        "README.md"
+      ],
+      "head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p12-sweeps-v1",
+      "timestamp": 1798763891.43571,
+      "timestamp_str": "2027-01-01 03:38:11",
+      "workspaces": [
+        {
+          "name": "morphcore",
+          "path": "projects/morphcore"
+        }
+      ]
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p12-sweeps-v1' completed successfully.",
+      "head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p12-sweeps-v1",
+      "timestamp": 1798763891.7347,
+      "timestamp_str": "2027-01-01 03:38:11"
     }
   ],
   "version": 1
