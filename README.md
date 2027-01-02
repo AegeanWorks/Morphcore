@@ -428,6 +428,7 @@ morphcore/
 ├── Cargo.lock                <- Reproducible Rust lockfile
 ├── assets/                   <- Brand SVG logo and social preview
 ├── data/                     <- Vendored public real-world datasets (see ASSETS.md)
+├── docs/                     <- Planning docs (ROADMAP.md)
 ├── src/                      <- Core library, baselines, benchmarks & CLI
 ├── tests/                    <- Deterministic unit & benchmark gates
 ├── morphcore_client.py       <- Thin zero-dependency Python JSONL client for `serve`
@@ -445,4 +446,3 @@ morphcore/
 ## 📜 License
 
 Free for non-commercial research and teaching under the Aegean Science License 1.1 (ASL-1.1); see [LICENSE](LICENSE). It allows publication, reproducibility sharing, text/data mining and non-commercial ML training. Commercial or industry-sponsored use needs the Aegean Commercial License 1.0 (ACL-1.0); see [COMMERCIAL.md](COMMERCIAL.md).
- the Aegean Commercial License 1.0 (ACL-1.0); see [COMMERCIAL.md](COMMERCIAL.md).
