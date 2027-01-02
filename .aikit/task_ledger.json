@@ -1,82 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798873172.80697,
-    "completed_head": "3b57799c4227e6185389955872b4fbc4f36054e5",
-    "completed_tree": "5d2679a159fd5ec187d7d749bf3d8fc6b1903deb",
+    "completed_at": 1798876264.04842,
+    "completed_head": "727e430170561087f4015f7bba8f399f7a75cdfb",
+    "completed_tree": "5d79324c4086b93b903df7a6b88abbd9b950beb2",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798880369.71124,
+    "lease_until": 1798883463.73155,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-roadmap-audit-v1",
-    "updated_at": 1798873169.71124
+    "task_id": "morphcore-roadmap-speed-v1",
+    "updated_at": 1798876263.73155
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P12 probes: swept CUSUM_SLACK (0.45-0.65), detector promotion constants (ratio 2.0/2.8, err2 0.25/0.50, ema 0.40/0.50), SHADOW_WINDOW 12/20/24, MUTATION_WARMUP_TICKS 0/2/3, MIN_RING_FOR_MUTATION 24/28/36/40, and an online Hedge pair (default+RLS graphs) on sealed/stress/bench/realdata/train. None cleared the sealed+zero-regression gate; all reverted; README notes added (e02951c).",
-      "files_affected": [],
-      "head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
-      "impact_assessment": {
-        "benefits": "Documented negative space: SLACK 0.60 (sealed 1.076, bench long-horizon 0.486, co2 0.292, telemetry 0.746, stress--rls 0.770); promotion err2>0.50 (sealed 1.082, co2 0.270, train r2-r4 0.20-0.21); ema>=0.50/ratio 2.8 (multiple regressions); SHADOW/WARMUP/MIN_RING sweeps regress at least one suite. Hedge pair probe beats both on nonlinear/gradual-drift/bench-1comp but needs 2x state and trails RLS on linear/scale.",
-        "mitigation": "All source files restored from git (verified clean status except README); 71/71 tests; sealed 1.086, stress 0.940 baselines re-verified.",
-        "risks": "contract: docs-only commit e02951c; dependency: none; concurrency: none; state: none.",
-        "why": "Continue closing the remaining gaps (label-noise/missingness/lags/periodic-switch on default path) after CUSUM_THRESHOLD=2.4."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "a1012c05ed3ada7239076e5f470cb727f40e9928713611dc10adf69093e525b2",
-      "status": "in_progress",
-      "task_id": "morphcore-p12-sweeps-v1",
-      "timestamp": 1798763891.10924,
-      "timestamp_str": "2027-01-01 03:38:11",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] P12 sweeps documented (e02951c); code unchanged; 71/71 tests.",
-      "files_affected": [
-        "README.md"
-      ],
-      "head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p12-sweeps-v1",
-      "timestamp": 1798763891.43571,
-      "timestamp_str": "2027-01-01 03:38:11",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p12-sweeps-v1' completed successfully.",
-      "head": "e02951cc4f1fd4b0f0b91022741bf38600553bf2",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p12-sweeps-v1",
-      "timestamp": 1798763891.7347,
-      "timestamp_str": "2027-01-01 03:38:11"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -387,6 +324,61 @@
       "task_id": "morphcore-roadmap-audit-v1",
       "timestamp": 1798873172.80697,
       "timestamp_str": "2027-01-02 09:59:32"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] Speed audit + roadmap update: measured predict/update split, backbone vs Hedge vs RLS vs recurrent latency, verified triple forward/rls_phi work per tick, bit-identical fused-step prototype (1.04-1.25x on 4-node streams; host noisy), reciprocal-lambda hoist parity, added M0 (P17) bit-identical fused hot-path milestone + speed pillar + per-milestone perf budgets + benchmark median-of-reps plan, renumbered M1-M6 to P18-P23, created docs/MEASUREMENTS.md with P15 baseline and probe data.",
+      "files_affected": [
+        "docs/ROADMAP.md",
+        "docs/MEASUREMENTS.md"
+      ],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "impact_assessment": {
+        "benefits": "A concrete, measured speed plan: M0 fuses predict+update bit-identically with zero state/API break, target <= 1.0 us/sample aggregate on bench and sealed <= 80 ms; every later milestone carries a hard perf budget and a default-path no-regression <= 5% rule; docs/MEASUREMENTS.md is the append-only evidence log.",
+        "mitigation": "KB check exits 0; README untouched (52,440/52,500); working tree holds only docs/ROADMAP.md edits and new docs/MEASUREMENTS.md.",
+        "risks": "contract: docs-only (no source changes; prototype reverted); dependency: none; concurrency: none; state: none (Graph 21,288 B / MCRP0010 unchanged).",
+        "why": "The user requires lightning-fast operation; the previous roadmap had no speed pillar, no perf budgets, and no measured hot-path baseline. Verification showed the default scalar tick computes 3 forwards, 3 rls_phi builds, 3 RLS dots, 26 sqrt and 169 f64 divisions per update, and benchmark timing has microsecond quantisation plus host jitter."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "3b74f0d2692c075a2844913320d34f38f32fbfe7148b1c7ba9ad3ca2cb661b64",
+      "status": "in_progress",
+      "task_id": "morphcore-roadmap-speed-v1",
+      "timestamp": 1798876209.37727,
+      "timestamp_str": "2027-01-02 10:50:09"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Speed audit and roadmap update committed in 727e430: docs/ROADMAP.md gains speed baseline, speed audit, pillar 4 (lightning-speed substrate), M0 (P17) fused-hot-path milestone, per-milestone perf budgets, median-of-reps protocol and renumbered M1-M6 (P18-P23); docs/MEASUREMENTS.md created with P15 baseline and probe data; docs-only; 5/5 gates, 72 tests.",
+      "files_affected": [
+        "docs/ROADMAP.md",
+        "docs/MEASUREMENTS.md"
+      ],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-roadmap-speed-v1",
+      "timestamp": 1798876263.73155,
+      "timestamp_str": "2027-01-02 10:51:03"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-roadmap-speed-v1' completed successfully.",
+      "head": "727e430170561087f4015f7bba8f399f7a75cdfb",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-roadmap-speed-v1",
+      "timestamp": 1798876264.04842,
+      "timestamp_str": "2027-01-02 10:51:04"
     }
   ],
   "version": 1
