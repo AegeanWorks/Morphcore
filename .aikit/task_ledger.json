@@ -1,74 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798913002.00335,
-    "completed_head": "2aeb42912e339b0b142d44d935d9e4e66ffee9b2",
-    "completed_tree": "ca9417f86709e06466f2e4005a60f203bcb726b0",
+    "completed_at": 1798921150.39964,
+    "completed_head": "3dfa4812b287fd268790c47ac540ca7e77c3e0be",
+    "completed_tree": "23f074c2b6a09d2d7d23f43106e98009133c4b7a",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798920201.70333,
+    "lease_until": 1798928349.38187,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-m4-window-encoder-v1",
-    "updated_at": 1798913001.70333
+    "task_id": "morphcore-m5-control-policy-v1",
+    "updated_at": 1798921149.38187
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Roadmap audit committed in 3b57799: verified P15/P16 facts against src/Cargo/snapshot/serve/captured outputs, corrected bench run count, recall evidence attribution, explain command, MPC wording, revisit-family claim, tail-padding feasibility, concrete M2/M3 gates, typed_input relation, new serve op note, README headroom and six 21,288 B test pins.",
-      "files_affected": [
-        "docs/ROADMAP.md",
-        "docs/ROADMAP.md"
-      ],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-roadmap-audit-v1",
-      "timestamp": 1798873169.71124,
-      "timestamp_str": "2027-01-02 09:59:29"
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-roadmap-audit-v1' completed successfully.",
-      "head": "3b57799c4227e6185389955872b4fbc4f36054e5",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-roadmap-audit-v1",
-      "timestamp": 1798873172.80697,
-      "timestamp_str": "2027-01-02 09:59:32"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] Speed audit + roadmap update: measured predict/update split, backbone vs Hedge vs RLS vs recurrent latency, verified triple forward/rls_phi work per tick, bit-identical fused-step prototype (1.04-1.25x on 4-node streams; host noisy), reciprocal-lambda hoist parity, added M0 (P17) bit-identical fused hot-path milestone + speed pillar + per-milestone perf budgets + benchmark median-of-reps plan, renumbered M1-M6 to P18-P23, created docs/MEASUREMENTS.md with P15 baseline and probe data.",
-      "files_affected": [
-        "docs/ROADMAP.md",
-        "docs/MEASUREMENTS.md"
-      ],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "impact_assessment": {
-        "benefits": "A concrete, measured speed plan: M0 fuses predict+update bit-identically with zero state/API break, target <= 1.0 us/sample aggregate on bench and sealed <= 80 ms; every later milestone carries a hard perf budget and a default-path no-regression <= 5% rule; docs/MEASUREMENTS.md is the append-only evidence log.",
-        "mitigation": "KB check exits 0; README untouched (52,440/52,500); working tree holds only docs/ROADMAP.md edits and new docs/MEASUREMENTS.md.",
-        "risks": "contract: docs-only (no source changes; prototype reverted); dependency: none; concurrency: none; state: none (Graph 21,288 B / MCRP0010 unchanged).",
-        "why": "The user requires lightning-fast operation; the previous roadmap had no speed pillar, no perf budgets, and no measured hot-path baseline. Verification showed the default scalar tick computes 3 forwards, 3 rls_phi builds, 3 RLS dots, 26 sqrt and 169 f64 divisions per update, and benchmark timing has microsecond quantisation plus host jitter."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "3b74f0d2692c075a2844913320d34f38f32fbfe7148b1c7ba9ad3ca2cb661b64",
-      "status": "in_progress",
-      "task_id": "morphcore-roadmap-speed-v1",
-      "timestamp": 1798876209.37727,
-      "timestamp_str": "2027-01-02 10:50:09"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -430,6 +375,77 @@
       "task_id": "morphcore-m4-window-encoder-v1",
       "timestamp": 1798913002.00335,
       "timestamp_str": "2027-01-02 21:03:22"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] M5/P22: reward-driven policy. New src/control.rs: QPolicy (304 B linear TD(0) Q head over D=8 state features, actions [-1,0,+1], gamma 0.95, alpha 0.2, normalized LMS, epsilon-greedy, pending action + observe, reset) + control suite (2 tasks: 1-physics-terminal-delayed 8-step physics terminal-only R=-p_T^2 vs random vs WorldModel<2> H=3 MPC; 2-cue-chain-delayed cue-goal chain success vs random; 300 eps/seed x 3 seeds). Serve JSONL: op act (x/features, optional reward/done/epsilon) and op reward; reset/load reset policy. Gate: physics policy cost 0.0693 <= random/10 (1.7208) and <= 2x MPC (0.0461); chain success 1.000 >= 0.98 and >= random+0.4; existing suites bit-identical; 87 tests.",
+      "files_affected": [
+        "src/control.rs",
+        "src/lib.rs",
+        "src/serve.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "25b7eac0ee6666e81d447bf31a4809ff6f5be6c9",
+      "impact_assessment": {
+        "benefits": "Physics delayed-reward task: learned policy terminal cost 0.0693 vs random 1.7208 (24.8x better) and within 1.50x of model-based MPC 0.0461; cue-goal chain success 1.000 vs random 0.497; serve act/reward ops work end-to-end; policy act+TD 29.5 ns/step (~0.02x default bench), 304 B state; default Graph and all existing suites bit-identical.",
+        "mitigation": "Prototype-tested multi-head Graph Q head, per-action scalar Graph, Q-learning vs SARSA vs expected SARSA, gamma/alpha/episode sweeps before choosing the linear TD(0) head; pre-registered gate constants; control suite deterministic across runs; full all-suite compare vs M4 shows zero diffs; 3 new tests; README trimmed to 52,425/52,500.",
+        "risks": "contract: new public module src/control.rs + ServeSession.policy field + new serve ops act/reward + new CLI command control; Graph layout/snapshot untouched (21,288 B / MCRP0010); snapshots do not carry the policy (reset/load reset it); dependency: none; concurrency: none (deterministic suite); state: QPolicy 304 B opt-in companion.",
+        "why": "world/plan run supervised-model MPC with hand-written cost; nothing learned from experienced reward and serve had no action output. Roadmap M5 asks for an opt-in discrete-action Q policy with online TD(0), a control suite with delayed reward comparing learned policy vs random vs MPC, and serve act/reward protocol ops. Prototyping showed multi-head Graph and per-action scalar Graph Q heads unstable on moving TD targets; the linear Q head is the stable opt-in scalar Q head."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "db5d69f11e9e4ec63c9f3b2cfedb73406e837a002f09d43fd2237702922e7e77",
+      "status": "in_progress",
+      "task_id": "morphcore-m5-control-policy-v1",
+      "timestamp": 1798921075.18068,
+      "timestamp_str": "2027-01-02 23:17:55"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] M5/P22 shipped in 3dfa481: src/control.rs (QPolicy 304 B + control suite), morphcore control CLI, serve op act/reward (policy reset on reset/load), 3 new tests (87 total), ADR-007, MEASUREMENTS M5 entry, ROADMAP status, README section+command+trims (52,425 chars), regenerated codebase map. Gate PASS: physics policy cost 0.0693 vs random 1.7208 (24.8x, gate 10x) and MPC 0.0461 (1.50x, gate 2x); chain success 1.000 vs random 0.497; existing suites bit-identical to M4; 5/5 gates.",
+      "files_affected": [
+        "src/control.rs",
+        "src/lib.rs",
+        "src/serve.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "25b7eac0ee6666e81d447bf31a4809ff6f5be6c9",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-m5-control-policy-v1",
+      "timestamp": 1798921149.38187,
+      "timestamp_str": "2027-01-02 23:19:09"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-m5-control-policy-v1' completed successfully.",
+      "head": "3dfa4812b287fd268790c47ac540ca7e77c3e0be",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-m5-control-policy-v1",
+      "timestamp": 1798921150.39964,
+      "timestamp_str": "2027-01-02 23:19:10"
     }
   ],
   "version": 1
