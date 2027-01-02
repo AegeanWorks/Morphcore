@@ -4208,3 +4208,93 @@ fn m0_bench_median_reps_match_single_run_mse() {
         assert!(b.ns_per_sample.is_finite() && b.ns_per_sample > 0.0);
     }
 }
+
+#[test]
+fn m1_post_landing_recall_fires_once_and_skips_live_duplicate() {
+    use morphcore::graph::{BasisId, Graph, MotifNode, MotifPort, SkillMotif, BACKBONE_NODES};
+    use morphcore::memory::recall_after_landing;
+    let mut g = Graph::new(7);
+    let mut m = SkillMotif::empty();
+    m.active = true;
+    m.node_count = 1;
+    m.nodes[0] = MotifNode {
+        basis: BasisId::Product,
+        ports: [MotifPort::Raw(0), MotifPort::Raw(1)],
+        w: [0.9, 0.0, 0.0],
+        alpha_init: 0.2,
+    };
+    m.probe_score = 0.5;
+    g.skills[0] = m;
+    g.skill_count = 1;
+    let mut rng = SplitMix64::new(0x3333);
+    for _ in 0..64 {
+        let mut x = [0.0f32; D];
+        for v in x.iter_mut() {
+            *v = rng.next_f32_signed();
+        }
+        g.push_ring(x, 0.9 * x[0] * x[1]);
+    }
+    assert!(recall_after_landing(&mut g));
+    assert_eq!(g.bank_recalls, 1);
+    assert_eq!(g.node_count as usize, BACKBONE_NODES + 1);
+    assert_eq!(g.nodes[BACKBONE_NODES].basis, BasisId::Product);
+    // Second attempt must see the live motif and skip it (no duplicate, no counter bump).
+    assert!(!recall_after_landing(&mut g));
+    assert_eq!(g.bank_recalls, 1);
+    assert_eq!(g.node_count as usize, BACKBONE_NODES + 1);
+}
+
+#[test]
+fn m1_post_landing_recall_rejects_mismatched_motif() {
+    use morphcore::graph::{BasisId, Graph, MotifNode, MotifPort, SkillMotif, BACKBONE_NODES};
+    use morphcore::memory::recall_after_landing;
+    let mut g = Graph::new(7);
+    let mut m = SkillMotif::empty();
+    m.active = true;
+    m.node_count = 1;
+    m.nodes[0] = MotifNode {
+        basis: BasisId::Product,
+        ports: [MotifPort::Raw(4), MotifPort::Raw(5)],
+        w: [0.9, 0.0, 0.0],
+        alpha_init: 0.2,
+    };
+    m.probe_score = 0.5;
+    g.skills[0] = m;
+    g.skill_count = 1;
+    let mut rng = SplitMix64::new(0x3333);
+    for _ in 0..64 {
+        let mut x = [0.0f32; D];
+        for v in x.iter_mut() {
+            *v = rng.next_f32_signed();
+        }
+        g.push_ring(x, 0.9 * x[0] * x[1]);
+    }
+    assert!(!recall_after_landing(&mut g));
+    assert_eq!(g.bank_recalls, 0);
+    assert_eq!(g.node_count as usize, BACKBONE_NODES);
+}
+
+#[test]
+fn m1_archive_counter_increments_and_counts_dedup() {
+    use morphcore::graph::{BasisId, Graph, PortRef};
+    use morphcore::memory::archive_node_to_bank;
+    let mut g = Graph::new(7);
+    let idx = g.alloc_node().unwrap();
+    {
+        let n = &mut g.nodes[idx];
+        n.basis = BasisId::Product;
+        n.ports = [PortRef::Raw(0), PortRef::Raw(1)];
+        n.w = [0.5, 0.0, 0.0];
+        n.centroid = [0.1; D];
+        n.err_ema = 0.5;
+        n.baseline_err_ema = 0.5;
+        n.active_age = 32;
+    }
+    assert!(archive_node_to_bank(&mut g, idx, 0.5));
+    assert_eq!(g.bank_archives, 1);
+    assert_eq!(g.skill_count, 1);
+    // Archiving the same structure again deduplicates (still one slot) but counts the event.
+    assert!(archive_node_to_bank(&mut g, idx, 0.4));
+    assert_eq!(g.bank_archives, 2);
+    assert_eq!(g.skill_count, 1);
+}

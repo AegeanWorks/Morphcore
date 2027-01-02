@@ -113,3 +113,64 @@
   outputs and full-precision `--json` bench MSEs identical, but measured `0.96x` on
   `sealed` (no speedup) and not provably bit-identical, so not included; shared `std`
   hoisting deferred.
+
+### M1 — P18: Post-landing Skill Bank recall (2027-01-02) — SHIPPED
+
+- **Task**: `morphcore-m1-revisit-recall-v1`
+- **Change**: `bank_archives`/`bank_recalls` (`u16`, saturating) + `bank_recall_pending`
+  (`u8`) added to `Graph` inside existing alignment padding pockets (`size_of::<Graph>()`
+  stays `21,288 B`, `MCRP0010`); archive alloc and both successful recall allocators bump
+  the counters. A Stage-1 hard reset arms `bank_recall_pending = LANDING_RECALL_DELAY (32)`;
+  the tick after it reaches 0 (`recall_after_landing`) matches the ring's 16-sample train
+  slice (`t = R+1..R+16`) against the bank (`se < 0.6 * base_se`), skips motifs already live
+  in the graph (`has_live_motif`), then validates the winner on the unseen 16-sample shadow
+  window (`R+17..R+32`; `cand_se < 0.6 * base_held`) before allocating it. Feed-forward
+  scalar default graphs only (`head_dim <= 1`, `!z_enabled`, `!rls_enabled`). `memory.rs`
+  recall path refactored around `allocate_motif` / `pick_best_motif_by_residual`; the
+  centroid-recall path keeps its `motif.centroid` semantics.
+- **Why two windows**: the first attempt (`delay = 15`, single recent 16-sample window,
+  `margin = 0.85`) produced 9 recalls on airfoil (`16.28 -> 16.96`) and 2 on the velocity
+  task (`0.0429 -> 0.0583`); the single-window pick has in-sample selection bias (the motif
+  is chosen on the same 16 samples it is scored on). Delaying to `R+32` gives two disjoint
+  post-shift windows (train + shadow), mirroring `try_mutate`'s pick/held-out protocol.
+- **Margin sweep** (train mean MC MSE over 44 rows; baseline `0.15475`, acc `83.04%`; revisit
+  baseline `0.2035`; telemetry coupled alt baseline `0.5262`; memory velocity baseline
+  `0.0429`):
+
+| margins (train/holdout) | `5-revisit` | `train` mean MSE | `train` acc | telemetry coupled | memory velocity |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `0.85 / 0.85` | 0.1969 | not measured | — | 0.5200 | 0.0583 |
+| `0.75 / 0.75` | 0.1969 | 0.18582 | 81.07% | 0.5200 | 0.0429 |
+| `0.65 / 0.65` | 0.1969 | 0.18686 | 80.01% | 0.5200 | 0.0429 |
+| **`0.6 / 0.6` (adopted)** | **0.1969** | **0.14881** | **83.87%** | 0.5262 | 0.0429 |
+| `0.55 / 0.55` | 0.1969 | 0.14881 | 83.87% | 0.5262 | 0.0429 |
+| `0.5 / 0.5` | 0.1969 | 0.14881 | 83.87% | 0.5262 | 0.0429 |
+
+  (The 0.85 single-window delay-16 run regressed airfoil `16.2772 -> 16.6607` and produced
+  9 recalls there; with two-window validation at 0.85 airfoil returned to `16.2772` but
+  memory velocity still regressed to `0.0583`.)
+- **Functional (adopted margins `0.6/0.6`)**: all suites compared against the M0 baseline;
+  **only `bench` and `train` changed**: `bench 5-revisit-transfer` mean `0.2035 -> 0.1969`,
+  worst `0.2211 -> 0.2181`, mutations `1.7` unchanged; per-seed probe: seed 0 recall at tick
+  226 (`train_ratio 0.435`, `held 0.439`) MSE `0.19587 -> 0.17888` (A2 revisit phase
+  `0.26241 -> 0.19446`), seed 1 no recall `0.19365`, seed 2 recall at tick 241 (`0.240`,
+  `0.307`) MSE `0.22110 -> 0.21808` (A2 `0.20564 -> 0.19356`) — recalls on 2/3 seeds, mean
+  `0.20354 -> 0.19687`. `train`: mean MC MSE `0.15475 -> 0.14881`, mean acc
+  `83.04% -> 83.87%`, final mutations `74 -> 73`, final nodes `6`. All other suites
+  (`sealed`, `sealed --rls`, `stress`, `stress --rls`, `realdata`, `heldout`, `telemetry`,
+  `memory`, `fsm`, `plan`, `world`) bit-identical to M0.
+- **Tests**: `77` pass (`74` + 3 new: `m1_post_landing_recall_fires_once_and_skips_live_duplicate`,
+  `m1_post_landing_recall_rejects_mismatched_motif`, `m1_archive_counter_increments_and_counts_dedup`).
+  `Graph` `21,288 B` / `MCRP0010`; six exact-size tests untouched.
+- **Speed** (median of 25 alternating `bench` reps vs M0 binary on the same host, noisy):
+  per-scenario M1/M0 ratios `1.02x, 1.03x, 1.04x, 1.03x, 1.05x, 1.05x, 1.04x` (mean `1.03x`;
+  min-ratios `0.99-1.01x`); no scenario regressed > 5%. The countdown is one `u8` compare
+  per tick; the recall runs once per Stage-1 landing (32 `forward` calls + motif evals,
+  amortised well below 1% of ticks).
+- **Gate verdict**: PASS — `5-revisit <= 0.2035` with recalls on 2/3 seeds; `bench`,
+  `sealed`, `stress`, `realdata`, `telemetry` no regression; `heldout`/`memory`/`fsm`/
+  `plan`/`world` unchanged; `train` improved; `77` tests pass; perf guard satisfied.
+- **Discovery**: the first refactor of `memory.rs` accidentally made `recall_best_from_bank`
+  use the caller's centroid instead of the motif's stored centroid (it had used
+  `motif.centroid`); that alone changed airfoil `16.2772 -> 16.8728`. Restoring
+  `&motif.centroid` brought airfoil back to `16.2772`; kept as a regression note.

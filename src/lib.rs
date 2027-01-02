@@ -98,6 +98,21 @@ pub const HEDGE_REOPEN_W_SCALE: f64 = 0.5;
 /// factor). Prevents futile weight wipes on errors inside the model's own calibrated
 /// uncertainty (noise/imputation blips). 0.72-0.80 is a stable plateau on sealed.
 pub const RESET_UNCERTAINTY_Z: f32 = 0.75;
+/// Post-landing Skill Bank recall (P18). After a Stage-1 hard reset (a "landing") the
+/// backbone is wiped and the ring still holds pre-shift samples; once this many ticks have
+/// elapsed the ring's 16-sample train slice (ticks `R+1..R+16`) and its 16-sample shadow
+/// window (`R+17..R+32`) are both post-shift. The bank is matched against the train slice
+/// once (`se < LANDING_RECALL_MARGIN * base_se`) and the winning motif must then also cut
+/// the (unseen) shadow-window residual sum of squares by `1 - LANDING_RECALL_HOLDOUT_MARGIN`
+/// before it is recalled — a two-window pick + held-out validation mirroring `try_mutate`,
+/// which removes the in-sample selection bias of a single 16-sample window. Both margins
+/// were swept on the 2027-01-02 suites: 0.5-0.6 is the stable plateau (revisit 0.1969,
+/// train mean MSE 0.1488 vs 0.1548 baseline); 0.65-0.85 pulls in low-confidence motifs that
+/// regress train (0.185-0.186) and 0.85 regresses `2-velocity-hidden-physics`.
+pub const LANDING_RECALL_DELAY: u8 = 32;
+pub const LANDING_RECALL_WINDOW: usize = 16;
+pub const LANDING_RECALL_MARGIN: f64 = 0.6;
+pub const LANDING_RECALL_HOLDOUT_MARGIN: f64 = 0.6;
 pub const MAX_HEADS: usize = 4;
 pub const EXTRA_HEADS: usize = MAX_HEADS - 1;
 pub const LATENT_DIM: usize = 4;

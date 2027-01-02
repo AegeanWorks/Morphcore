@@ -7,7 +7,8 @@ use crate::lut::{tanh_lut, tanh_lut_deriv_from_val};
 use crate::{
     is_finite_sample, Predictor, ALPHA_FLOOR_YOUNG, ALPHA_MAX, ALPHA_MAX_BACKBONE,
     ALPHA_MAX_YOUNG, ALPHA_MIN, B_CLAMP, D, ETA_UTILITY, E_CLAMP, FANIN, G_MAX, K_SELECT,
-    LATENT_DIM, LATENT_IN, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN, M_FLOOR, MU, NU,
+    LATENT_DIM, LATENT_IN, LANDING_RECALL_DELAY, MATURITY_TICKS, MAX_HEADS, MAX_NODES, MAX_RAW_IN,
+    M_FLOOR, MU, NU,
     HEDGE_ETA, HEDGE_MAX_DOWN, HEDGE_REOPEN_W_SCALE, HEDGE_WARMUP_TICKS, HEDGE_W_MAX, RLS_DIM,
     RLS_K, RLS_LAMBDA, RLS_P_DIAG_MAX, RLS_REOPEN_P_ADD, RLS_REOPEN_RATIO, RLS_REOPEN_W_SCALE,
     PREFILTER_TOP, RESET_UNCERTAINTY_Z, UNC_TARGET_COVERAGE, V_CAP, V_FLOOR, W_MAX,
@@ -1639,6 +1640,15 @@ impl Graph {
 
         crate::memory::update_consolidation(self);
         let triggered = crate::detector::observe_surprise(self, err * err);
+        // Post-landing Skill Bank recall countdown (P18): armed by the Stage-1 hard reset
+        // below, decremented on each later tick; fires once after `LANDING_RECALL_DELAY`
+        // ticks when both post-shift windows are in the ring.
+        if self.bank_recall_pending > 0 {
+            self.bank_recall_pending -= 1;
+            if self.bank_recall_pending == 0 {
+                let _ = crate::memory::recall_after_landing(self);
+            }
+        }
         if triggered && self.rls_enabled {
             // RLS regime-shift reopen: the readout replaces the backbone as the predictor,
             // so hard backbone resets stay disabled while it is active.
@@ -1712,6 +1722,9 @@ impl Graph {
                     self.global_err_var = 0.15;
                     self.global_surprise = 0.25;
                     self.cooldown = 12;
+                    // Arm the post-landing Skill Bank recall once the recent ring window
+                    // holds post-shift samples (P18).
+                    self.bank_recall_pending = LANDING_RECALL_DELAY;
                 }
             } else {
                 // Stage 2 (Structural Plasticity): synaptic Autostep alone could not reduce

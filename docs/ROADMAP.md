@@ -1,7 +1,7 @@
 # MorphCore Brain-Like Roadmap
 
 - **Date**: 2027-01-02
-- **Status**: M0 (P17) shipped 2027-01-02 (see `docs/MEASUREMENTS.md` + ADR-002); M1–M6 (P18–P23) planned
+- **Status**: M0 (P17) shipped 2027-01-02 (ADR-002, `docs/MEASUREMENTS.md`); M1 (P18) shipped 2027-01-02 (ADR-003); M2–M6 (P19–P23) planned
 - **Goal**: move MorphCore from a compact online adaptive predictor to a brain-like learner —
   one that *represents* raw streams, *remembers* over long horizons and revisits, *retains*
   across tasks, and *acts* from reward — while staying **lightning fast**: L1-resident,
@@ -225,6 +225,14 @@ external.
   revert and record the negative result in ADR-002 + README.
 
 ### M1 — P18: Make the Skill Bank recall actually fire (revisit transfer)
+- **Status**: SHIPPED 2027-01-02 (ADR-003). Post-landing recall after a Stage-1 hard reset: 32
+  ticks later, the ring's post-shift 16-sample train slice picks the best bank motif and the
+  unseen 16-sample shadow window must also cut the residual sum of squares below
+  `LANDING_RECALL_MARGIN` = `HOLDOUT` = `0.6` (two-window pick + held-out validation); once per
+  landing, live duplicates skipped. Gate: `5-revisit-transfer` `0.2035 -> 0.1969` (`recalls=1`
+  on seeds 0 and 2, `0` on seed 1), `worst 0.2211 -> 0.2181`; every other suite bit-identical
+  except `train` (mean MC MSE `0.1548 -> 0.1488`, acc `83.0% -> 83.9%`, better); `77` tests;
+  `Graph` `21,288 B` (`MCRP0010`); `bench` medians within noise (`1.03x` vs M0).
 - **Gap**: `bench 5-revisit-transfer` is the only revisit scenario (sealed/stress have no revisit
   family), and the current build has no recall counter. Archive happens at surprise reset
   (`learner.rs:1209`), Stage-1 reset (`learner.rs:1624`), room eviction (`evolver.rs:713`) and

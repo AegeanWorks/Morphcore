@@ -220,6 +220,10 @@ pub struct Graph {
     pub ring_ep_start: u64,
     pub probe_ep_start: u64,
     pub ep_reset_pending: bool,
+    // Post-landing Skill Bank recall countdown (P18): set to `LANDING_RECALL_DELAY` on a
+    // Stage-1 hard reset, decremented each tick; when it reaches 0 the post-shift train
+    // slice is matched against the bank and the winner validated on the shadow window.
+    pub bank_recall_pending: u8,
     pub scaler: OnlineScaler,
     pub centroid_seeded: u8,
     pub cooldown: u32,
@@ -275,6 +279,11 @@ pub struct Graph {
     // Online exponential-gradient blend weight between the scalar backbone output and the
     // RLS readout (0 = backbone only, 1 = pure RLS readout); see `HEDGE_ETA`.
     pub hedge_w: f32,
+    // Cumulative Skill Bank event counters (saturating, live in the existing tail padding,
+    // so `size_of::<Graph>()` stays 21,288 B): successful motif archives and committed
+    // motif recalls since creation.
+    pub bank_archives: u16,
+    pub bank_recalls: u16,
 }
 
 // Compile-time L1-cache guarantee (<= 24,576 bytes).
@@ -303,6 +312,7 @@ impl Graph {
             ring_ep_start: 0,
             probe_ep_start: 0,
             ep_reset_pending: false,
+            bank_recall_pending: 0,
             scaler: OnlineScaler::new(),
             centroid_seeded: 0,
             cooldown: 0,
@@ -346,6 +356,8 @@ impl Graph {
             unc_q: UNC_Q_INIT,
             unc_n: 0,
             hedge_w: HEDGE_W_INIT,
+            bank_archives: 0,
+            bank_recalls: 0,
         };
 
         // Symmetry-breaking SplitMix64 init for recurrent drive/gate weights (prevents z===0 deadlock).

@@ -4,11 +4,11 @@
 
 ## ADR Index (generated)
 
-2 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+3 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
-- **other** (2): 1, 2
+- **other** (3): 1, 2, 3
 
 <!-- adr-index:end -->
 
@@ -122,3 +122,42 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
   the default-path perf guard: no `bench` scenario and no suite wall median may regress
   `> 5%`, and opt-in features must cost `0 ns` when disabled.
 
+
+### ADR-003: Ship post-landing Skill Bank recall with two-window pick + held-out validation (M1/P18)
+- **Date**: 2027-01-02
+- **Status**: Accepted
+- **Context**: After M0, `bench 5-revisit-transfer` was the only scenario where the Skill Bank
+  could matter, and the build had no recall instrumentation. Adding `bank_archives` / `bank_recalls`
+  (`u16`, saturating) + `bank_recall_pending` (`u8`) into the existing `Graph` alignment padding
+  (`size_of::<Graph>()` stays `21,288 B`, `MCRP0010`) measured the baseline: 1-2 archives, **0
+  recalls** on all three seeds (recall was reachable only as mutation candidate 3 at
+  `evolver.rs:897`, and no mutation triggers during a revisit after the Stage-1 wipe). A first
+  attempt armed recall 15-16 ticks after a Stage-1 hard reset and matched the most recent
+  16-sample ring window at margin 0.85: it recalled on all 3 revisit seeds (`0.2035 -> 0.1862`)
+  but regressed airfoil `16.2772 -> 16.9607` (9 recalls) and `2-velocity-hidden-physics`
+  `0.0429 -> 0.0583`. Diagnosis: a single 16-sample window both selects and scores the motif
+  (in-sample selection bias), and after a wipe the model re-adapts within ~16 ticks so a
+  motif that fits the transient can overfit later state.
+- **Decision**: Arm `bank_recall_pending = LANDING_RECALL_DELAY (32)` on a Stage-1 hard reset;
+  at expiry `recall_after_landing` uses the ring's disjoint post-shift windows: 16-sample train
+  slice (`R+1..R+16`) to pick the best bank motif (`se < LANDING_RECALL_MARGIN * base_se`), then
+  the unseen 16-sample shadow window (`R+17..R+32`) to validate it
+  (`cand_se < LANDING_RECALL_HOLDOUT_MARGIN * base_held`); both margins `0.6`. Skip motifs whose
+  structure is already live (`has_live_motif`). Feed-forward scalar default graphs only
+  (`!z_enabled`, `!rls_enabled`, `head_dim <= 1`); recurrent, pure-RLS, multi-head graphs and
+  `serve`/wide paths are untouched. Archive/recall counters remain in the padding; no new
+  state, no API break, zero external crates.
+- **Consequences**: Gate PASS. `5-revisit-transfer` mean `0.2035 -> 0.1969` (worst
+  `0.2211 -> 0.2181`), recalls on 2/3 seeds (seed 0 at tick 226 ratios 0.435/0.439, seed 2 at
+  tick 241 ratios 0.240/0.307; seed 1 no match). Every suite except `bench` and `train` is
+  bit-identical to M0 (`sealed`, `stress`, `realdata`, `heldout`, `telemetry`, `memory`, `fsm`,
+  `plan`, `world`); `train` improved (mean MC MSE `0.15475 -> 0.14881`, mean acc
+  `83.04% -> 83.87%`, final mutations `74 -> 73`). `77` tests pass (3 new: recall fires once and
+  skips live duplicates, rejects mismatched motifs, archive counter counts dedup). Margins
+  `0.5-0.6` are a stable plateau; `0.65-0.85` pulls in low-confidence motifs that regress
+  `train` (`0.1858-0.1869`) and, at 0.85, `2-velocity-hidden-physics` (`0.0583`). Perf: median
+  of 25 alternating `bench` runs vs the M0 binary shows per-scenario ratios `1.02-1.05x` (no
+  regression >5%); the countdown is one `u8` compare per tick and the recall runs once per
+  Stage-1 landing (<1% amortised). Discovery during the refactor: `recall_best_from_bank` must
+  keep using `motif.centroid` (not the caller centroid) when allocating; the first refactor
+  changed that and by itself regressed airfoil to `16.8728` until restored.
