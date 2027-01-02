@@ -1,84 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798847316.21839,
-    "completed_head": "99ad623c6062d0ea6950ad6bda564ca35e02b9b8",
-    "completed_tree": "5f81114d33a31e62da1f4f25b297aa507de991e1",
+    "completed_at": 1798870006.01615,
+    "completed_head": "8aa354ff0629c4b55a11fb06e9aeb204b55c3a65",
+    "completed_tree": "7401c07be3c49d2167aff3d4d4dc7a312e391dc3",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798854486.5109,
+    "lease_until": 1798877205.63029,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p15-hedge-cap-reopen-v1",
-    "updated_at": 1798847286.5109
+    "task_id": "morphcore-p16-hedge-probes-v1",
+    "updated_at": 1798870005.63029
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 gap B/D engineering fix: stream CLI silently ignored --rls when combined with --raw-dim > D / --lags > D (wide encoder branch built Graph::new_raw without rls), silently ignored --recurrent with --rls, and silently ignored --head-dim with --rls. Now wide+RLS sets rls_enabled, --rls+--recurrent sets z_enabled, --rls with --head-dim>1 exits 2 with Why/Fix, loading a non-RLS snapshot with --rls exits 2. Measured: diabetes --raw-dim 10 3926.9 -> 3659.5; lag-12 --lags 16 0.0046 -> 0.0040. Test p16_stream_wide_rls_combination; all existing suites 0 metric diffs.",
-      "files_affected": [],
-      "head": "90511f54980cc319ca4a59722c45b07e28a3f705",
-      "impact_assessment": {
-        "benefits": "Stream CLI honors --rls with wide encoder/long-lag windows (diabetes-10-wide 3926.9 -> 3659.5, -6.8%; lag-12 --lags 16 0.0046 -> 0.0040, -13.7%); conflicting flags now exit 2 with clear guidance instead of silent ignore; 69/69 tests.",
-        "mitigation": "Existing suites re-verified 0 metric diffs across bench/train/world/fsm/memory/plan/telemetry/realdata/stress/sealed/heldout; unit test covers wide+RLS MSE gain, snapshot flag round trip, flag behavior and size pin; README updated to 49,922/50,000.",
-        "risks": "contract: stream CLI option handling only; no Graph layout/snapshot change (21,280 B, MCRP0009); dependency: none; concurrency: none; state: none.",
-        "why": "Gap B/D composition: wide encoder (long-lag windows, >8 columns) and the opt-in RLS readout were implemented independently and predict_raw/update_raw already supported RLS, but the stream CLI dropped --rls (and --recurrent) silently in the wide branch."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "0656d5606cec9004e037aa67225ccbff2fe6abab07e040b0acef687b8ea928cf",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-stream-wide-rls-v1",
-      "timestamp": 1798746121.92779,
-      "timestamp_str": "2026-12-31 22:42:01",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Stream wide+RLS fix committed (90511f5); 69/69 tests, 5/5 gates.",
-      "files_affected": [
-        "src/main.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "90511f54980cc319ca4a59722c45b07e28a3f705",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-stream-wide-rls-v1",
-      "timestamp": 1798746137.76188,
-      "timestamp_str": "2026-12-31 22:42:17",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-stream-wide-rls-v1' completed successfully.",
-      "head": "90511f54980cc319ca4a59722c45b07e28a3f705",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-stream-wide-rls-v1",
-      "timestamp": 1798746138.36444,
-      "timestamp_str": "2026-12-31 22:42:18"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 mechanism gate: MULTI_NODE_MIN_RING=48 defers multi-node (>=2 added nodes) composite mutations until ring 48 on scalar non-recurrent non-RLS graphs (single-node early mutations stay). Sealed default 1.126 -> 1.088 [1.040..1.140], worst_decile 2.033 -> 1.747 (linear-mixture median 1.64 -> 1.41, collinear max 3.37 -> 1.79, periodic max 1.95 -> 1.49); stress 0.961 -> 0.940, missingness 0.407 -> 0.332, periodic 0.850 -> 0.789; bench 1-compositional 0.2870 -> 0.2804, 3-overlap 0.1614 -> 0.1566; fsm 3-flip 0.0356 -> 0.0353; memory/plan/world/heldout/realdata/sealed--rls/stress--rls identical. Trade-offs: telemetry 1-drift 0.7211 -> 0.7342 (+1.8%), train 4-round mean 0.1859 -> 0.1779 (r1/r2 better, r3/r4 worse). Test p17_composite_mutation_ring_gate; 70/70 tests.",
@@ -421,6 +356,59 @@
       "task_id": "morphcore-p15-hedge-cap-reopen-v1",
       "timestamp": 1798847316.21839,
       "timestamp_str": "2027-01-02 02:48:36"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] P16: record rejected Hedge/RLS-readout probes (readout ablation, input-only features, relaxed outlier gate, uncapped+revival, cap+revival, and ETA/MAX_DOWN/WARMUP/W_INIT sweeps) in ADR-001; README pointer; fix the inaccurate ~40-tick fast-path note (f32 underflow is ~515 ticks); no behavior change.",
+      "files_affected": [],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "impact_assessment": {
+        "benefits": "Documented diagnosis: the internal gated 13-dim RLS readout scores 0.6537 on sealed periodic vs 0.6117 for 9-dim input-only no-gate (online-rls 0.6118) and 0.005063 vs 0.005005 on lags; global fixes trade shift vs spike families (input-only sealed 0.867, gradual 0.0802, world 0.0091; gate 4x 87 wins/0.857, label-noise 0.652, sunspots 395; uncapped+revival 88/0.865); sweeps near-miss (WARMUP 28 91/0.859; W_INIT 0.75 92/0.856 but nile +2.7%, recovery 19.9->26.4). P15 stays at a local optimum.",
+        "mitigation": "Working tree is P15 final code plus docs/comments; 72/72 tests pass; README 52,462/52,500; update-kb --check clean.",
+        "risks": "contract: none (comment-only lib.rs edit, Graph 21,288 B, MCRP0010); dependency: none; concurrency: none; state: none.",
+        "why": "P15 left two 0%-win sealed families (8-lags, 11-periodic-switch); P16 probed whether readout feature/gate changes, Hedge revival, or Hedge constants could close them without regressing other suites."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "9d04250355b675cb56506d7ca8f9196d66903977433e9aaac639518fc3e40a4a",
+      "status": "in_progress",
+      "task_id": "morphcore-p16-hedge-probes-v1",
+      "timestamp": 1798869910.42935,
+      "timestamp_str": "2027-01-02 09:05:10"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] P16 rejected probes documented in 8aa354f: ADR-001 with readout ablation and all probe numbers; README pointer + accurate ~515-tick underflow note; P15 code unchanged; 72/72 tests, 5/5 gates pass.",
+      "files_affected": [
+        "README.md",
+        ".aikit/decisions.md",
+        "src/lib.rs"
+      ],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-p16-hedge-probes-v1",
+      "timestamp": 1798870005.63029,
+      "timestamp_str": "2027-01-02 09:06:45"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-p16-hedge-probes-v1' completed successfully.",
+      "head": "8aa354ff0629c4b55a11fb06e9aeb204b55c3a65",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-p16-hedge-probes-v1",
+      "timestamp": 1798870006.01615,
+      "timestamp_str": "2027-01-02 09:06:46"
     }
   ],
   "version": 1
