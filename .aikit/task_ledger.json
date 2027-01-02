@@ -1,85 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798870006.01615,
-    "completed_head": "8aa354ff0629c4b55a11fb06e9aeb204b55c3a65",
-    "completed_tree": "7401c07be3c49d2167aff3d4d4dc7a312e391dc3",
+    "completed_at": 1798872438.20159,
+    "completed_head": "35197a0ec9a1b0d1e737688a284ecbc4cecb9af4",
+    "completed_tree": "d9eccdb50ba96bde957decdec9f2c4d62d9365ae",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798877205.63029,
+    "lease_until": 1798879633.58973,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-p16-hedge-probes-v1",
-    "updated_at": 1798870005.63029
+    "task_id": "morphcore-brain-roadmap-v1",
+    "updated_at": 1798872433.58973
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "description": "[1/1] P11 mechanism gate: MULTI_NODE_MIN_RING=48 defers multi-node (>=2 added nodes) composite mutations until ring 48 on scalar non-recurrent non-RLS graphs (single-node early mutations stay). Sealed default 1.126 -> 1.088 [1.040..1.140], worst_decile 2.033 -> 1.747 (linear-mixture median 1.64 -> 1.41, collinear max 3.37 -> 1.79, periodic max 1.95 -> 1.49); stress 0.961 -> 0.940, missingness 0.407 -> 0.332, periodic 0.850 -> 0.789; bench 1-compositional 0.2870 -> 0.2804, 3-overlap 0.1614 -> 0.1566; fsm 3-flip 0.0356 -> 0.0353; memory/plan/world/heldout/realdata/sealed--rls/stress--rls identical. Trade-offs: telemetry 1-drift 0.7211 -> 0.7342 (+1.8%), train 4-round mean 0.1859 -> 0.1779 (r1/r2 better, r3/r4 worse). Test p17_composite_mutation_ring_gate; 70/70 tests.",
-      "files_affected": [],
-      "head": "1801500917c7b7be9ff518f2c8e98ad0d436afd5",
-      "impact_assessment": {
-        "benefits": "Sealed default mean_ratio 1.126 -> 1.088 (CI [1.040..1.140]), worst_decile 2.033 -> 1.747; stress 0.961 -> 0.940, worst_decile 1.427 -> 1.378; bench 1-compositional and 3-overlap improve; memory/plan/world/heldout/realdata/RLS suites unchanged; +0 B state (21,280 B, MCRP0009); 70/70 tests.",
-        "mitigation": "Threshold plateau: ring 34/36/40/44/48 identical; all 70 tests pass; documented trade-offs telemetry 1-drift +1.8% and train r3/r4; README trimmed to 49,961/50,000.",
-        "risks": "contract: scalar graph mutation timing only; no Graph layout/snapshot change; dependency: none; concurrency: none; state: none.",
-        "why": "Sealed 1-linear-mixture loss traced to cold-start 2-node Threshold+Product gate accepted at tick 32 while backbone under-converged, trapping the backbone long-run (0.158 vs no-mut 0.052). Threshold is frozen 0/1 step (derivs 0) and helper+parent both summed; rather than changing basis semantics (helper exclusion regressed diabetes/telemetry/memory/plan), defer composite multi-node commits until the ring has 48 samples."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "ac685630361ba3aebbdcd93f9a2608e958bdf80e8b9d9791a36c486978fb773b",
-      "status": "in_progress",
-      "task_id": "morphcore-p11-composite-ring-gate-v1",
-      "timestamp": 1798750172.83657,
-      "timestamp_str": "2026-12-31 23:49:32",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Composite mutation ring gate committed (1801500); 70/70 tests, 5/5 gates.",
-      "files_affected": [
-        "src/evolver.rs",
-        "src/lib.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "1801500917c7b7be9ff518f2c8e98ad0d436afd5",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p11-composite-ring-gate-v1",
-      "timestamp": 1798750187.9906,
-      "timestamp_str": "2026-12-31 23:49:47",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p11-composite-ring-gate-v1' completed successfully.",
-      "head": "1801500917c7b7be9ff518f2c8e98ad0d436afd5",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p11-composite-ring-gate-v1",
-      "timestamp": 1798750188.37003,
-      "timestamp_str": "2026-12-31 23:49:48"
-    },
     {
       "agent": "kilo",
       "description": "[1/1] P11 default-path detector: raised CUSUM_THRESHOLD 2.2 -> 2.4 (plateau 2.3-2.4; 2.6+ regresses co2/airfoil, 2.8 airfoil 21.6). On top of the calibrated-uncertainty reset gate every suite is equal-or-better: sealed 1.088 -> 1.086 [1.038..1.138] wd 1.747 same; heldout airfoil 18.51 -> 17.60; realdata sunspots-lag8 706.2 -> 656.3; bench 4-nested-drift 0.7418 -> 0.7321; telemetry 1-drift 0.7342 -> 0.7328; memory 2-velocity 0.0078 -> 0.0073; train 4-round mean 0.1779 -> 0.1548 (r1/r2/r3 better, r4 0.1467 -> 0.1707 worse); fsm/plan/world/stress/default/sealed--rls 86/0.864/stress--rls 25/0.736 identical. Rejected probes this round documented in README: K_SELECT 1/2/4/5 (3 best), Autostep outlier-skip (1.088 -> 1.134+), residual clamp 1/2/4 (RCL=2 trades stress), Stage-2 z-mutation gate (1.088 -> 1.097+), RLS-as-default (memory 0.0016 -> 0.258, long-horizon 0.46 -> 0.98, 5-revisit 0.21 -> 0.32), MUTATION_COOLDOWN 16/18/20 (sealed 1.068-1.101 but realdata/bench regress). Test p18_cusum_threshold_raised_with_uncertainty_gate; 71/71 tests.",
@@ -409,6 +343,61 @@
       "task_id": "morphcore-p16-hedge-probes-v1",
       "timestamp": 1798870006.01615,
       "timestamp_str": "2027-01-02 09:06:46"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] Add docs/ROADMAP.md: verified P15/P16 baseline table, the three brain-like acceptance pillars (long-horizon memory, learned perception, reward-driven agency), six pre-registered milestones M1-M6 (P17 recall fix, P18 associative recall + long-horizon benchmark, P19 replay consolidation, P20 learned encoder, P21 reward policy, P22 opt-in cortex graph) with gates/rollback, non-goals and execution protocol. README tree gains docs/ and the duplicated License tail fragment is removed.",
+      "files_affected": [
+        "docs/ROADMAP.md",
+        "README.md"
+      ],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "impact_assessment": {
+        "benefits": "One authoritative plan file; cheap M1 (instrument + fix recall trigger) first; each milestone has a measurable gate and rollback; default Graph 21,288 B / MCRP0010 preserved with new capacity opt-in.",
+        "mitigation": "README tree updated and KB check passes (52,440/52,500 chars); docs describe only verified code facts and P15/P16 numbers.",
+        "risks": "contract: docs-only (no code, no state); dependency: none; concurrency: none; state: none.",
+        "why": "The brain-like gap analysis (verified against src): Skill Bank recall never fires (0 recalls on bench 5-revisit-transfer), delayed-cue memory is 3 steps with 4 latent dims, no learned encoder, no reward/policy learning, no replay retention, and the 21,288 B default graph is at a local optimum (P16). A sequenced, pre-registered roadmap turns these into executable AIKit tasks."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "f1676daef120f98fca61ea7c5cf1d35e049568d51ab1a767aa3aa77c253b14f4",
+      "status": "in_progress",
+      "task_id": "morphcore-brain-roadmap-v1",
+      "timestamp": 1798872386.85995,
+      "timestamp_str": "2027-01-02 09:46:26"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] Roadmap committed in 35197a0: docs/ROADMAP.md (baseline, pillars, M1-M6 gates, non-goals, protocol) + README tree entry for docs/ + removed duplicated License tail line; docs-only; 5/5 gates, 72 tests.",
+      "files_affected": [
+        "docs/ROADMAP.md",
+        "README.md"
+      ],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-brain-roadmap-v1",
+      "timestamp": 1798872433.58973,
+      "timestamp_str": "2027-01-02 09:47:13"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-brain-roadmap-v1' completed successfully.",
+      "head": "35197a0ec9a1b0d1e737688a284ecbc4cecb9af4",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-brain-roadmap-v1",
+      "timestamp": 1798872438.20159,
+      "timestamp_str": "2027-01-02 09:47:18"
     }
   ],
   "version": 1
