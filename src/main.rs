@@ -6,6 +6,9 @@ use morphcore::backend::{CpuL1Backend, ReasoningBackend};
 use morphcore::benchmark::{run_full_suite_median_with_workers, ScenarioId};
 use morphcore::chat::{run_chat_loop, ChatSession};
 use morphcore::continual::run_continual_suite;
+use morphcore::encoder::{
+    run_encoder_suite, EncoderGraph, ENC_SUITE_SEED, ENC_WINDOW_MAX, ENC_WINDOW_MIN,
+};
 use morphcore::fsm::run_fsm_suite_with_workers;
 use morphcore::graph::Graph;
 use morphcore::heldout::run_heldout_suite;
@@ -18,7 +21,9 @@ use morphcore::realdata::run_realdata_suite;
 use morphcore::reasoning::{train_reasoning_curriculum, TaskSuite};
 use morphcore::serve::{run_serve, ServeSession};
 use morphcore::snapshot::{load_snapshot, save_snapshot_atomic};
-use morphcore::stream::{run_stream_with_options, MissingPolicy, StreamOptions};
+use morphcore::stream::{
+    run_stream_encoder, run_stream_with_options, MissingPolicy, StreamOptions,
+};
 use morphcore::sealed::run_sealed_suite_with_options;
 use morphcore::stress::{run_stress_suite_with_options, StressOptions};
 use morphcore::swarm::run_swarm;
@@ -35,6 +40,7 @@ fn print_help() {
     println!("  morphcore fsm [--workers <N|auto>]");
     println!("  morphcore memory [--workers <N|auto>]");
     println!("  morphcore continual");
+    println!("  morphcore encoder");
     println!("  morphcore plan [--workers <N|auto>]");
     println!("  morphcore telemetry [--workers <N|auto>]");
     println!("  morphcore realdata");
@@ -45,7 +51,7 @@ fn print_help() {
     println!("  morphcore inspect [--load <snap>] [--json]");
     println!("  morphcore serve [--head-dim <1..=4>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore chat [--recurrent] [--load <snap>] [--save <snap>] [--quiet] [--llm <http://host:port>] [--model <name>]");
-    println!("  morphcore stream [--file <path>] [--lags <1..=32>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--rls] [--log-target] [--diff] [--load <snap>] [--save <snap>]");
+    println!("  morphcore stream [--file <path>] [--lags <1..=32>] [--missing skip|hold|mean] [--head-dim <1..=4>] [--raw-dim <9..=32>] [--recurrent] [--rls] [--log-target] [--diff] [--encoder window] [--load <snap>] [--save <snap>]");
     println!("  morphcore --help");
     println!();
     println!("--workers: 1 (default, single-core deterministic) .. 256, or 'auto' (all logical cores).");
@@ -356,12 +362,21 @@ fn run_stream_cli(args: &[String]) -> i32 {
     let mut rls = false;
     let mut head_dim_opt: Option<u8> = None;
     let mut raw_dim_opt: Option<usize> = None;
+    let mut encoder_opt: Option<String> = None;
     let mut missing_policy = MissingPolicy::Skip;
     let mut stream_opts = StreamOptions::default();
 
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--encoder" if i + 1 < args.len() => {
+                encoder_opt = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--encoder" => {
+                eprintln!("Missing value for --encoder.\nWhy: flag requires an encoder name.\nFix: pass --encoder window.");
+                return 2;
+            }
             "--file" if i + 1 < args.len() => {
                 file_path = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
@@ -453,7 +468,8 @@ fn run_stream_cli(args: &[String]) -> i32 {
     }
 
     // Long lag windows (--lags > D) feed the wide raw encoder, one raw column per lag.
-    if lags > D {
+    // With --encoder window, --lags is the encoder window length instead.
+    if lags > D && encoder_opt.is_none() {
         match raw_dim_opt {
             Some(rd) if rd != lags => {
                 eprintln!("--lags {lags} requires --raw-dim {lags} (got {rd}).\nWhy: long lag windows feed the wide raw encoder, one raw column per lag.\nFix: pass --raw-dim {lags}, or omit --raw-dim.");
@@ -534,9 +550,90 @@ fn run_stream_cli(args: &[String]) -> i32 {
             return 2;
         }
     }
-    if stream_opts.diff && lags == 0 {
+    if stream_opts.diff && lags == 0 && encoder_opt.is_none() {
         eprintln!("--diff requires --lags <1..={MAX_RAW_IN}>.\nWhy: first differencing only applies to a univariate lag series.\nFix: pass --lags K or omit --diff.");
         return 2;
+    }
+
+    if let Some(enc_name) = encoder_opt.as_deref() {
+        if enc_name != "window" {
+            eprintln!("Unknown --encoder value '{enc_name}'.\nWhy: supported encoders: window.\nFix: pass --encoder window.");
+            return 2;
+        }
+        if raw_dim_opt.is_some() {
+            eprintln!("--encoder window cannot be combined with --raw-dim.\nWhy: the window encoder consumes one raw column per row and produces its own D={D} embedding slots.\nFix: omit --raw-dim and use --lags <W> for the window length.");
+            return 2;
+        }
+        if head_dim_opt.unwrap_or(1) > 1 {
+            eprintln!("--encoder window cannot be combined with --head-dim > 1.\nWhy: the window encoder is a scalar univariate front-end.\nFix: omit --head-dim or use --head-dim 1.");
+            return 2;
+        }
+        if rls {
+            eprintln!("--encoder window cannot be combined with --rls.\nWhy: the encoder owns the learned linear projection; the graph only learns the residual.\nFix: omit --rls.");
+            return 2;
+        }
+        if recurrent {
+            eprintln!("--encoder window cannot be combined with --recurrent.\nWhy: the window encoder already summarises temporal context; the inner graph is a default scalar graph.\nFix: omit --recurrent.");
+            return 2;
+        }
+        if stream_opts.log_target || stream_opts.diff {
+            eprintln!("--encoder window cannot be combined with --log-target/--diff.\nWhy: target transforms apply to the hand-lag stream path.\nFix: omit --log-target/--diff or omit --encoder window.");
+            return 2;
+        }
+        if load_path.is_some() || save_path.is_some() {
+            eprintln!("--encoder window cannot be combined with --load/--save.\nWhy: the window encoder state is a session companion and is not stored in MCRP0010 snapshots.\nFix: omit --load/--save.");
+            return 2;
+        }
+        if lags < ENC_WINDOW_MIN || lags > ENC_WINDOW_MAX {
+            eprintln!("--encoder window requires --lags <W> with W in {ENC_WINDOW_MIN}..={ENC_WINDOW_MAX}.\nWhy: --lags sets the temporal window length for the learned projection.\nFix: pass e.g. --lags 16 (or --lags 8 .. --lags 32).");
+            return 2;
+        }
+        let mut eg = EncoderGraph::new(0x5EED_0001, lags);
+        let summary = match file_path {
+            Some(ref p) => match File::open(p) {
+                Ok(f) => run_stream_encoder(&mut eg, BufReader::new(f), missing_policy),
+                Err(e) => {
+                    eprintln!(
+                        "Failed to open stream file: {e}\nWhy: file could not be read.\nFix: check path '{}'.",
+                        p.display()
+                    );
+                    return 1;
+                }
+            },
+            None => {
+                let stdin = io::stdin();
+                run_stream_encoder(&mut eg, stdin.lock(), missing_policy)
+            }
+        };
+        return match summary {
+            Ok(s) => {
+                println!(
+                    "rows={} skipped={} imputed={} mse={:.5} encoder=window window={} w_res={:.2} nodes={} mutations={} skills={} elapsed={:.2}ms state={}B companion={}B",
+                    s.rows,
+                    s.skipped_bad,
+                    s.missing_imputed,
+                    s.mean_mse,
+                    lags,
+                    eg.w_res,
+                    s.final_nodes,
+                    s.committed_mutations,
+                    s.skill_count,
+                    (s.elapsed_us as f64) / 1_000.0,
+                    core::mem::size_of::<Graph>(),
+                    eg.enc.state_bytes()
+                );
+                0
+            }
+            Err(e) => {
+                if e.kind() == io::ErrorKind::InvalidData {
+                    eprintln!("{e}");
+                    2
+                } else {
+                    eprintln!("Stream read failed: {e}\nWhy: I/O error while reading input.\nFix: verify input stream.");
+                    1
+                }
+            }
+        };
     }
 
     let summary = match file_path {
@@ -1073,6 +1170,42 @@ fn main() {
                 report.replay_budget_pct,
                 morphcore::continual::REPLAY_BUDGET_MAX_PCT,
                 core::mem::size_of::<Graph>()
+            );
+        }
+        "encoder" => {
+            if let Some(extra) = args.get(2) {
+                eprintln!("Unknown encoder option: {extra}\nWhy: `encoder` takes no options.\nFix: run `morphcore encoder`.");
+                std::process::exit(2);
+            }
+            let report = run_encoder_suite(ENC_SUITE_SEED);
+            println!(
+                "{:<24} {:>3} {:>10} {:>10} {:>10} {:>10} {:>8} {:>7} {:>6}",
+                "Raw-Window Task", "W", "HandLag8", "WideW", "Base", "Encoder", "VsHand8", "VsWide", "w_res"
+            );
+            println!("{}", "-".repeat(96));
+            for r in &report.tasks {
+                println!(
+                    "{:<24} {:>3} {:>10.4} {:>10.4} {:>10.4} {:>10.4} {:>7.3}x {:>6.3}x {:>6.2}",
+                    r.name,
+                    r.window,
+                    r.hand8_mse,
+                    r.wide_mse,
+                    r.base_mse,
+                    r.enc_mse,
+                    r.ratio_hand8(),
+                    r.ratio_wide(),
+                    r.w_res
+                );
+            }
+            println!("{}", "-".repeat(96));
+            println!(
+                "Encoder suite total: {:.2} ms | tasks={} wins_hand8={} wins_wide={} | graph_state={} B | companion={} B",
+                (report.elapsed_us as f64) / 1_000.0,
+                report.tasks.len(),
+                report.wins_hand8,
+                report.wins_wide,
+                core::mem::size_of::<Graph>(),
+                report.companion_bytes
             );
         }
         "plan" => {

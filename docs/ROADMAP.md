@@ -1,7 +1,7 @@
 # MorphCore Brain-Like Roadmap
 
 - **Date**: 2027-01-02
-- **Status**: M0 (P17) shipped (ADR-002); M1 (P18) shipped (ADR-003); M2 (P19) shipped (ADR-004); M3 (P20) shipped (ADR-005); M4–M6 (P21–P23) planned — see `docs/MEASUREMENTS.md` for all results
+- **Status**: M0 (P17) shipped (ADR-002); M1 (P18) shipped (ADR-003); M2 (P19) shipped (ADR-004); M3 (P20) shipped (ADR-005); M4 (P21) shipped (ADR-006); M5–M6 (P22–P23) planned — see `docs/MEASUREMENTS.md` for all results
 - **Goal**: move MorphCore from a compact online adaptive predictor to a brain-like learner —
   one that *represents* raw streams, *remembers* over long horizons and revisits, *retains*
   across tasks, and *acts* from reward — while staying **lightning fast**: L1-resident,
@@ -333,6 +333,17 @@ external.
 - **Rollback**: replay stays opt-in; any regression blocks promotion.
 
 ### M4 — P21: Learned perception encoder for raw streams
+- **Status**: SHIPPED 2027-01-02 (ADR-006). `src/encoder.rs`: `WindowEncoder` (9160 B; online
+  RLS projection over a `W`-lag z-scored window, `λ=0.995`, plus pooled mean/volatility/
+  slope/EWMA slots) + `EncoderGraph` (default graph learns the hedged residual on the slots);
+  `morphcore encoder` suite (5 raw-window tasks) and `stream --lags W --encoder window`.
+  Gate PASS: beats hand-lag 8 on `1-synth-nonlinear-lag` (0.590x), `2-synth-dense-ar16`
+  (0.952x), `3-sunspots-window16` (0.938x), `4-co2-window16` (0.909x), also beats wide-`W`
+  lags on the same four; loses `5-nile-window12` (1.167x, regime shift). Existing suites
+  bit-identical; `84` tests; encoder cost `236 ns/tick` (W=16); companion outside `Graph`
+  (`21,288 B` / `MCRP0010`). Findings: single 1-step RLS projection == 4-horizon bank at 1/4
+  cost; the graph residual Hedge collapses (`w_res 0.00-0.10`), so the learned projection
+  carries the win; no `--encoder patch` / `serve` op (wide raw encoder covers tabular wide).
 - **Gap**: representation is hand-fed (`D = 8`, or wide 32 via `--raw-dim`, or lags built
   externally by `stream --lags`); no encoder learns from raw windows.
 - **Plan**: add an opt-in encoder (`--encoder window|patch`) for `stream`/`serve` and a raw

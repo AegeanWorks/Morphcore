@@ -293,3 +293,73 @@
 - **Module changes**: new `src/continual.rs` (`pub mod continual;` in `src/lib.rs`);
   `src/main.rs` gains the `continual` command and help line; the AST codebase map was
   regenerated.
+
+### M4 — P21: Learned temporal-window encoder for raw streams (2027-01-02) — SHIPPED
+
+- **Task**: `morphcore-m4-window-encoder-v1`
+- **Mechanism (`src/encoder.rs`, opt-in companion outside `Graph`)**: `WindowEncoder`
+  (`9160 B`; `W in 2..=32`, default 16): Welford z-scoring of the raw univariate stream;
+  a learned RLS linear projection over the full `W`-lag z-scored window (`f[0]` bias,
+  `f[1..=W]` lag weights, init persistence `f[1] = 0.9`; `λ = 0.995`, `P₀ = I`, symmetric
+  lower-triangle update in `f64` with precomputed `1/λ`, weights clamped `±8`, `P` cap
+  `1000`; `O(W²)` per tick) trained against the next z-value; `D = 8` embedding slots =
+  `[learned forecast z, recent z, window mean, window mean |Δz| (volatility), window slope
+  (newer half − older half), EWMA fast 0.5, EWMA slow 0.1, EWMA momentum]`;
+  `base_prediction() = forecast_z * std + mu`. `EncoderGraph` wraps a default scalar
+  `Graph` + `WindowEncoder`: the graph consumes the slots and learns the residual
+  `y − base`; `y_hat = base + w_res * graph.step(slots, y − base)` where `w_res` is an
+  online Hedge between "no correction" and the graph residual expert on z-normalised
+  errors (`ENC_HEDGE_INIT 0.1`, `ETA 0.05`, warmup 100 ticks, clamp `[0, 0.98]`). Prototype
+  finding: a 4-filter multi-horizon RLS bank (horizons 1/2/4/8) gave the same accuracy as
+  the single 1-step projection at 4× the RLS cost (`~1.85 µs/tick` vs `~0.24 µs/tick`), so
+  only the single learned projection is used.
+- **Suite (`morphcore encoder`, `ENC_SUITE_SEED = 0x5EED_0001`, 20% burn-in, predict-then-update;
+  26.06 ms)**:
+
+| Task (W) | HandLag8 | WideW | Base | Encoder | VsHand8 | VsWide |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `1-synth-nonlinear-lag` (16) | 0.1091 | 0.0708 | 0.0644 | **0.0644** | 0.590x | 0.910x |
+| `2-synth-dense-ar16` (16) | 0.0115 | 0.0118 | 0.0109 | **0.0109** | 0.952x | 0.927x |
+| `3-sunspots-window16` (16) | 300.7696 | 324.4247 | 282.4333 | **281.9795** | 0.938x | 0.869x |
+| `4-co2-window16` (16) | 0.2104 | 0.2223 | 0.1912 | **0.1912** | 0.909x | 0.860x |
+| `5-nile-window12` (12) | 24038.9092 | 22356.1133 | 29049.6192 | 28052.5709 | 1.167x | 1.255x |
+
+  `wins_hand8 = 4/5`, `wins_wide = 4/5`. `HandLag8` = default `Graph` on 8 hand-built lag
+  features; `WideW` = `Graph::new_raw(seed, W)` on `W` hand-built lags; `Base` = learned
+  projection alone; `Encoder` = `EncoderGraph` (base + hedged graph residual; `w_res` ends
+  `0.00-0.10`). The synthetic nonlinear task is `y_t = 1.4 sin(0.9 y_{t-1} − 0.5 y_{t-4} +
+  0.45 y_{t-11} + 0.3 y_{t-15}) + N(0, 0.12)` (1500 steps; lags 11 and 15 are outside the
+  8-lag window); dense AR(16) uses 16 decay-weighted coefficients (sum |a| = 0.75) plus
+  `N(0, 0.1)`. Nile is a documented loss (the 1898 regime shift defeats a stationary RLS
+  projection with no reset). `stream --lags W --encoder window` on whole streams (including
+  warmup): `sunspots` `mse=273.83` vs `346.41` (`--lags 8`) and `479.24` (`--lags 16` wide);
+  `co2` `mse=0.88155` vs `45.18`/`45.64`.
+- **CLI**: `morphcore encoder` (new suite, table + summary); `stream --lags W --encoder window`
+  (first-column univariate series; rejects `--raw-dim`, `--head-dim > 1`, `--rls`,
+  `--recurrent`, `--log-target`, `--diff`, `--load`, `--save` with Why/Fix messages; `--lags`
+  is the window length 2..=32 and no longer auto-creates the wide encoder when `--encoder`
+  is present). No `serve` op and no `--encoder patch` mode (wide raw encoder covers tabular
+  wide inputs).
+- **Functional / regressions**: all existing suites (`bench`, `sealed`, `sealed --rls`,
+  `stress`, `stress --rls`, `realdata`, `heldout`, `telemetry`, `memory`, `fsm`, `plan`,
+  `world`, `train`) **bit-identical** to M3 (`mc-m3-final` vs `mc-m4-final`, zero diffs);
+  `Graph` `21,288 B` / `MCRP0010`, six exact-size tests untouched.
+- **Tests**: `84` pass (`81` + `enc_window_encoder_beats_hand_lag_on_synthetic_and_real`,
+  `enc_stream_encoder_matches_step_value_and_handles_missing`,
+  `enc_window_encoder_state_determinism_and_nan_guard`).
+- **Speed / state**: `WindowEncoder` (slots + base + observe, `W = 16`) = `236 ns/tick`
+  (best of 9) — the RLS update dominates; `W = 32` ≈ `1.0 µs/tick` (`O(W²)` covariance).
+  `EncoderGraph::step_value` on the 4000-value synthetic periodic stream: `1.1 µs/tick` on
+  non-mutation ticks, `~3.1 µs/tick` average including 160 graph mutation attempts
+  (`~51 µs` each — graph-side evolution on the residual stream). Disabled (`--encoder`
+  absent) = `0 ns` on the default path. Companion state `9160 B` (covariance sized for
+  `ENC_WINDOW_MAX = 32`); default graph unchanged.
+- **Gate verdict**: PASS — encoder beats the hand-lag 8 baseline on the synthetic nonlinear
+  lag series (`0.590x`) and on both real datasets (`sunspots 0.938x`, `co2 0.909x`), also on
+  dense AR(16) (`0.952x`); beats the wide-`W` encoder on the same four; existing suites
+  bit-identical; `84` tests pass. Limits recorded: the graph residual hedge collapses to
+  `~0`, so the learned projection carries the win (nonlinear residual capture by the graph
+  remains open); Nile loses due to the regime shift.
+- **Module changes**: new `src/encoder.rs` (`pub mod encoder;` in `src/lib.rs`);
+  `src/stream.rs` gains `run_stream_encoder`; `src/main.rs` gains the `encoder` command and
+  the `--encoder window` stream flag; the AST codebase map was regenerated.

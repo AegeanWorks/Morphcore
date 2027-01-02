@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `35`
+- **Total Rust Modules**: `36`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `76`
-- **Total Rust Public Functions**: `231`
-- **Total Rust Source Lines**: `16369`
+- **Total Rust Types**: `80`
+- **Total Rust Public Functions**: `253`
+- **Total Rust Source Lines**: `17261`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`35` module(s))
+- **Indexed**: python (`3` module(s)), rust (`36` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -107,6 +107,11 @@
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
 
+### `src/encoder.rs` (661 lines)
+> Opt-in learned temporal-window encoder for raw univariate streams (M4/P21).
+- **Types**: `WindowEncoder`, `EncoderGraph`, `EncoderTaskReport`, `EncoderSuiteReport`
+- **Functions**: `new`, `window`, `count`, `mean`, `std`, `forecast_z`, `base_prediction`, `slots`, `observe`, `state_bytes`, `new`, `with_graph`, `predict_next`, `step_value`, `state_bytes`, `ratio_hand8`, `ratio_wide`, `base_ratio_hand8`, `wins_hand8`, `wins_wide`, `run_encoder_suite`
+
 ### `src/evolver.rs` (1183 lines)
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
@@ -135,7 +140,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `scalar_readout_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (201 lines)
+### `src/lib.rs` (202 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -149,7 +154,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1440 lines)
+### `src/main.rs` (1573 lines)
 
 ### `src/memory.rs` (553 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -207,10 +212,10 @@
 > CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
 - **Functions**: `save_snapshot_atomic`, `load_snapshot`
 
-### `src/stream.rs` (450 lines)
+### `src/stream.rs` (547 lines)
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
 - **Types**: `MissingPolicy`, `StreamSummary`, `StreamOptions`
-- **Functions**: `run_stream`, `run_stream_with_policy`, `run_stream_with_options`
+- **Functions**: `run_stream_encoder`, `run_stream`, `run_stream_with_policy`, `run_stream_with_options`
 
 ### `src/stress.rs` (596 lines)
 > Generated unseen-task stress protocol (`morphcore stress`, P11 M0).

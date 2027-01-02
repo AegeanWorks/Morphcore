@@ -40,6 +40,10 @@ cargo run --release -- memory
 ```bash
 cargo run --release -- continual
 ```
+- **Run Raw-Window Encoder Suite (learned window projection vs hand lags, ~26 ms)**:
+```bash
+cargo run --release -- encoder
+```
 - **Interactive Chat (Offline Zero-GPU `<1 ms`, or Optional Local-LLM Voice Box)**:
 ```bash
 # Offline zero-GPU English REPL (bind names, teach, predict, why, explain, train)
@@ -87,12 +91,13 @@ cargo run --release -- inspect --load reasoning_brain.mcrp
 ```bash
 cargo run --release -- serve --recurrent --load reasoning_brain.mcrp --save reasoning_brain.mcrp
 ```
-- **Stream Any Numeric CSV / Univariate Time-Series (UTF-8 BOM safe; `--head-dim <1..=4>`, `--raw-dim <9..=32>` wide raw encoder, `--missing skip|hold|mean`, `--recurrent`, `--rls`, `--log-target`, `--diff` supported)**:
+- **Stream Any Numeric CSV / Univariate Time-Series (UTF-8 BOM safe; `--head-dim <1..=4>`, `--raw-dim <9..=32>` wide raw encoder, `--missing skip|hold|mean`, `--recurrent`, `--rls`, `--log-target`, `--diff`, `--encoder window` supported)**:
 ```bash
 cargo run --release -- stream --file data.csv --lags 4 --recurrent --save state.mcrp
 cargo run --release -- stream --file sensors.csv --head-dim 2 --missing hold --save multi.mcrp
 cargo run --release -- stream --file wide12.csv --raw-dim 12 --missing hold --save wide.mcrp
 cargo run --release -- stream --file levels.csv --lags 4 --diff --save levels.mcrp
+cargo run --release -- stream --file data/sunspots.csv --lags 16 --encoder window
 ```
 - **Thin Zero-Dependency Python Client (`morphcore_client.py`, stdlib only)**:
 ```bash
@@ -141,7 +146,7 @@ Linear baselines are scale-normalized (`StdNlmsBaseline` / `StdResetNlmsBaseline
 
 ### 📊 Real-World Prequential Datasets (`morphcore realdata`, 3 vendored public datasets / 4 tasks, ~6 ms)
 
-Protocol: every model predicts then updates online on every row, but MSE is scored only after a 20% burn-in (so cold-start scaler priors on unscaled targets do not dominate). All models share the same `OnlineScaler` Welford z-scoring as `Graph`. Baselines are zero-dependency: `std-nlms` (lr 0.25), `std-reset-nlms` (lr 0.35), `online-rls` (ridge RLS, λ=1, P₀=I, residual clipped ±8), `online-mlp` (8→16 tanh→1, SGD lr 0.02, residual clipped ±3), plus the trivial floor (online mean for `diabetes-8`; persistence `y_{t-1}` for lag tasks). `4-diabetes-10-wide` feeds all 10 raw diabetes columns through `Graph::new_raw` against matching wide zero-dep baselines (`WideStdNlmsBaseline` / `WideOnlineRlsBaseline`: same Welford z-scoring and hyperparameters on `raw_dim` columns). Data: see `ASSETS.md`.
+Protocol: every model predicts then updates online on every row; MSE scored after a 20% burn-in (cold-start scaler priors). All models share `OnlineScaler` Welford z-scoring. Zero-dependency baselines: `std-nlms` (lr 0.25), `std-reset-nlms` (lr 0.35), `online-rls` (λ=1, P₀=I, residual clipped ±8), `online-mlp` (8→16 tanh→1, SGD lr 0.02, clipped ±3), plus the floor (mean for `diabetes-8`; persistence for lag tasks). `4-diabetes-10-wide` feeds all 10 raw columns through `Graph::new_raw` against matching wide baselines (`WideStdNlmsBaseline`/`WideOnlineRlsBaseline`). Data: see `ASSETS.md`.
 
 | Task (rows / scored) | **MorphCore** | StdNLMS | StdReset | OnlineRLS | OnlineMLP | Floor | MC muts |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -170,7 +175,7 @@ Hard-coded `D = 8` input width was lifted for real schemas without touching any 
 
 ### 🎯 Mixed Ridge-RLS Readout (`P10`, opt-in scalar head, `21,288 B`)
 
-The real-data gap was traced to the online learner rather than input width; `Graph::new_rls(seed)` adds an opt-in mixed ridge-RLS readout (`f64`, λ = 0.99, P₀ = I, residual clipped ±8, adaptive outlier skip) over `D = 8` normalized inputs + 4 selected node activations + bias (`RLS_DIM = 13`, `+1,464 B`). When `rls_enabled` it replaces the scalar readout; when false (default) the scalar graph blends it via Hedge (`hedge_w`, P13). On a strong-surprise CUSUM trigger (`global_surprise > 3.0 × ema`) the readout re-opens (`P[i][i] += 0.5`, `w *= 0.2`; `RLS_REOPEN_RATIO/ADD/W_SCALE`). High-EMA non-CUSUM triggers propose structural mutations (`RLS_MUTATION_MARGIN = 0.50`); activation columns are the `RLS_K = 4` selected nodes with the lowest slow `err_ema` (stable node identity). `RLS_P_DIAG_MAX = 1000` rescales the covariance when its diagonal exceeds the cap, preventing long-stream divergence (2× CO2 stream `15903 → 1.34`; `co2-lag4-rls 0.1971 → 0.2071`).
+The real-data gap traced to the online learner rather than input width; `Graph::new_rls(seed)` adds an opt-in mixed ridge-RLS readout (`f64`, `λ = 0.99`, `P₀ = I`, residual clipped `±8`, adaptive outlier skip) over `D = 8` normalized inputs + 4 selected node activations + bias (`RLS_DIM = 13`, `+1,464 B`). When `rls_enabled` it replaces the scalar readout; otherwise the scalar graph blends it via Hedge (`hedge_w`, P13). On a strong-surprise CUSUM trigger (`global_surprise > 3.0 × ema`) the readout re-opens (`P[i][i] += 0.5`, `w *= 0.2`; `RLS_REOPEN_*`). High-EMA non-CUSUM triggers propose mutations (`RLS_MUTATION_MARGIN = 0.50`); activation columns are the `RLS_K = 4` selected nodes with the lowest slow `err_ema`. `RLS_P_DIAG_MAX = 1000` rescales the covariance when its diagonal exceeds the cap (2× CO2 stream `15903 → 1.34`; `co2-lag4-rls 0.1971 → 0.2071`).
 - **Exposed via:** `Graph::new_rls`, `stream --rls`, `stress --rls`, `realdata` tasks `5-diabetes-8-rls` / `6-co2-lag4-rls` / `7-sunspots-lag8-rls`, `inspect` (`rls_enabled`, text line), `explain_prediction` synthetic RLS contribution. Snapshot magic `MCRP0010`; `size_of::<Graph>() = 21,288 B` (`3,288 B` under the 24 KB L1 cap; `2 × Graph = 42,576 B`).
 - **Pre-flight probe (λ sweep, 8 inputs + 3 activations):** λ=1.0/0.995/0.99 gave `diabetes-8` `3515 / 3416 / 3429`, `co2-lag4` `0.259 / 0.210 / 0.209`, `sunspots-lag8` `436 / 391 / 367` — beating plain `online-rls` on all three at λ ≤ 0.995. The adaptive gate skips RLS updates when `|residual| > 3 × running |residual| EMA` (`rls_err_ema`, `+8 B`); on `bench` it matches or beats the plain graph on `4-nested-drift`/`7-stationary-spikes` (seed 0 spikes `2.313 → 2.142`) while slightly trailing some regime shifts.
 
@@ -217,6 +222,10 @@ After a Stage-1 hard reset, 32 ticks later the post-shift 16-sample train slice 
 ### 🔁 Continual Replay Consolidation (`M3/P20`, opt-in, `21,288 B`)
 
 `continual` streams linear tasks A→B→C on disjoint input pairs (300 ticks each). No replay: A/B degrade `1944×`/`432×`. Bounded replay (32-sample buffers, 1 replay per 10 ticks during B/C + 24-tick final consolidation window; 84/984 ticks = `8.5%`): A/B/C `0.13×`/`0.04×`/`0.25×` of single-task MSE (`<=1.25×` gate); `Graph` untouched; ADR-005.
+
+### 🎛️ Learned Window Encoder (`M4/P21`, opt-in, `21,288 B`)
+
+`morphcore encoder` pits hand-built lags against `EncoderGraph` = `WindowEncoder` (9160 B: online RLS projection over a `W`-lag z-scored window, `λ=0.995`, plus pooled mean/volatility/slope/EWMA slots) + default graph learning the hedged residual (`w_res`). Encoder beats hand-lag 8 on 4/5 tasks (`1-synth-nonlinear-lag 0.1091→0.0644`, `2-synth-dense-ar16 0.0115→0.0109`, `3-sunspots 300.77→281.98`, `4-co2 0.2104→0.1912`) and loses `5-nile-window12` (1.17x, regime shift); same 4 wins vs wide `W` lags. `stream --lags W --encoder window`; existing suites bit-identical; encoder `236 ns/tick` (W=16); ADR-006.
 
 ### 🧪 Generated Unseen-Task Stress Protocol (`P11 M0`, `morphcore stress`, ~24 ms)
 
@@ -333,11 +342,11 @@ The 5-basis set (`Linear, Abs, TanhLut, Product, Threshold`) could not represent
 
 ### 📏 Calibrated Uncertainty Intervals (`P11 M5`, `+8 B`, snapshot `MCRP0010`)
 
-The existing `uncertainty` scalar is an epistemic heuristic (`mean_err.sqrt() + immat + radial/centroid OOD`) and is over-conservative as an interval width. `Graph` now tracks an online quantile multiplier `unc_q: f32` (+ `unc_n: u32`, `+8 B`; `size_of::<Graph>() = 21,288 B`, `3,288 B` under the 24 KiB cap) updated per call by a Robbins-Monro rule on `|e_norm| <= unc_q * unc`: covered observations shrink it (`t = 0.8 - 1`), misses grow it (`t = 0.8`), annealing `lr = max(0.01, 1/(8 + n))`, clamped to `[0.1, 20]`. It observes the pre-update `forward` + residual in `learn_normalized` (default scalar and wide path), `update_multi` (RMS across heads), and pre-update for the RLS readout (`Predictor::update` / `update_raw`). Prediction and all MSE scores are untouched (calibration only reads `fwd`/residual).
+The `uncertainty` scalar is an epistemic heuristic (`mean_err.sqrt() + immat + radial/centroid OOD`), over-conservative as an interval width. `Graph` tracks an online quantile multiplier `unc_q: f32` (+ `unc_n: u32`, `+8 B`; `21,288 B`, `3,288 B` under the 24 KiB cap) updated per call by Robbins-Monro on `|e_norm| <= unc_q * unc`: coverage shrinks it (`t = 0.8 - 1`), misses grow it (`t = 0.8`), annealing `lr = max(0.01, 1/(8 + n))`, clamped `[0.1, 20]`. It observes the pre-update `forward` + residual in `learn_normalized`, `update_multi` (RMS across heads), and the RLS readout. Prediction and MSE scores are untouched (calibration only reads `fwd`/residual).
 - **API:** `Graph::observe_calibration(unc, abs_err_norm)`, `Graph::interval_half_width(unc) -> f32` (original target units: `unc_q · unc · std_y`), `Graph::predict_with_interval(x) -> (y_hat, half_width)` targeting `UNC_TARGET_COVERAGE = 0.8`. `serve` `predict` replies include `"half_width_80"`; `inspect` text prints `Uncertainty Calibration: q=… (target 80% interval coverage, n=…)` and JSON includes `"unc_q"`.
 - **Measured (`p11_m5_uncertainty_calibrates_to_target_coverage`):** on a 1500-sample noisy linear stream, raw uncalibrated widths (`q = 1`) over-cover while calibrated coverage in the late window (t ≥ 1100) is `0.800` against the `0.80` target; `unc_q` converges `1.0 → ~0.53`, shrinking mean half-width below `std_y`. RLS graphs calibrate on the same schedule (`unc_n` advances, `unc_q < 1`).
 - **All suites unchanged:** `bench`, `train`, `world`, `fsm`, `memory`, `plan`, `telemetry`, `realdata`, `stress` metric outputs are bit-identical to before P11 M5.
-- **Uncertainty-driven reset gate (`P11` gap C, `RESET_UNCERTAINTY_Z = 0.75`):** calibrated `unc_q` gates Stage-1 hard resets: a CUSUM trigger is cancelled (CUSUM cleared, cooldown 12) unless normalized `|err| >= 0.75 * unc_q * unc`. Result: sealed `wins 45 -> 46`, `mean_ratio 1.133 -> 1.126 [1.064..1.190]`, `sunspots 752.6 -> 656.3`, `memory 2-velocity 0.0199 -> 0.0073`; sensitivity 0.6 no change, 0.7-0.8 plateau, 1.0 regresses bench; test `p15_reset_calibrated_uncertainty_gate`. **`CUSUM_THRESHOLD 2.2 -> 2.4`** (shipped; 2.6+ regresses co2/airfoil): airfoil `18.51 -> 17.60`, `4-nested 0.7418 -> 0.7321`, `1-drift 0.7342 -> 0.7328`; all else equal. Rejected: Stage-2 z-gate, `K_SELECT 1/2/4/5` (3 best), Autostep outlier-skip, residual clamp `RCL`, VFF-RLS/RLS-error detector (`stress 25 -> 22`), lam=1.0, RLS-as-default (memory collapses), `MUTATION_COOLDOWN 16/18/20`.
+- **Uncertainty-driven reset gate (`P11` gap C, `RESET_UNCERTAINTY_Z = 0.75`):** calibrated `unc_q` gates Stage-1 hard resets: a CUSUM trigger is cancelled unless normalized `|err| >= 0.75 * unc_q * unc`. Result: sealed `wins 45 -> 46`, `mean_ratio 1.133 -> 1.126 [1.064..1.190]`, `sunspots 752.6 -> 656.3`, `memory 2-velocity 0.0199 -> 0.0073`; sensitivity 0.6 no change, 0.7-0.8 plateau, 1.0 regresses bench. **`CUSUM_THRESHOLD 2.2 -> 2.4`** (2.6+ regresses co2/airfoil): airfoil `18.51 -> 17.60`, `4-nested 0.7418 -> 0.7321`; all else equal. Rejected: Stage-2 z-gate, `K_SELECT 1/2/4/5` (3 best), Autostep outlier-skip, residual clamp `RCL`, VFF-RLS/RLS-error detector (`stress 25 -> 22`), lam=1.0, RLS-as-default, `MUTATION_COOLDOWN 16/18/20`.
 **P12 rejected sweeps:** `CUSUM_SLACK 0.60`, promotion `clipped_err2>0.50`, `ema>=0.50`, ratio `2.8`, `SHADOW_WINDOW 12/20/24`, `MUTATION_WARMUP_TICKS 0/2/3`, `MIN_RING_FOR_MUTATION 24/28/36/40` each regress a suite; Hedge of default+RLS predictions needs 2x state — not adopted.
 **P14 rejected probes (RLS reopen after Stage-1 reset):** full reopen (`P += 0.5`, `w *= 0.2`) sealed `0.879 -> 0.868` (`wd 1.160`, airfoil `16.91`); P-only `0.872` (`wd 1.132`, airfoil `16.80`); 1-/3-tick blended-error-confirmed reopen `0.871/0.868` (`wd 1.129`); zeroing RLS activation columns on reset `0.882` (`co2 0.211`, `sunspots 358`). All fail the sealed+zero-regression gate; reverted.
 

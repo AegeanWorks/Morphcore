@@ -4464,3 +4464,145 @@ fn m3_replay_buffer_is_bounded_evenly_spaced_and_cyclic() {
     assert!(empty.is_empty());
     assert!(empty.next_sample().is_none());
 }
+
+#[test]
+fn enc_window_encoder_beats_hand_lag_on_synthetic_and_real() {
+    use morphcore::encoder::{run_encoder_suite, ENC_SUITE_SEED};
+    let r = run_encoder_suite(ENC_SUITE_SEED);
+    assert_eq!(r.tasks.len(), 5);
+    let by = |name: &str| r.tasks.iter().find(|t| t.name == name).expect("task present");
+    // 1. Synthetic nonlinear lag series (sin of a 16-lag linear combination): the learned
+    //    projection must beat the hand-lag 8 baseline by a wide margin.
+    let nl = by("1-synth-nonlinear-lag");
+    assert!(
+        nl.ratio_hand8() < 0.75 && nl.ratio_wide() < 1.0,
+        "synth nonlinear: ratio_hand8={:.3} ratio_wide={:.3}",
+        nl.ratio_hand8(),
+        nl.ratio_wide()
+    );
+    assert!(nl.enc_mse <= 0.20, "synth nonlinear enc_mse {:.4} > 0.20", nl.enc_mse);
+    // 2. Dense AR(16) series: truncating to 8 lags costs accuracy.
+    let ar = by("2-synth-dense-ar16");
+    assert!(
+        ar.ratio_hand8() < 1.0 && ar.ratio_wide() < 1.0,
+        "dense ar16: ratio_hand8={:.3} ratio_wide={:.3}",
+        ar.ratio_hand8(),
+        ar.ratio_wide()
+    );
+    // 3. Real datasets (sunspots, CO2): the encoder must beat the hand-lag 8 baseline.
+    let sun = by("3-sunspots-window16");
+    assert!(
+        sun.ratio_hand8() < 0.98 && sun.ratio_wide() < 1.0,
+        "sunspots: ratio_hand8={:.3} ratio_wide={:.3}",
+        sun.ratio_hand8(),
+        sun.ratio_wide()
+    );
+    let co2 = by("4-co2-window16");
+    assert!(
+        co2.ratio_hand8() < 0.95 && co2.ratio_wide() < 1.0,
+        "co2: ratio_hand8={:.3} ratio_wide={:.3}",
+        co2.ratio_hand8(),
+        co2.ratio_wide()
+    );
+    // Gate: wins on at least 2 tasks (synthetic nonlinear + real datasets; Nile's single
+    // regime shift is allowed to lose).
+    assert!(r.wins_hand8 >= 3, "wins_hand8={} < 3", r.wins_hand8);
+    assert!(r.wins_wide >= 3, "wins_wide={} < 3", r.wins_wide);
+    for t in &r.tasks {
+        assert!(t.enc_mse.is_finite() && t.hand8_mse.is_finite() && t.base_mse.is_finite());
+        assert!(t.rows > 0);
+        assert!(t.w_res >= 0.0 && t.w_res <= 0.98);
+    }
+}
+
+#[test]
+fn enc_stream_encoder_matches_step_value_and_handles_missing() {
+    use morphcore::encoder::EncoderGraph;
+    use morphcore::stream::{run_stream_encoder, MissingPolicy};
+    let series: Vec<f32> = (0..60)
+        .map(|i| 1.5 * (i as f32 * 0.21).sin() + 0.4 * (i as f32 * 0.67).cos())
+        .collect();
+    // Manual reference: first value initialises the encoder (not scored).
+    let mut eg = EncoderGraph::new(7, 8);
+    let _ = eg.step_value(series[0]);
+    let mut se = 0.0f64;
+    for &v in &series[1..] {
+        let yh = eg.step_value(v);
+        se += ((v - yh) as f64).powi(2);
+    }
+    let want_mse = se / (series.len() - 1) as f64;
+
+    let csv: String = series.iter().map(|v| format!("{v}\n")).collect();
+    let mut eg2 = EncoderGraph::new(7, 8);
+    let s = run_stream_encoder(&mut eg2, std::io::Cursor::new(csv.as_bytes()), MissingPolicy::Skip)
+        .expect("stream ok");
+    assert_eq!(s.rows, (series.len() - 1) as u64);
+    assert_eq!(s.skipped_bad, 0);
+    assert_eq!(s.missing_imputed, 0);
+    assert_eq!(s.mean_mse.to_bits(), want_mse.to_bits(), "stream MSE must match step_value loop");
+    assert_eq!(s.final_nodes, eg.graph.node_count);
+    assert_eq!(eg2.w_res.to_bits(), eg.w_res.to_bits());
+
+    // Missing-token policies: "NA" skipped under Skip, imputed under Hold/Mean.
+    let mut lines: Vec<String> = series.iter().map(|v| format!("{v}\n")).collect();
+    lines.insert(10, "NA\n".to_string());
+    lines.insert(20, "\n".to_string());
+    lines.insert(5, "# comment\n".to_string());
+    let text = lines.concat();
+    let mut eg3 = EncoderGraph::new(7, 8);
+    let skip = run_stream_encoder(&mut eg3, std::io::Cursor::new(text.as_bytes()), MissingPolicy::Skip)
+        .expect("skip ok");
+    // The "NA" token is skipped; the blank line and the "# comment" line are ignored.
+    assert_eq!(skip.skipped_bad, 1);
+    assert_eq!(skip.missing_imputed, 0);
+    assert_eq!(skip.rows, (series.len() - 1) as u64);
+    let mut eg4 = EncoderGraph::new(7, 8);
+    let hold = run_stream_encoder(&mut eg4, std::io::Cursor::new(text.as_bytes()), MissingPolicy::Hold)
+        .expect("hold ok");
+    assert_eq!(hold.skipped_bad, 0);
+    assert_eq!(hold.missing_imputed, 1);
+    assert_eq!(hold.rows, (series.len() - 1 + 1) as u64);
+    assert!(hold.mean_mse.is_finite());
+    let mut eg5 = EncoderGraph::new(7, 8);
+    let mean = run_stream_encoder(&mut eg5, std::io::Cursor::new(text.as_bytes()), MissingPolicy::Mean)
+        .expect("mean ok");
+    assert_eq!(mean.missing_imputed, 1);
+    assert!(mean.mean_mse.is_finite());
+}
+
+#[test]
+fn enc_window_encoder_state_determinism_and_nan_guard() {
+    use morphcore::encoder::{EncoderGraph, WindowEncoder, ENC_HEDGE_MAX, ENC_WINDOW_MAX, ENC_WINDOW_MIN};
+    let w0 = WindowEncoder::new(0);
+    assert_eq!(w0.window(), ENC_WINDOW_MIN);
+    let wbig = WindowEncoder::new(999);
+    assert_eq!(wbig.window(), ENC_WINDOW_MAX);
+    let w16 = WindowEncoder::new(16);
+    assert!(w16.state_bytes() <= 16_384, "companion {} B too large", w16.state_bytes());
+    assert_eq!(w16.state_bytes(), core::mem::size_of::<WindowEncoder>());
+
+    // Deterministic: two identically-seeded wrappers give bit-identical predictions.
+    let vals: Vec<f32> = (0..300).map(|i| (i as f32 * 0.13).sin() * 2.0).collect();
+    let mut a = EncoderGraph::new(9, 8);
+    let mut b = EncoderGraph::new(9, 8);
+    for (i, &v) in vals.iter().enumerate() {
+        let pa = a.step_value(v);
+        let pb = b.step_value(v);
+        assert_eq!(pa.to_bits(), pb.to_bits(), "non-deterministic at {i}");
+        assert!(pa.is_finite());
+        let slots = a.enc.slots();
+        assert_eq!(slots.len(), D);
+        assert!(slots.iter().all(|s| s.is_finite()));
+    }
+    assert!(a.w_res >= 0.0 && a.w_res <= ENC_HEDGE_MAX);
+
+    // NaN y: prediction stays finite, the encoder does not count it, and the graph does
+    // not learn from it.
+    let before = a.enc.count();
+    let nodes_before = a.graph.node_count;
+    let pred = a.step_value(f32::NAN);
+    assert!(pred.is_finite(), "NaN y produced non-finite prediction");
+    assert_eq!(a.enc.count(), before, "encoder must not observe NaN");
+    assert_eq!(a.graph.node_count, nodes_before);
+    let _ = a.predict_next();
+}

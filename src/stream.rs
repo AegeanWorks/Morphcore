@@ -5,6 +5,7 @@
 use std::io::BufRead;
 use std::time::Instant;
 
+use crate::encoder::EncoderGraph;
 use crate::graph::Graph;
 use crate::{Predictor, D, MAX_HEADS, MAX_RAW_IN};
 
@@ -128,6 +129,102 @@ fn parse_row_into(line: &str, buf: &mut [f32; MAX_RAW_IN + MAX_HEADS]) -> usize 
         }
     }
     count
+}
+
+/// Stream a univariate numeric source through the opt-in learned window encoder
+/// (`--encoder window`, `--lags W` = temporal window length). Each non-comment line's
+/// first column is the next raw series value; missing tokens follow `policy`
+/// (`Skip`/`Hold`/`Mean`). The first value initialises the encoder window and is not
+/// scored; every later value is predicted from the previous window, then learned.
+pub fn run_stream_encoder<R: BufRead>(
+    enc_graph: &mut EncoderGraph,
+    reader: R,
+    policy: MissingPolicy,
+) -> std::io::Result<StreamSummary> {
+    let t0 = Instant::now();
+    let mut rows = 0u64;
+    let mut skipped_bad = 0u64;
+    let mut missing_imputed = 0u64;
+    let mut se_sum = 0.0f64;
+    let mut last_valid: Option<f32> = None;
+    let mut valid_n = 0u64;
+    let mut valid_sum = 0.0f64;
+    let mut first_done = false;
+    let mut parsed = [0.0f32; MAX_RAW_IN + MAX_HEADS];
+    let mut line = String::new();
+    let mut br = reader;
+    loop {
+        line.clear();
+        let n = br.read_line(&mut line)?;
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        let trimmed = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed).trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let got = parse_row_into(trimmed, &mut parsed);
+        if got < 1 {
+            skipped_bad += 1;
+            continue;
+        }
+        let mut y = parsed[0];
+        if !y.is_finite() {
+            match policy {
+                MissingPolicy::Skip => {
+                    skipped_bad += 1;
+                    continue;
+                }
+                MissingPolicy::Hold => {
+                    y = last_valid.unwrap_or_else(|| {
+                        if enc_graph.enc.count() > 0 {
+                            enc_graph.enc.mean()
+                        } else {
+                            0.0
+                        }
+                    });
+                    missing_imputed += 1;
+                }
+                MissingPolicy::Mean => {
+                    y = if valid_n > 0 {
+                        (valid_sum / (valid_n as f64)) as f32
+                    } else if enc_graph.enc.count() > 0 {
+                        enc_graph.enc.mean()
+                    } else {
+                        0.0
+                    };
+                    missing_imputed += 1;
+                }
+            }
+        } else {
+            last_valid = Some(y);
+            valid_sum += y as f64;
+            valid_n += 1;
+        }
+        let y_hat = enc_graph.step_value(y);
+        if first_done {
+            se_sum += sq_err(y, y_hat);
+            rows += 1;
+        } else {
+            first_done = true;
+        }
+    }
+    let mean_mse = if rows > 0 {
+        se_sum / (rows as f64)
+    } else {
+        0.0
+    };
+    Ok(StreamSummary {
+        rows,
+        skipped_bad,
+        missing_imputed,
+        mean_mse,
+        final_nodes: enc_graph.graph.node_count,
+        committed_mutations: enc_graph.graph.committed_mutations,
+        skill_count: enc_graph.graph.skill_count,
+        elapsed_us: t0.elapsed().as_micros() as u64,
+    })
 }
 
 /// Stream a tabular numeric source online into `graph` with O(1) memory.

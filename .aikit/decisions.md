@@ -4,13 +4,13 @@
 
 ## ADR Index (generated)
 
-5 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+6 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **other** (3): 1, 2, 3
 - **projects** (1): 4
-- **ui** (1): 5
+- **ui** (2): 5, 6
 
 <!-- adr-index:end -->
 
@@ -272,3 +272,68 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
   `90`-tick final window only, A/B/C are `0.29x/1.01x/0.78x` at a `9.1%` budget). Perf:
   suite median `~4.5-6 ms`; replay pass `+84` ticks over the no-replay pass (`+9.3%`
   ticks, `~3%` of the three-pass suite wall time); disabled = `0 ns` on the default path.
+
+### ADR-006: Add the opt-in learned temporal-window encoder and raw-window suite (M4/P21)
+- **Date**: 2027-01-02
+- **Status**: Accepted
+- **Context**: Representation was fully hand-fed: `D = 8` fixed inputs, `stream --lags K`
+  builds lag windows externally, and the wide raw encoder (`Graph::new_raw`) only selects
+  the top-8 raw columns/lags by `|corr(raw_i, y)|` at 24 observations. On a raw univariate
+  series, an 8-lag window misses longer-range structure (e.g. lags 11/15 in a nonlinear
+  series, the annual lag in CO2), and the default graph cannot form `sin(a·w)` for a linear
+  combination `a·w` of lags (Sine/Tanh/Abs nodes take a single input). Prototyping showed a
+  learned linear projection of the full `W`-lag window (online RLS, `f64`, `λ = 0.995`) gives
+  a base forecast that already beats the 8-lag default graph and the wide-`W` encoder on raw
+  window tasks; a 4-filter multi-horizon RLS bank gave no extra gain for 4× the cost, so one
+  learned projection is used and the remaining slots are pooled window descriptors.
+- **Decision**: add `src/encoder.rs` (opt-in companion outside `Graph`; default graph,
+  `21,288 B` state and `MCRP0010` snapshot untouched) with:
+  - `WindowEncoder` (`9160 B`, `W in 2..=32`, default 16): Welford z-scoring of the raw
+    stream; learned projection `f` (`[bias, a_0..a_{W-1}]`, init persistence `f[1] = 0.9`,
+    weights clamped `±8`, symmetric lower-triangle RLS covariance update in `f64`,
+    `1/λ` precomputed, `P` cap `1000`, `O(W²)` per tick) trained against the next z-value;
+    `D = 8` slots = `[learned forecast z, recent z, window mean, window mean |Δz|
+    (volatility), window slope (newer half − older half), EWMA fast (0.5), EWMA slow (0.1),
+    EWMA momentum (fast − slow)]`; `base_prediction() = forecast_z * std + mu`.
+  - `EncoderGraph`: wraps a default scalar `Graph` + `WindowEncoder`; the graph consumes the
+    8 slots and learns the residual `y − base`; the prediction is
+    `y_hat = base + w_res * graph.step(slots, y − base)` where `w_res` is an online Hedge
+    weight between "no correction" (error 0) and the graph residual expert on z-normalised
+    errors (`ENC_HEDGE_INIT = 0.1`, `ENC_HEDGE_ETA = 0.05`, `ENC_HEDGE_WARMUP = 100` ticks,
+    clamp `[0, 0.98]`). `step_value(y)` returns the pre-observation prediction; `predict_next()`
+    peeks; NaN `y` leaves the encoder and graph unlearned and returns a finite prediction.
+  - CLI: `morphcore encoder` raw-window suite (5 tasks) and `stream --lags W --encoder window`
+    (univariate first-column stream; rejects `--raw-dim`, `--head-dim > 1`, `--rls`,
+    `--recurrent`, `--log-target`, `--diff`, `--load`, `--save` with Why/Fix errors; `--lags`
+    is the window length `2..=32`; missing policy applies). No `serve` op was added and no
+    `--encoder patch` mode (the wide raw encoder covers tabular wide inputs).
+  - Suite tasks (seed `0x5EED_0001`, 20% burn-in, predict-then-update): `1-synth-nonlinear-lag`
+    (`y_t = 1.4 sin(0.9 y_{t-1} − 0.5 y_{t-4} + 0.45 y_{t-11} + 0.3 y_{t-15}) + N(0, 0.12)`,
+    1500 steps, `W = 16`), `2-synth-dense-ar16` (16 decay-weighted lags, `N(0, 0.1)`, `W = 16`),
+    `3-sunspots-window16`, `4-co2-window16` (vendored `data/`), `5-nile-window12` (volume
+    column). Baselines: default graph on 8 hand lags (`HandLag8`) and `Graph::new_raw(seed, W)`
+    on `W` hand lags (`WideW`).
+- **Consequences**: Gate PASS. Suite (`morphcore encoder`, 26.06 ms): `1-synth-nonlinear-lag`
+  `HandLag8 0.1091`, `WideW 0.0708`, `Base 0.0644`, `Encoder 0.0644` (`0.590x`/`0.910x`);
+  `2-synth-dense-ar16` `0.0115 / 0.0118 / 0.0109 / 0.0109` (`0.952x`/`0.927x`);
+  `3-sunspots-window16` `300.77 / 324.42 / 282.43 / 281.98` (`0.938x`/`0.869x`);
+  `4-co2-window16` `0.2104 / 0.2223 / 0.1912 / 0.1912` (`0.909x`/`0.860x`);
+  `5-nile-window12` `24038.9 / 22356.1 / 29049.6 / 28052.6` (`1.167x`/`1.255x`, loss — the
+  1898 regime shift is not handled by a stationary RLS projection). `wins_hand8 = 4`,
+  `wins_wide = 4` of 5; the gate ("synthetic nonlinear lag series and one real dataset")
+  clears on all four wins. `stream --file data/sunspots.csv --lags 16 --encoder window` gives
+  whole-stream `mse=273.83` vs `346.41` (`--lags 8`) and `479.24` (`--lags 16` wide) and
+  `--file data/co2.csv --lags 16 --encoder window` `mse=0.88155` vs `45.18`/`45.64`
+  (including warmup). All existing suites are bit-identical to M3 (`compare` shows zero
+  diffs); `84` tests pass (3 new: `enc_window_encoder_beats_hand_lag_on_synthetic_and_real`,
+  `enc_stream_encoder_matches_step_value_and_handles_missing`,
+  `enc_window_encoder_state_determinism_and_nan_guard`). `Graph` `21,288 B` / `MCRP0010`.
+  Perf: `WindowEncoder` (slots + base + observe, `W = 16`) = `236 ns/tick` (best of 9) — within
+  the `≤ 1.2x default bench ns/sample` projection budget (~`0.15x` of the `1.55 µs` M0 `bench`
+  aggregate); `W = 32` RLS costs ~`1.0 µs/tick` (`O(W²)`). Full `EncoderGraph::step_value` on
+  the synthetic periodic stream averages `~3.1 µs/tick` (`1.1 µs` on non-mutation ticks plus
+  `160` graph mutation attempts at `~51 µs` each — graph-side evolution on the residual stream,
+  not encoder cost). Limits recorded: the graph residual Hedge collapses near base (`w_res`
+  `0.00-0.10`), so the learned projection carries the win and graph nonlinear residual capture
+  remains open; the wide-`W` baseline is closest on `1-synth-nonlinear-lag` (`0.910x`),
+  and the dense-AR and real-dataset gains are 5-14%.
