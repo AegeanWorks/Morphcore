@@ -174,3 +174,60 @@
   use the caller's centroid instead of the motif's stored centroid (it had used
   `motif.centroid`); that alone changed airfoil `16.2772 -> 16.8728`. Restoring
   `&motif.centroid` brought airfoil back to `16.2772`; kept as a regression note.
+
+### M2 — P19: Long-horizon delayed cue + opt-in associative memory (2027-01-02) — SHIPPED
+
+- **Task**: `morphcore-m2-assoc-memory-v1`
+- **Step 1 (benchmark first)**: added `5-delayed-cue-recall-8` to `src/pomdp.rs` (8-step
+  episode: cue at step 0, 6 distractor ticks, query at step 7; target `cue * query_val`;
+  220 episodes, scored on query ticks for `ep >= 120`) and extended the suite to 5 tasks.
+  Baseline (before any model change): recurrent `1.2433` (`muts=0`; sparse error never
+  triggers evolution, so no latent-reading node ever spawns), stateless `1.7949`, linear
+  `1.0506`. Added `Recurrent`/`Stateless`/`Linear` columns stay honest; the new `Assoc`
+  column reports the opt-in wrapper (`PomdpTaskReport.assoc_mse`).
+- **Step 2 (mechanism)**: new `src/assoc.rs` (opt-in; default `Graph` untouched):
+  `AssocMemory` (608 B): episode fast-weight association matrix `S = sum_s x_s x_s^T`
+  (keys/queries are `x`; quadratic inner-product similarity retrieval `r = x^T S v`), value
+  readout vector `v` learned online by normalized LMS on the associative residual
+  (`lr 0.05`, gradient `S x`, denom `1 + ||S x||^2`, clamp ±8), Hedge blend `w` between
+  graph and associative readout (`eta 0.2`, init `0.5`, clamp `[0, 0.98]`), written every
+  tick with importance `||x||^2` (`S <- decay*S + x x^T`, `decay 1.0`), cleared at episode
+  boundaries. `AssocGraph` wraps a recurrent `Graph` + `AssocMemory` and implements
+  `Predictor` (`step`, `predict`/`update` bit-identical; `reset_episode_state()` resets both).
+  Rationale vs the roadmap's slot-store sketch: by inspection a fixed-similarity key-value
+  slot store cannot bind the cue tick key `[cue,1,0..]` to the query key `[qv,0,1..]`
+  (zero overlap); the learned-value fast-weight form is the minimal associative mechanism
+  that can compute `r = qv * cue` (the value vector learns to select the cue indicator
+  feature while the query's own `qv` enters through `x_t . x_s`).
+- **Prototype checks** (temporary `examples/assoc_proto.rs`, deleted): before the Hedge
+  blend, assoc-only QueryMSE `0.0860` but combined `0.2938` (the recurrent graph's own
+  noisy queries dragged the sum); with the Hedge blend `w -> 0.98` and combined `0.1029-0.1077`.
+  Seven seeds (`0x5EED_909D+4` plus `+1,+7,+10,+42,+100,+1234`): `0.1032-0.1120`, ratio to
+  linear `9.2-10.2x`.
+- **Functional**: all suites compared against the M1 baseline; **only `memory` changed**
+  (new column + new task row). Existing task values bit-identical: XOR `0.0017`, velocity
+  `0.0073`, cue `0.0936`, flip `0.0039` (stateless/linear unchanged too). New task:
+  Recurrent `1.2433`, Stateless `1.7949`, Linear `1.0506`, **Assoc `0.1077`** (≤ 0.20 gate;
+  `9.8x` below linear; `16.7x` below stateless). `bench`, `sealed`, `sealed --rls`,
+  `stress`, `stress --rls`, `realdata`, `heldout`, `telemetry`, `fsm`, `plan`, `world`,
+  `train` are bit-identical to M1 (default graph unchanged).
+- **Tests**: `79` pass (`77` + `m2_assoc_memory_state_budget_and_step_parity` +
+  `m2_long_gap_delayed_cue_assoc_wins_across_seeds`); the POMDP suite test
+  (`m4_pomdp_memory_suite_beats_stateless_on_all_5_tasks_under_40ms`) now expects 5 reports:
+  tasks 1-4 keep the strict `< 0.65 linear && < 0.70 stateless` check; task 5 asserts
+  `assoc <= 0.20` and `assoc * 4 <= linear/stateless` (long-gap wins across 4 seeds). The
+  suite timing gate moved 25 → 40 ms because the workload grew from 4 to 5 tasks plus the
+  assoc evaluation (recorded in ADR-004 per PRINCIPLE-014 R2).
+- **Speed / state**: `AssocMemory` `608 B` (≤ 2 KB budget); `AssocMemory::read` `19.5 ns/sample`
+  (O(D²)=64 mul-adds); `AssocGraph::step` median `910 ns/sample` vs recurrent `837 ns` on the
+  memory stream (`+73 ns`, `1.09x`, budget `<= 0.5 µs/sample`); disabled = `0 ns` (all other
+  suites bit-identical). `memory` suite wall median (15 alternating reps vs M1 binary):
+  `10.60 ms` (4 tasks) → `14.82 ms` (5 tasks + assoc evaluation).
+  `Graph` stays `21,288 B` / `MCRP0010`; `AssocMemory` is not snapshotted.
+- **Gate verdict**: PASS — `5-delayed-cue-recall-8` QueryMSE `0.1077 <= 0.20` and `9.8x` below
+  linear (`>=4x`); long-gap wins on 4/4 seeds; existing `memory` rows and all other suites
+  unchanged; default `Graph` `21,288 B` / `MCRP0010`; `79` tests pass.
+- **Module changes**: new `src/assoc.rs` (`pub mod assoc;` in `src/lib.rs`); `src/pomdp.rs`
+  gains `PomdpTaskReport.assoc_mse` and `run_delayed_cue_recall_8` and runs 5 tasks;
+  `src/main.rs` prints the 8-column memory table (`Assoc` column); the AST codebase map was
+  regenerated.

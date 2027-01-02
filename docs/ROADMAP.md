@@ -1,7 +1,7 @@
 # MorphCore Brain-Like Roadmap
 
 - **Date**: 2027-01-02
-- **Status**: M0 (P17) shipped 2027-01-02 (ADR-002, `docs/MEASUREMENTS.md`); M1 (P18) shipped 2027-01-02 (ADR-003); M2–M6 (P19–P23) planned
+- **Status**: M0 (P17) shipped (ADR-002); M1 (P18) shipped (ADR-003); M2 (P19) shipped (ADR-004); M3–M6 (P20–P23) planned — see `docs/MEASUREMENTS.md` for all results
 - **Goal**: move MorphCore from a compact online adaptive predictor to a brain-like learner —
   one that *represents* raw streams, *remembers* over long horizons and revisits, *retains*
   across tasks, and *acts* from reward — while staying **lightning fast**: L1-resident,
@@ -264,6 +264,15 @@ external.
   4 latent dims, the 64-sample ring is only a mutation/held-out buffer, and there is no
   key-value retrieval over stored state. The existing P15 recurrent QueryMSE at 3 steps is
   `0.0936` (linear `1.0870`, stateless `1.7543`).
+- **Status**: SHIPPED 2027-01-02 (ADR-004). `5-delayed-cue-recall-8` added first: baseline
+  recurrent `1.2433` (0 mutations), stateless `1.7949`, linear `1.0506`. Opt-in `AssocGraph`
+  (`src/assoc.rs`: episode fast-weight `S = Σ x_s x_s^T`, learned value vector `v` by
+  normalized LMS, Hedge blend graph↔assoc; 608 B) gives Assoc QueryMSE `0.1077` (≤ 0.20,
+  `9.8x` below linear; 7 seeds `0.103-0.112`); existing tasks 1-4 and every other suite
+  bit-identical; `79` tests; enabled cost `+73 ns/sample` (`1.09x`), disabled `0 ns`.
+  Design deviation from the sketch below: unlearned key-value cosine similarity cannot bind
+  the cue tick key to the query tick key (zero overlap), so the value projection is learned
+  and the matrix is a fast-weight accumulator with episode reset rather than a K-slot store.
 - **Plan**:
   1. Extend `pomdp.rs` with a `5-delayed-cue-recall-8` task (and optional 16) **before**
      changing the model, and record the recurrent/stateless/linear baseline in

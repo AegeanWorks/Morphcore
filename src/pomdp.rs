@@ -5,6 +5,7 @@
 
 use std::time::Instant;
 
+use crate::assoc::AssocGraph;
 use crate::baselines::FixedNlmsBaseline;
 use crate::graph::Graph;
 use crate::prng::SplitMix64;
@@ -17,6 +18,9 @@ pub struct PomdpTaskReport {
     pub recurrent_mse: f64,
     pub stateless_mc_mse: f64,
     pub linear_mse: f64,
+    /// Opt-in recurrent graph + [`AssocGraph`] associative memory (evaluated on
+    /// `5-delayed-cue-recall-8`; `None` on the other tasks).
+    pub assoc_mse: Option<f64>,
     pub mutations: u32,
     pub elapsed_us: u64,
 }
@@ -55,6 +59,7 @@ pub fn run_zero_echo_temporal_xor(seed: u64) -> PomdpTaskReport {
         recurrent_mse: r_se / (n as f64),
         stateless_mc_mse: s_se / (n as f64),
         linear_mse: l_se / (n as f64),
+        assoc_mse: None,
         mutations: rec.committed_mutations,
         elapsed_us: t0.elapsed().as_micros() as u64,
     }
@@ -99,6 +104,7 @@ pub fn run_velocity_hidden_physics(seed: u64) -> PomdpTaskReport {
         recurrent_mse: r_se / (n as f64),
         stateless_mc_mse: s_se / (n as f64),
         linear_mse: l_se / (n as f64),
+        assoc_mse: None,
         mutations: rec.committed_mutations,
         elapsed_us: t0.elapsed().as_micros() as u64,
     }
@@ -154,6 +160,69 @@ pub fn run_delayed_cue_recall(seed: u64) -> PomdpTaskReport {
         recurrent_mse: r_se / (n.max(1) as f64),
         stateless_mc_mse: s_se / (n.max(1) as f64),
         linear_mse: l_se / (n.max(1) as f64),
+        assoc_mse: None,
+        mutations: rec.committed_mutations,
+        elapsed_us: t0.elapsed().as_micros() as u64,
+    }
+}
+
+/// 5. Delayed-Cue Recall (long gap): cue shown at step 0 of an 8-step episode,
+///    6 distractor steps (`1..=6`), query at step 7 with `y = cue * query_val`;
+///    scored on query ticks. Same signal structure as task 3 with twice the gap
+///    (cue-to-query distance 7 vs 3).
+pub fn run_delayed_cue_recall_8(seed: u64) -> PomdpTaskReport {
+    let t0 = Instant::now();
+    let mut rec = Graph::new_recurrent(seed);
+    let mut assoc = AssocGraph::new(seed);
+    let mut stat = Graph::new(seed);
+    let mut lin = FixedNlmsBaseline::default();
+    let mut rng = SplitMix64::new(seed ^ 0x5050_0005);
+
+    let (mut r_se, mut a_se, mut s_se, mut l_se, mut n) =
+        (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0u64);
+    for ep in 0..220 {
+        rec.reset_episode_state();
+        assoc.reset_episode_state();
+        let cue = if rng.next_f32_signed() >= 0.0 { 1.0 } else { -1.0 };
+        for step in 0..8 {
+            let (x, y, is_query) = match step {
+                0 => ([cue, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.0, false),
+                1..=6 => (
+                    [rng.next_f32_signed() * 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                    0.0,
+                    false,
+                ),
+                _ => {
+                    let qv = if rng.next_f32_signed() >= 0.0 { 1.0 } else { -1.0 };
+                    ([qv, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], cue * qv, true)
+                }
+            };
+            // Feed the full unbroken chronological episode through `step` so `ring`
+            // preserves cue -> distractors -> query continuity for recurrent evolution.
+            let pr = rec.step(&x, y);
+            let pa = assoc.step(&x, y);
+            let ps = stat.step(&x, y);
+            let pl = lin.step(&x, y);
+            if is_query && ep >= 120 {
+                let er = (y - pr) as f64;
+                let ea = (y - pa) as f64;
+                let es = (y - ps) as f64;
+                let el = (y - pl) as f64;
+                r_se += er * er;
+                a_se += ea * ea;
+                s_se += es * es;
+                l_se += el * el;
+                n += 1;
+            }
+        }
+    }
+    PomdpTaskReport {
+        name: "5-delayed-cue-recall-8",
+        metric_label: "QueryMSE",
+        recurrent_mse: r_se / (n.max(1) as f64),
+        stateless_mc_mse: s_se / (n.max(1) as f64),
+        linear_mse: l_se / (n.max(1) as f64),
+        assoc_mse: Some(a_se / (n.max(1) as f64)),
         mutations: rec.committed_mutations,
         elapsed_us: t0.elapsed().as_micros() as u64,
     }
@@ -195,20 +264,22 @@ pub fn run_hidden_rule_flip(seed: u64) -> PomdpTaskReport {
         recurrent_mse: r_se / (n as f64),
         stateless_mc_mse: s_se / (n as f64),
         linear_mse: l_se / (n as f64),
+        assoc_mse: None,
         mutations: rec.committed_mutations,
         elapsed_us: t0.elapsed().as_micros() as u64,
     }
 }
 
-/// Run all 4 hidden-state POMDP tasks on `workers` threads (`0` = auto).
+/// Run all 5 hidden-state POMDP tasks on `workers` threads (`0` = auto).
 pub fn run_pomdp_suite_with_workers(seed: u64, workers: usize) -> (Vec<PomdpTaskReport>, u64) {
     use crate::parallel::map_ordered;
     let t0 = Instant::now();
-    let reports = map_ordered(4, workers, |i| match i {
+    let reports = map_ordered(5, workers, |i| match i {
         0 => run_zero_echo_temporal_xor(seed),
         1 => run_velocity_hidden_physics(seed.wrapping_add(1)),
         2 => run_delayed_cue_recall(seed.wrapping_add(2)),
-        _ => run_hidden_rule_flip(seed.wrapping_add(3)),
+        3 => run_hidden_rule_flip(seed.wrapping_add(3)),
+        _ => run_delayed_cue_recall_8(seed.wrapping_add(4)),
     });
     let _ = D;
     (reports, t0.elapsed().as_micros() as u64)

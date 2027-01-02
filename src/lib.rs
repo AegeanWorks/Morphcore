@@ -1,6 +1,7 @@
 //! MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 //! feature graph for continual online numeric prediction.
 
+pub mod assoc;
 pub mod backend;
 pub mod baselines;
 pub mod benchmark;

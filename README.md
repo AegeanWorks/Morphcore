@@ -32,7 +32,7 @@ cargo run --release -- world
 ```bash
 cargo run --release -- fsm
 ```
-- **Run Hidden-State POMDP Working-Memory Suite (Zero-Echo Temporal XOR, Velocity-Hidden Physics, Delayed-Cue Recall, Hidden-Rule Flip)**:
+- **Run Hidden-State POMDP Working-Memory Suite (Zero-Echo Temporal XOR, Velocity-Hidden Physics, Delayed-Cue Recall, Hidden-Rule Flip, 8-Step Delayed Cue + Assoc)**:
 ```bash
 cargo run --release -- memory
 ```
@@ -178,7 +178,7 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 
 *Default scalar graph runs the 13×13 RLS update every tick (Hedge blend; fused P15/M0 latency in `docs/MEASUREMENTS.md`).*
 
-**Regime-shift reopen + nonlinear mutations (`P11`, `stress --rls`):** without the reopen, the opt-in RLS readout wins 19/33 generated stress tasks (`mean_ratio 0.891`, `worst_decile_ratio 1.288`, recovery `53.1 ticks`) and trails the plain graph on `9-abrupt-flip` (`0.3094` vs `0.0997`). With the strong-surprise reopen (`RLS_REOPEN_RATIO = 3.0`, `P += 0.5 I`, `w *= 0.2`), it wins `22/33` (`mean_ratio 0.791`, `worst_decile_ratio 1.083`, recovery `41.0 ticks`); `9-abrupt-flip` drops `0.3094 → 0.0773` (100% wins) and `10-gradual-drift` `0.0827 → 0.0736`. Adding mutations-under-RLS (stable `err_ema`-ranked activation columns + `RLS_MUTATION_MARGIN = 0.50`) lifts it to **25/33** (`mean_ratio 0.736`, `worst_decile_ratio 1.083`, recovery `41.0 ticks`): `2-nonlinear-mixture` `0.1158 → 0.0357` (0% → 100% wins), `5-label-noise` `0.9548 → 0.9525`, every other family MSE identical to the reopen-only run; real-data RLS tasks are `5` `3383.1`, `6` `0.2071` (covariance cap below), `7` `324.8` and all default-path suites are bit-identical. Margins `0.60–0.70` let one spurious sunspots mutation through (`324.8 → 327.7`); `0.50` keeps it out. RLS still loses `8-lags` (`0.0026` vs `0.0025`) and `11-periodic-switch` (`0.7333` vs `0.6797`).
+**Regime-shift reopen + nonlinear mutations (`P11`, `stress --rls`):** without the reopen the opt-in RLS readout wins 19/33 generated stress tasks (`mean_ratio 0.891`, `worst_decile 1.288`, recovery `53.1`); with the strong-surprise reopen (`RLS_REOPEN_RATIO = 3.0`, `P += 0.5 I`, `w *= 0.2`) `22/33` (`0.791`, `1.083`, `41.0`), `9-abrupt-flip 0.3094 → 0.0773`. Adding mutations-under-RLS (`RLS_MUTATION_MARGIN = 0.50`) lifts it to **25/33** (`0.736`, `1.083`): `2-nonlinear 0.1158 → 0.0357`; `0.60–0.70` lets a sunspots mutation through (`324.8 → 327.7`). RLS still loses `8-lags` and `11-periodic-switch`.
 
 ### 🪢 Default Scalar Hedge Readout (`P13`, backbone + RLS blend, `21,288 B`)
 
@@ -205,6 +205,10 @@ Default scalar Hedge readout (P13) fixes:
 ### 🧠 Post-Landing Recall (`M1/P18`, `21,288 B`)
 
 After a Stage-1 hard reset, 32 ticks later the post-shift 16-sample train slice picks a bank motif, validated on the unseen 16-sample shadow window (both ratios `0.6`); once per landing, live duplicates skipped. `bench 5-revisit 0.2035 -> 0.1969` (2/3 seeds), `train` mean MSE `0.1548 -> 0.1488`; other suites identical. Counters in tail padding (`21,288 B`, `MCRP0010`); ADR-003.
+
+### 🧠 Associative Memory (`M2/P19`, opt-in, `21,288 B`)
+
+`5-delayed-cue-recall-8` (cue at step 0, 6 distractors, query at step 7): plain recurrent/stateless/linear `1.2433 / 1.7949 / 1.0506`. Opt-in `AssocGraph` = recurrent `Graph` + `AssocMemory` (608 B: episode fast-weight `S = Σ xₛxₛᵀ`, value vector `v` learned by normalized LMS, Hedge blend graph↔assoc): QueryMSE `0.1077` (`9.8×` below linear; 7 seeds `0.103–0.112`); `memory` adds an `Assoc` column; existing rows and all other suites bit-identical; ADR-004.
 
 ### 🧪 Generated Unseen-Task Stress Protocol (`P11 M0`, `morphcore stress`, ~24 ms)
 
@@ -326,7 +330,7 @@ The existing `uncertainty` scalar is an epistemic heuristic (`mean_err.sqrt() + 
 - **Measured (`p11_m5_uncertainty_calibrates_to_target_coverage`):** on a 1500-sample noisy linear stream, raw uncalibrated widths (`q = 1`) over-cover while calibrated coverage in the late window (t ≥ 1100) is `0.800` against the `0.80` target; `unc_q` converges `1.0 → ~0.53`, shrinking mean half-width below `std_y`. RLS graphs calibrate on the same schedule (`unc_n` advances, `unc_q < 1`).
 - **All suites unchanged:** `bench`, `train`, `world`, `fsm`, `memory`, `plan`, `telemetry`, `realdata`, `stress` metric outputs are bit-identical to before P11 M5.
 - **Uncertainty-driven reset gate (`P11` gap C, `RESET_UNCERTAINTY_Z = 0.75`):** calibrated `unc_q` gates Stage-1 hard resets: a CUSUM trigger is cancelled (CUSUM cleared, cooldown 12) unless normalized `|err| >= 0.75 * unc_q * unc`. Result: sealed `wins 45 -> 46`, `mean_ratio 1.133 -> 1.126 [1.064..1.190]`, `sunspots 752.6 -> 656.3`, `memory 2-velocity 0.0199 -> 0.0073`; sensitivity 0.6 no change, 0.7-0.8 plateau, 1.0 regresses bench; test `p15_reset_calibrated_uncertainty_gate`. **`CUSUM_THRESHOLD 2.2 -> 2.4`** (shipped; 2.6+ regresses co2/airfoil): airfoil `18.51 -> 17.60`, `4-nested 0.7418 -> 0.7321`, `1-drift 0.7342 -> 0.7328`; all else equal. Rejected: Stage-2 z-gate, `K_SELECT 1/2/4/5` (3 best), Autostep outlier-skip, residual clamp `RCL`, VFF-RLS/RLS-error detector (`stress 25 -> 22`), lam=1.0, RLS-as-default (memory collapses), `MUTATION_COOLDOWN 16/18/20`.
-**P12 rejected sweeps:** `CUSUM_SLACK 0.60` (sealed `1.076` but bench long-horizon `0.486`, co2 `0.292`, telemetry `0.746`, `stress --rls` `0.770`); promotion `clipped_err2>0.50` (sealed `1.082`, co2 `0.270`, train r2-r4 `0.20-0.21`, `stress --rls` `0.746`); `ema>=0.50`, ratio `2.8` (bench/telemetry/airfoil/memory/plan regress); `SHADOW_WINDOW 12/20/24`, `MUTATION_WARMUP_TICKS 0/2/3`, `MIN_RING_FOR_MUTATION 24/28/36/40` each regress a suite. Hedge of default+RLS predictions beats both on nonlinear/gradual-drift/bench-1comp but trails RLS on linear/scale and needs 2x state — not adopted.
+**P12 rejected sweeps:** `CUSUM_SLACK 0.60`, promotion `clipped_err2>0.50`, `ema>=0.50`, ratio `2.8`, `SHADOW_WINDOW 12/20/24`, `MUTATION_WARMUP_TICKS 0/2/3`, `MIN_RING_FOR_MUTATION 24/28/36/40` each regress a suite; Hedge of default+RLS predictions needs 2x state — not adopted.
 **P14 rejected probes (RLS reopen after Stage-1 reset):** full reopen (`P += 0.5`, `w *= 0.2`) sealed `0.879 -> 0.868` (`wd 1.160`, airfoil `16.91`); P-only `0.872` (`wd 1.132`, airfoil `16.80`); 1-/3-tick blended-error-confirmed reopen `0.871/0.868` (`wd 1.129`); zeroing RLS activation columns on reset `0.882` (`co2 0.211`, `sunspots 358`). All fail the sealed+zero-regression gate; reverted.
 
 

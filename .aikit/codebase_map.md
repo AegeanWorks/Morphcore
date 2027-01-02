@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `33`
+- **Total Rust Modules**: `34`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `70`
-- **Total Rust Public Functions**: `204`
-- **Total Rust Source Lines**: `15677`
+- **Total Rust Types**: `73`
+- **Total Rust Public Functions**: `217`
+- **Total Rust Source Lines**: `16001`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`33` module(s))
+- **Indexed**: python (`3` module(s)), rust (`34` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -73,6 +73,11 @@
 
 ## 🦀 Rust Modules
 
+### `src/assoc.rs` (246 lines)
+> Bounded associative (attention-style) memory companion for recurrent graphs (M2/P19).
+- **Types**: `AssocRead`, `AssocMemory`, `AssocGraph`
+- **Functions**: `new`, `with_params`, `reset`, `blend`, `value_weights`, `state_bytes`, `read`, `blend_out`, `observe`, `new`, `with_graph`, `reset_episode_state`
+
 ### `src/backend.rs` (102 lines)
 > Pluggable execution backend boundary (PRINCIPLE-009).
 - **Types**: `ReasoningBackend`, `CpuL1Backend`
@@ -125,7 +130,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `scalar_readout_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (199 lines)
+### `src/lib.rs` (200 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -139,7 +144,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1396 lines)
+### `src/main.rs` (1402 lines)
 
 ### `src/memory.rs` (553 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -158,10 +163,10 @@
 > Structural plasticity operators (`spawn_feature`, `split_region`, `add_edge`,
 - **Functions**: `ring_sample_at`, `ring_is_episode_start`, `spawn_feature`, `spawn_feature_for_head`, `spawn_feature_with_residuals`, `ridge_init_node`, `ridge_init_node_for_head`, `split_region`, `add_edge_op`, `find_reclaimable_node`, `recycle_low_utility`
 
-### `src/pomdp.rs` (220 lines)
+### `src/pomdp.rs` (291 lines)
 > Hidden-State POMDP & Working-Memory Benchmark Suite (`morphcore memory`).
 - **Types**: `PomdpTaskReport`
-- **Functions**: `run_zero_echo_temporal_xor`, `run_velocity_hidden_physics`, `run_delayed_cue_recall`, `run_hidden_rule_flip`, `run_pomdp_suite_with_workers`, `run_pomdp_suite`
+- **Functions**: `run_zero_echo_temporal_xor`, `run_velocity_hidden_physics`, `run_delayed_cue_recall`, `run_delayed_cue_recall_8`, `run_hidden_rule_flip`, `run_pomdp_suite_with_workers`, `run_pomdp_suite`
 
 ### `src/prng.rs` (54 lines)
 > Zero-dependency deterministic SplitMix64 PRNG.

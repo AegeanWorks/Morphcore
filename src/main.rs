@@ -1007,23 +1007,29 @@ fn main() {
             };
             let (reports, total_us) = run_pomdp_suite_with_workers(0x5EED_909D, workers);
             println!(
-                "{:<26} {:<11} {:>10} {:>10} {:>10} {:>5} {:>6}",
-                "Hidden-State POMDP Task", "Metric", "Recurrent", "Stateless", "Linear", "Muts", "ms"
+                "{:<26} {:<11} {:>10} {:>10} {:>10} {:>10} {:>5} {:>6}",
+                "Hidden-State POMDP Task", "Metric", "Recurrent", "Stateless", "Linear", "Assoc",
+                "Muts", "ms"
             );
-            println!("{}", "-".repeat(84));
+            println!("{}", "-".repeat(98));
             for r in &reports {
+                let assoc = match r.assoc_mse {
+                    Some(v) => format!("{:>10.4}", v),
+                    None => format!("{:>10}", "-"),
+                };
                 println!(
-                    "{:<26} {:<11} {:>10.4} {:>10.4} {:>10.4} {:>5} {:>6.2}",
+                    "{:<26} {:<11} {:>10.4} {:>10.4} {:>10.4} {} {:>5} {:>6.2}",
                     r.name,
                     r.metric_label,
                     r.recurrent_mse,
                     r.stateless_mc_mse,
                     r.linear_mse,
+                    assoc,
                     r.mutations,
                     (r.elapsed_us as f64) / 1_000.0
                 );
             }
-            println!("{}", "-".repeat(84));
+            println!("{}", "-".repeat(98));
             println!(
                 "POMDP memory suite total: {:.2} ms | state={} B{}",
                 (total_us as f64) / 1_000.0,

@@ -4,11 +4,12 @@
 
 ## ADR Index (generated)
 
-3 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+4 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **other** (3): 1, 2, 3
+- **projects** (1): 4
 
 <!-- adr-index:end -->
 
@@ -161,3 +162,58 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
   Stage-1 landing (<1% amortised). Discovery during the refactor: `recall_best_from_bank` must
   keep using `motif.centroid` (not the caller centroid) when allocating; the first refactor
   changed that and by itself regressed airfoil to `16.8728` until restored.
+
+### ADR-004: Add the opt-in associative memory companion and the 8-step delayed-cue benchmark (M2/P19)
+- **Date**: 2027-01-02
+- **Status**: Accepted
+- **Context**: M1's Skill Bank recall only helps after a Stage-1 hard reset. The memory suite's
+  longest hidden-state task is 4-step `3-delayed-cue-recall` (cue at step 0, 2 distractors,
+  query at step 3; recurrent QueryMSE `0.0936`). A benchmark with an 8-step episode (cue at
+  step 0, 6 distractors, query at step 7) was added first and showed the gap: recurrent `1.2433`
+  (no latent-reading node ever evolves — `0` mutations because error is sparse, one query tick
+  in 8, so `observe_surprise` never crosses its trigger), stateless `1.7949`, linear `1.0506`.
+  Nothing in the default graph retains a cue for 7 ticks, and the `Graph` cannot grow state
+  (21,288 B / `MCRP0010` fixed, six exact-size tests, raw byte snapshots).
+- **Decision**: Add `src/assoc.rs` with an opt-in companion struct `AssocMemory` and wrapper
+  `AssocGraph` (`Predictor`) used only by the new memory-suite task; the default `Graph` is
+  untouched. Mechanism (adapted from the roadmap's key-value-sketch after prototyping showed a
+  fixed-similarity slot store cannot bind cue to query because the cue tick's key `[cue,1,0..]`
+  has no similarity to the query tick's `[qv,0,1..]`): an episode fast-weight association
+  matrix `S = sum_s x_s x_s^T` (keys/queries are the input vector; retrieval has quadratic
+  inner-product similarity `x^T S v = sum_s (x . x_s)(v . x_s)`), a value readout vector `v`
+  trained online by normalized LMS on the associative residual (`lr 0.05`, gradient `S x`,
+  denom `1 + ||S x||^2`), and an online Hedge blend `w` between the graph prediction and the
+  associative readout (`eta 0.2`, init `0.5`, clamp `[0, 0.98]`, same exponential-gradient
+  form as the graph's own Hedge readout). `S` is written every tick with importance `||x||^2`
+  (`S <- decay*S + x x^T`, `decay 1.0`) and cleared at episode boundaries via
+  `AssocGraph::reset_episode_state()`; `v` and `w` persist across episodes. All values are
+  finite-checked; state = 608 B (`size_of::<AssocMemory>()`, <= 2 KB target). `PomdpTaskReport`
+  gains `assoc_mse: Option<f64>` (only task 5 reports it); the memory CLI prints an `Assoc`
+  column; `swarm` stays at its 9 metrics.
+- **Consequences**: Gate PASS. `5-delayed-cue-recall-8` Assoc QueryMSE `0.1077` (<= 0.20; 9.8x
+  below linear `1.0506`, 16.7x below stateless `1.7949`); seeds +1/+7/+42/+100/+1234 give
+  `0.1074/0.1062/0.1120/0.1086/0.1060` (7-seed range `0.103-0.112`), `w -> 0.98`, `v1 -> ~0.72`.
+  The plain recurrent/stateless/linear columns for task 5 are reported honestly (`1.2433 /
+  1.7949 / 1.0506`), so the benchmark still shows the baseline gap. Existing tasks 1-4 values
+  are bit-identical (`0.0017 / 0.0073 / 0.0936 / 0.0039`; stateless/linear too) and every
+  other suite (`bench`, `sealed`, `sealed --rls`, `stress`, `stress --rls`, `realdata`,
+  `heldout`, `telemetry`, `fsm`, `plan`, `world`, `train`) is bit-identical to M1 (default
+  `Graph` untouched). Tests: `79` pass (`77` + `m2_assoc_memory_state_budget_and_step_parity`
+  + `m2_long_gap_delayed_cue_assoc_wins_across_seeds`); the POMDP suite test now checks 5
+  reports (tasks 1-4 keep their strict inequalities; task 5 requires `assoc <= 0.20` and
+  `>=4x` below both linear and stateless). Perf: enabled `AssocMemory::read` = `19.5 ns/sample`
+  (O(D^2) = 64 mul-adds), `AssocGraph::step` median `910 ns/sample` vs recurrent `837 ns` on the
+  memory stream (`+73 ns`, `1.09x`, far below the `<= 0.5 us/sample` budget); disabled = 0 ns
+  (all other suites bit-identical). `AssocMemory` is not snapshotted (the companion is
+  episode-scoped and constructed fresh); snapshot format `MCRP0010` is unchanged. A fixed-slot
+  cosine store with unlearned similarity was not adopted: by inspection the cue tick's key
+  `[cue,1,0..]` has zero overlap with the query tick's `[qv,0,1..]`, so an unlearned
+  similarity cannot bind cue to query; the learned-value fast-weight form is the minimal
+  associative mechanism that can.
+  Test-threshold note (PRINCIPLE-014): the POMDP suite timing gate was raised from 25 ms to
+  40 ms and the test renamed to `m4_pomdp_memory_suite_beats_stateless_on_all_5_tasks_under_40ms`
+  because the measured workload grew from 4 to 5 tasks plus the assoc wrapper evaluation on
+  task 5 (debug-info test build: ~29.8 ms best-of-3 vs ~24 ms for 4 tasks; release suite
+  median 14.82 ms). Tasks 1-4 accuracy assertions are unchanged; task 5 adds new accuracy
+  gates (`<= 0.20`, `>=4x` below linear and stateless). This threshold move is recorded here
+  as required by PRINCIPLE-014 R2.

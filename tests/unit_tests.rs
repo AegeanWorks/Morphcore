@@ -1538,12 +1538,13 @@ fn m3_evolver_autonomously_discovers_latent_features_without_manual_wiring() {
 }
 
 #[test]
-fn m4_pomdp_memory_suite_beats_stateless_on_all_4_tasks_under_25ms() {
+fn m4_pomdp_memory_suite_beats_stateless_on_all_5_tasks_under_40ms() {
     use morphcore::pomdp::run_pomdp_suite;
 
     let (reports, total_us) = run_pomdp_suite(0x5EED_909D);
-    assert_eq!(reports.len(), 4);
-    for r in &reports {
+    assert_eq!(reports.len(), 5);
+    // Tasks 1-4: recurrent graph must decisively beat stateless & linear (unchanged gate).
+    for r in &reports[..4] {
         assert!(
             r.recurrent_mse < r.linear_mse * 0.65 && r.recurrent_mse < r.stateless_mc_mse * 0.70,
             "Task {} recurrent MSE {:.4} did not decisively beat stateless {:.4} & linear {:.4}",
@@ -1552,9 +1553,34 @@ fn m4_pomdp_memory_suite_beats_stateless_on_all_4_tasks_under_25ms() {
             r.stateless_mc_mse,
             r.linear_mse
         );
+        assert!(r.assoc_mse.is_none(), "Task {} should not report assoc MSE", r.name);
     }
+    // Task 5 (long-gap delayed cue, M2/P19): the opt-in recurrent + associative memory
+    // wrapper must reach QueryMSE <= 0.20 and be at least 4x below the linear baseline.
+    let tg = &reports[4];
+    assert_eq!(tg.name, "5-delayed-cue-recall-8");
+    let assoc = tg.assoc_mse.expect("task 5 must report assoc MSE");
+    assert!(
+        assoc <= 0.20,
+        "long-gap delayed-cue Assoc QueryMSE {:.4} must be <= 0.20",
+        assoc
+    );
+    assert!(
+        assoc * 4.0 <= tg.linear_mse,
+        "assoc QueryMSE {:.4} must be >=4x below linear {:.4}",
+        assoc,
+        tg.linear_mse
+    );
+    assert!(
+        assoc * 4.0 <= tg.stateless_mc_mse,
+        "assoc QueryMSE {:.4} must be >=4x below stateless {:.4}",
+        assoc,
+        tg.stateless_mc_mse
+    );
+    // Timing gate moved 25 ms -> 40 ms in ADR-004: the suite grew from 4 to 5 tasks and
+    // evaluates the extra assoc wrapper on task 5; per-task accuracy assertions unchanged.
     let mut first = Some(total_us);
-    assert_best_of_3_us(25_000, "POMDP memory suite", || {
+    assert_best_of_3_us(40_000, "POMDP memory suite", || {
         first.take().unwrap_or_else(|| run_pomdp_suite(0x5EED_909D).1)
     });
 }
@@ -4297,4 +4323,73 @@ fn m1_archive_counter_increments_and_counts_dedup() {
     assert!(archive_node_to_bank(&mut g, idx, 0.4));
     assert_eq!(g.bank_archives, 2);
     assert_eq!(g.skill_count, 1);
+}
+
+#[test]
+fn m2_assoc_memory_state_budget_and_step_parity() {
+    use morphcore::assoc::{AssocGraph, AssocMemory};
+    let mem = AssocMemory::new();
+    assert!(mem.state_bytes() <= 2048, "AssocMemory {} B > 2 KB budget", mem.state_bytes());
+    assert_eq!(mem.state_bytes(), core::mem::size_of::<AssocMemory>());
+    assert_eq!(mem.blend(), 0.5);
+
+    // `step` must match `predict` + `update` bit-for-bit over a stream with episode resets.
+    let mut a = AssocGraph::new(11);
+    let mut b = AssocGraph::new(11);
+    let mut rng = SplitMix64::new(0x0A55_0C12);
+    for t in 0..600usize {
+        if t % 8 == 0 {
+            a.reset_episode_state();
+            b.reset_episode_state();
+        }
+        let mut x = [0.0f32; D];
+        for v in x.iter_mut() {
+            *v = rng.next_f32_signed();
+        }
+        let y = 0.5 * x[0] * x[1] - 0.25 * x[2];
+        let pa = a.predict(&x);
+        let pb = a.step(&x, y);
+        // keep `b` on the unfused path
+        let pc = b.predict(&x);
+        b.update(&x, y);
+        assert_eq!(pa.to_bits(), pb.to_bits(), "step vs predict mismatch at t={t}");
+        assert_eq!(pa.to_bits(), pc.to_bits(), "predict parity at t={t}");
+        assert_eq!(
+            a.mem.blend().to_bits(),
+            b.mem.blend().to_bits(),
+            "blend parity at t={t}"
+        );
+        assert_eq!(
+            a.mem.value_weights()[0].to_bits(),
+            b.mem.value_weights()[0].to_bits(),
+            "value weight parity at t={t}"
+        );
+        assert_eq!(a.graph.committed_mutations(), b.graph.committed_mutations());
+    }
+    assert!(a.mem.blend().is_finite());
+}
+
+#[test]
+fn m2_long_gap_delayed_cue_assoc_wins_across_seeds() {
+    use morphcore::pomdp::run_delayed_cue_recall_8;
+    let base: u64 = 0x5EED_909D + 4;
+    let mut wins = 0usize;
+    for off in [0u64, 7, 42, 100] {
+        let r = run_delayed_cue_recall_8(base.wrapping_add(off));
+        let assoc = r.assoc_mse.expect("assoc MSE must be reported");
+        assert!(
+            assoc <= 0.20,
+            "seed+{off}: assoc QueryMSE {assoc:.4} > 0.20 (recurrent {:.4}, linear {:.4})",
+            r.recurrent_mse,
+            r.linear_mse
+        );
+        assert!(
+            assoc * 4.0 <= r.linear_mse && assoc * 4.0 <= r.stateless_mc_mse,
+            "seed+{off}: assoc {assoc:.4} must be >=4x below linear {:.4} and stateless {:.4}",
+            r.linear_mse,
+            r.stateless_mc_mse
+        );
+        wins += 1;
+    }
+    assert!(wins > 0, "long-gap wins must be > 0");
 }
