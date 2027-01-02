@@ -1,70 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798880288.41309,
-    "completed_head": "47c01e08c3a304982418f1a2e01c58c52715dcc7",
-    "completed_tree": "12a236763e3a620f803b7ca93aeafe5096ce888d",
+    "completed_at": 1798887767.41164,
+    "completed_head": "9418cce1cfc1fb00bacebf70af44cbd278567733",
+    "completed_tree": "8ccb25f0757722f1a22a5a37c7504b03bcbae37e",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798887479.1923,
+    "lease_until": 1798894966.17522,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-m0-fused-hotpath-v1",
-    "updated_at": 1798880279.1923
+    "task_id": "morphcore-m1-revisit-recall-v1",
+    "updated_at": 1798887766.17522
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] P14 rejected probes documented (621e61a); code unchanged; 72/72 tests, 5/5 gates.",
-      "files_affected": [
-        "README.md"
-      ],
-      "head": "25fe7b47e7620735e0b14f2ae86f9b0d4b049e4e",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p14-rls-reopen-v1",
-      "timestamp": 1798829095.39925,
-      "timestamp_str": "2027-01-01 21:44:55"
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p14-rls-reopen-v1' completed successfully.",
-      "head": "621e61a6fa4bad34f23ac3671e168f6e2942aada",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p14-rls-reopen-v1",
-      "timestamp": 1798829096.81983,
-      "timestamp_str": "2027-01-01 21:44:56"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] P15: cap the default Hedge downward step on feed-forward scalar graphs (HEDGE_MAX_DOWN=0.2) and reopen the mixed RLS readout at strong-surprise Stage-1 resets (HEDGE_REOPEN_W_SCALE=0.5); recurrent graphs keep the uncapped Hedge; README before/after + rejected probes; codebase map regenerated.",
-      "files_affected": [],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "impact_assessment": {
-        "benefits": "sealed wins 87->90/132 mean_ratio 0.879->0.861 [0.827..0.896] median 0.964->0.948 worst_decile 1.123->1.108 recovery 22.8->19.9; sealed 9-abrupt 0.1372->0.1151, 10-gradual 0.0803->0.0735, 11-periodic 0.6852->0.6603; stress mean 0.762->0.738 wd 1.121->1.099 recovery 35.6->26.7, 9-abrupt 0.1168->0.0838, 10-gradual 0.0690->0.0643, 11-periodic 0.7605->0.7307; bench 1-comp 0.2663->0.2634, 4-nested 0.7195->0.7156, 7-spikes 1.3732->1.3525; heldout airfoil 16.67->16.28, nile 22781->22737; realdata diabetes 3414.2->3387.2, sunspots 353.7->351.6; telemetry 1-drift 0.7014->0.6775, 3-lag 3.5257->3.4840; world 0.0284->0.0064.",
-        "mitigation": "Trade-offs measured and recorded: fsm 2-stack 0.1314->0.1325, 3-flip 0.0353->0.0364; bench 3-overlap 0.1412->0.1417, 5-revisit 0.2020->0.2035; sealed 2-nonlinear 0.0818->0.0828, 7-collinear 0.0303->0.0311; stateless cue baseline 1.29->1.75 (recurrent 0.0936 unchanged). 72/72 tests pass.",
-        "risks": "contract: none (Graph layout 21,288 B, snapshot MCRP0010 unchanged; --rls path and recurrent graphs bit-identical); dependency: none; concurrency: none; state: hedge_w/rls_w/rls_p update rules on feed-forward scalar graphs only.",
-        "why": "The default scalar Hedge path still lagged --rls on shifts (stress 9-abrupt 0.1168 vs 0.0773, 10-gradual 0.0690 vs 0.0736) and lost 11-periodic-switch (0.7605 vs 0.6797 NLMS): the multiplicative Hedge has an absorbing 0 so one stale-readout patch froze the readout (hw=0 from tick 42 on seed 0), and Stage-1 wipes reset the backbone but left the readout stale."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "4f1f26fd278a36cccac845c1bf3d3674ea086b7d0c90b45a76d97bb257d7a8e4",
-      "status": "in_progress",
-      "task_id": "morphcore-p15-hedge-cap-reopen-v1",
-      "timestamp": 1798847081.24089,
-      "timestamp_str": "2027-01-02 02:44:41"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -385,6 +334,66 @@
       "task_id": "morphcore-m0-fused-hotpath-v1",
       "timestamp": 1798880288.41309,
       "timestamp_str": "2027-01-02 11:58:08"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] M1/P18: post-landing Skill Bank recall. Add bank_archives/bank_recalls u16 counters + bank_recall_pending u8 in Graph alignment padding (size stays 21,288 B, MCRP0010); Stage-1 hard reset arms a 32-tick countdown; recall_after_landing() picks the best bank motif on the ring's post-shift 16-sample train slice and validates it on the unseen 16-sample shadow window (both margins 0.6), skips live duplicates; memory.rs refactored around allocate_motif/pick_best_motif_by_residual preserving centroid recall semantics; 3 unit tests; docs/MEASUREMENTS.md, ROADMAP, ADR-003, README.",
+      "files_affected": [],
+      "head": "f071c6865965f79207136817c3cde4b180eea5ad",
+      "impact_assessment": {
+        "benefits": "5-revisit-transfer mean 0.2035 -> 0.1969 (worst 0.2211 -> 0.2181, recalls on seeds 0 and 2), train mean MC MSE 0.15475 -> 0.14881 and acc 83.04% -> 83.87%; every other suite bit-identical to M0; 77 tests; perf ratios 1.02-1.05x (no regression).",
+        "mitigation": "Two-window validation (train pick + unseen shadow holdout, margins 0.6) was selected by sweep: single-window margin 0.85 regressed airfoil to 16.9607 and velocity to 0.0583; margins 0.65-0.85 regressed train; 0.5-0.6 is the stable plateau. Full all-suite comparison vs M0 baseline confirms only bench and train changed. 77/77 tests pass.",
+        "risks": "contract: Graph layout stays 21,288 B / MCRP0010 (counters and countdown live in existing padding; old snapshots load with zero counts); dependency: none; concurrency: none; state: bank_recall_pending/bank_archives/bank_recalls added to Graph; feed-forward scalar default path only (recurrent, pure-RLS and multi-head graphs untouched).",
+        "why": "bench 5-revisit-transfer had 0 recalls: recall was only reachable as mutation candidate 3 and no mutation triggers after the post-revisit Stage-1 wipe. Without a counter the baseline was unmeasured; with counters the build showed 1-2 archives and 0 recalls on all 3 seeds."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "aa6994c37298bf4d1ab9243a68e01beb0407235fc891ad2859e9a41acfd36f31",
+      "status": "in_progress",
+      "task_id": "morphcore-m1-revisit-recall-v1",
+      "timestamp": 1798887500.54596,
+      "timestamp_str": "2027-01-02 13:58:20"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] M1/P18 shipped in 9418cce: post-landing Skill Bank recall (two-window pick+holdout, margins 0.6, live-duplicate skip, 32-tick delay), bank counters in padding (Graph 21,288 B / MCRP0010), 3 new tests (77 total), ADR-003, docs/MEASUREMENTS.md, ROADMAP status, README. bench 5-revisit 0.2035->0.1969 (recalls 2/3 seeds), train mean MC MSE 0.15475->0.14881; all other suites bit-identical to M0; 5/5 gates pass.",
+      "files_affected": [
+        "src/graph.rs",
+        "src/learner.rs",
+        "src/lib.rs",
+        "src/memory.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "f071c6865965f79207136817c3cde4b180eea5ad",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-m1-revisit-recall-v1",
+      "timestamp": 1798887766.17522,
+      "timestamp_str": "2027-01-02 14:02:46"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-m1-revisit-recall-v1' completed successfully.",
+      "head": "9418cce1cfc1fb00bacebf70af44cbd278567733",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-m1-revisit-recall-v1",
+      "timestamp": 1798887767.41164,
+      "timestamp_str": "2027-01-02 14:02:47"
     }
   ],
   "version": 1
