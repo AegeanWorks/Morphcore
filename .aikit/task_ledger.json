@@ -1,73 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798907041.95693,
-    "completed_head": "f3b5b17cdd1871a1ef3c35638a20c4e1e184be80",
-    "completed_tree": "4d3419dff81c0d90bbf063b5f505fefef703fcfe",
+    "completed_at": 1798913002.00335,
+    "completed_head": "2aeb42912e339b0b142d44d935d9e4e66ffee9b2",
+    "completed_tree": "ca9417f86709e06466f2e4005a60f203bcb726b0",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798914241.68593,
+    "lease_until": 1798920201.70333,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-m3-continual-replay-v1",
-    "updated_at": 1798907041.68593
+    "task_id": "morphcore-m4-window-encoder-v1",
+    "updated_at": 1798913001.70333
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Roadmap committed in 35197a0: docs/ROADMAP.md (baseline, pillars, M1-M6 gates, non-goals, protocol) + README tree entry for docs/ + removed duplicated License tail line; docs-only; 5/5 gates, 72 tests.",
-      "files_affected": [
-        "docs/ROADMAP.md",
-        "README.md"
-      ],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-brain-roadmap-v1",
-      "timestamp": 1798872433.58973,
-      "timestamp_str": "2027-01-02 09:47:13"
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-brain-roadmap-v1' completed successfully.",
-      "head": "35197a0ec9a1b0d1e737688a284ecbc4cecb9af4",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-brain-roadmap-v1",
-      "timestamp": 1798872438.20159,
-      "timestamp_str": "2027-01-02 09:47:18"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] Audit docs/ROADMAP.md against src/, Cargo files, snapshot/serve code and captured P15 final outputs; correct factual errors (bench run count, misattributed 0-recall evidence, explain command, open-loop wording, sealed/stress revisit claim, tail-padding feasibility, gate specificity, typed_input relation, retention metric, README headroom + exact-size test pins).",
-      "files_affected": [
-        "docs/ROADMAP.md"
-      ],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "impact_assessment": {
-        "benefits": "Roadmap baseline and gaps are now traceable to code lines and captured outputs; gates are concrete and pre-registered; execution constraints (README 52,440/52,500; six exact 21,288 B size assertions; new serve ops need protocol docs) prevent avoidable gate failures in M1.",
-        "mitigation": "KB check passes (kb_exit=0); README unchanged at 52,440/52,500; only docs/ROADMAP.md edited.",
-        "risks": "contract: docs-only (no code, no state); dependency: none; concurrency: none; state: none.",
-        "why": "The roadmap was written from the verified gap analysis but several evidence claims had not been line-checked against the code (e.g. the 0-recall figure came from a reverted M4 regime-archive probe, not the Skill Bank; bench has 7 scenarios x 3 seeds, not 35 scenarios; explain is not a CLI command; planner is per-tick receding-horizon MPC)."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "cc0544e5ea95366431b005adcf31ae1177c66a871b69833b827dbef1359678af",
-      "status": "in_progress",
-      "task_id": "morphcore-roadmap-audit-v1",
-      "timestamp": 1798873142.42469,
-      "timestamp_str": "2027-01-02 09:59:02"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -413,6 +359,77 @@
       "task_id": "morphcore-m3-continual-replay-v1",
       "timestamp": 1798907041.95693,
       "timestamp_str": "2027-01-02 19:24:01"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] M4/P21: opt-in learned temporal-window encoder. New src/encoder.rs: WindowEncoder (9160 B: online RLS projection over W-lag z-scored window, lambda=0.995, plus pooled mean/volatility/slope/EWMA slots) + EncoderGraph (default graph learns hedged residual on slots, w_res Hedge init 0.1 eta 0.05 warmup 100) + raw-window benchmark suite (5 tasks). CLI: morphcore encoder; stream --lags W --encoder window (W 2..=32, rejects raw-dim/head>1/rls/recurrent/log-target/diff/load/save with Why/Fix). Gate: encoder beats hand-lag 8 on synth nonlinear (0.590x), dense AR16 (0.952x), sunspots (0.938x), co2 (0.909x), also wide-W on same 4; loses nile (1.167x, regime shift); existing suites bit-identical; 84 tests.",
+      "files_affected": [
+        "src/encoder.rs",
+        "src/lib.rs",
+        "src/stream.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "25b7eac0ee6666e81d447bf31a4809ff6f5be6c9",
+      "impact_assessment": {
+        "benefits": "Learned projection+pooling beats hand-lag 8 and wide-W on 4/5 raw-window tasks (sin-of-combo 0.590x, sunspots 0.938x, co2 0.909x, dense AR16 0.952x); stream --lags 16 --encoder window on sunspots 273.83 vs 346.41 (lags 8) / 479.24 (wide); encoder-only cost 236 ns/tick at W=16; companion outside Graph; default suites bit-identical.",
+        "mitigation": "Prototype-tested single-RLS vs 4-horizon bank (same accuracy, 4x cost) and hedge warmup; margins verified with debug-mode overflow fixes; full all-suite compare vs M3 shows zero diffs; 3 new tests (suite gate, stream parity+missing, determinism+NaN guard); README within 52,500 cap (52,460).",
+        "risks": "contract: new public module src/encoder.rs + new CLI command encoder + stream --encoder window option; Graph layout/snapshot untouched (21,288 B / MCRP0010); encoder state is a session companion not in snapshots (--load/--save rejected with encoder); dependency: none; concurrency: none; state: WindowEncoder 9160 B companion.",
+        "why": "Representation was fully hand-fed (D=8 or wide top-8 selection); on raw univariate windows an 8-lag graph misses longer-range lag structure and cannot form nonlinearities of linear lag combinations. Roadmap M4 asks for an opt-in learned projection+pooling front-end with a raw benchmark and no default-path change."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "1de7d527d0c8d7c6fee0a921913b34eaa50722207c5c8516da2fbaac3818ab73",
+      "status": "in_progress",
+      "task_id": "morphcore-m4-window-encoder-v1",
+      "timestamp": 1798912936.90916,
+      "timestamp_str": "2027-01-02 21:02:16"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] M4/P21 shipped in 2aeb429: src/encoder.rs (WindowEncoder 9160 B + EncoderGraph + run_encoder_suite), morphcore encoder CLI, stream --lags W --encoder window, 3 new tests (84 total), ADR-006, MEASUREMENTS M4 entry, ROADMAP status, README section+command+trims (52,460 chars), regenerated codebase map. Gate PASS: encoder beats hand-lag 8 on synth nonlinear 0.590x, dense AR16 0.952x, sunspots 0.938x, co2 0.909x; wins 4/5 vs wide-W; existing suites bit-identical to M3; 5/5 gates.",
+      "files_affected": [
+        "src/encoder.rs",
+        "src/lib.rs",
+        "src/stream.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "25b7eac0ee6666e81d447bf31a4809ff6f5be6c9",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-m4-window-encoder-v1",
+      "timestamp": 1798913001.70333,
+      "timestamp_str": "2027-01-02 21:03:21"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-m4-window-encoder-v1' completed successfully.",
+      "head": "2aeb42912e339b0b142d44d935d9e4e66ffee9b2",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-m4-window-encoder-v1",
+      "timestamp": 1798913002.00335,
+      "timestamp_str": "2027-01-02 21:03:22"
     }
   ],
   "version": 1
