@@ -81,8 +81,8 @@ pub const HEDGE_W_MAX: f32 = 0.98;
 /// and lock the blend on the backbone for good (`11-periodic-switch`), even though a
 /// continuously updated readout is the better expert there. Capping the downward step at
 /// `e^-0.2` (~0.82/tick) keeps the readout alive through the bad patch so the blend can
-/// recover, while a persistently worse readout still decays to the 0 fast-path in ~40
-/// ticks. Recurrent graphs (`z_enabled`) are exempt: their latent registers are not in the
+/// recover; a persistently worse readout decays geometrically (f32-underflow 0 only after
+/// ~515 ticks). Recurrent graphs (`z_enabled`) are exempt: their latent registers are not in the
 /// stateless RLS feature vector, so the readout cannot compete on memory tasks and the
 /// uncapped Hedge must be able to abandon it quickly (`3-delayed-cue-recall`).
 pub const HEDGE_MAX_DOWN: f64 = 0.2;
