@@ -1,75 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798895192.82865,
-    "completed_head": "7debfe6508dccf81bc272360985345972111961d",
-    "completed_tree": "4746328e3fef585a7d9831e1443c862e8293b8a9",
+    "completed_at": 1798907041.95693,
+    "completed_head": "f3b5b17cdd1871a1ef3c35638a20c4e1e184be80",
+    "completed_tree": "4d3419dff81c0d90bbf063b5f505fefef703fcfe",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798902389.30949,
+    "lease_until": 1798914241.68593,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-m2-assoc-memory-v1",
-    "updated_at": 1798895189.30949
+    "task_id": "morphcore-m3-continual-replay-v1",
+    "updated_at": 1798907041.68593
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] P16 rejected probes documented in 8aa354f: ADR-001 with readout ablation and all probe numbers; README pointer + accurate ~515-tick underflow note; P15 code unchanged; 72/72 tests, 5/5 gates pass.",
-      "files_affected": [
-        "README.md",
-        ".aikit/decisions.md",
-        "src/lib.rs"
-      ],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p16-hedge-probes-v1",
-      "timestamp": 1798870005.63029,
-      "timestamp_str": "2027-01-02 09:06:45"
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p16-hedge-probes-v1' completed successfully.",
-      "head": "8aa354ff0629c4b55a11fb06e9aeb204b55c3a65",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p16-hedge-probes-v1",
-      "timestamp": 1798870006.01615,
-      "timestamp_str": "2027-01-02 09:06:46"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] Add docs/ROADMAP.md: verified P15/P16 baseline table, the three brain-like acceptance pillars (long-horizon memory, learned perception, reward-driven agency), six pre-registered milestones M1-M6 (P17 recall fix, P18 associative recall + long-horizon benchmark, P19 replay consolidation, P20 learned encoder, P21 reward policy, P22 opt-in cortex graph) with gates/rollback, non-goals and execution protocol. README tree gains docs/ and the duplicated License tail fragment is removed.",
-      "files_affected": [
-        "docs/ROADMAP.md",
-        "README.md"
-      ],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "impact_assessment": {
-        "benefits": "One authoritative plan file; cheap M1 (instrument + fix recall trigger) first; each milestone has a measurable gate and rollback; default Graph 21,288 B / MCRP0010 preserved with new capacity opt-in.",
-        "mitigation": "README tree updated and KB check passes (52,440/52,500 chars); docs describe only verified code facts and P15/P16 numbers.",
-        "risks": "contract: docs-only (no code, no state); dependency: none; concurrency: none; state: none.",
-        "why": "The brain-like gap analysis (verified against src): Skill Bank recall never fires (0 recalls on bench 5-revisit-transfer), delayed-cue memory is 3 steps with 4 latent dims, no learned encoder, no reward/policy learning, no replay retention, and the 21,288 B default graph is at a local optimum (P16). A sequenced, pre-registered roadmap turns these into executable AIKit tasks."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "f1676daef120f98fca61ea7c5cf1d35e049568d51ab1a767aa3aa77c253b14f4",
-      "status": "in_progress",
-      "task_id": "morphcore-brain-roadmap-v1",
-      "timestamp": 1798872386.85995,
-      "timestamp_str": "2027-01-02 09:46:26"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -400,6 +344,75 @@
       "task_id": "morphcore-m2-assoc-memory-v1",
       "timestamp": 1798895192.82865,
       "timestamp_str": "2027-01-02 16:06:32"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] M3/P20: continual-learning retention suite (morphcore continual) + bounded replay consolidation in new src/continual.rs. Three disjoint-input-pair linear tasks A->B->C (300 ticks each); ReplayBuffer 32 evenly spaced samples/task; replay every 10 ticks during B/C round-robin previous tasks + 24-tick final consolidation window; 84/984 ticks = 8.54% <= 10% cap; all replays through fused Predictor::step. Gate: replay A/B/C <= 1.25x single-task MSE (0.13x/0.04x/0.25x), no-replay baseline A 1944x / B 432x; existing suites identical; 81 tests; Graph 21,288 B / MCRP0010 untouched.",
+      "files_affected": [
+        "src/continual.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "25b7eac0ee6666e81d447bf31a4809ff6f5be6c9",
+      "impact_assessment": {
+        "benefits": "Demonstrated retention 3/3 tasks within gate at 8.54% replay budget; deterministic; opt-in companion outside Graph; zero cost on default path; all existing suites bit-identical; 2 new tests; ADR-005.",
+        "mitigation": "Replay schedule swept (every/window combos in MEASUREMENTS.md); 10/24 chosen so tick budget and per-pass overhead both under 10% with wide margin. Nonlinear disjoint-product tasks were probed and do not jointly fit (documented as open learner limitation, benchmark uses linear tasks). Full all-suite compare vs M2 baseline shows zero diffs.",
+        "risks": "contract: new public module src/continual.rs + new CLI command continual; Graph layout/snapshot untouched (21,288 B / MCRP0010); existing commands unchanged; dependency: none; concurrency: none (sequential, no workers); state: replay buffers are local to the suite run (Vec per task), not part of Graph.",
+        "why": "No retention benchmark existed; probe showed sequential training on three jointly-representable linear tasks forgets A 1944x and B 432x due to shared online scaler drift and weight overwrite. Roadmap M3 calls for a benchmark first, then bounded replay consolidation with an explicit budget."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "43dd2100882430984e5443586a5c6ba382a7ab02810b0cb46ed8c83650157151",
+      "status": "in_progress",
+      "task_id": "morphcore-m3-continual-replay-v1",
+      "timestamp": 1798906955.46646,
+      "timestamp_str": "2027-01-02 19:22:35"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] M3/P20 shipped in f3b5b17: src/continual.rs (ReplayBuffer, ContinualReport, run_continual_suite), morphcore continual CLI, 2 new tests (81 total), ADR-005, MEASUREMENTS M3 entry, ROADMAP status, README section + command, regenerated codebase map. Gate PASS: replay A/B/C 0.13x/0.04x/0.25x of single-task MSE (<=1.25x), no-replay baseline A 1944x / B 432x, replay budget 84/984 = 8.54% <= 10%; existing suites bit-identical to M2; Graph 21,288 B / MCRP0010 untouched; 5/5 gates.",
+      "files_affected": [
+        "src/continual.rs",
+        "src/lib.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "25b7eac0ee6666e81d447bf31a4809ff6f5be6c9",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-m3-continual-replay-v1",
+      "timestamp": 1798907041.68593,
+      "timestamp_str": "2027-01-02 19:24:01"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-m3-continual-replay-v1' completed successfully.",
+      "head": "f3b5b17cdd1871a1ef3c35638a20c4e1e184be80",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-m3-continual-replay-v1",
+      "timestamp": 1798907041.95693,
+      "timestamp_str": "2027-01-02 19:24:01"
     }
   ],
   "version": 1
