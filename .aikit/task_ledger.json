@@ -1,73 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798887767.41164,
-    "completed_head": "9418cce1cfc1fb00bacebf70af44cbd278567733",
-    "completed_tree": "8ccb25f0757722f1a22a5a37c7504b03bcbae37e",
+    "completed_at": 1798895192.82865,
+    "completed_head": "7debfe6508dccf81bc272360985345972111961d",
+    "completed_tree": "4746328e3fef585a7d9831e1443c862e8293b8a9",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798894966.17522,
+    "lease_until": 1798902389.30949,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-m1-revisit-recall-v1",
-    "updated_at": 1798887766.17522
+    "task_id": "morphcore-m2-assoc-memory-v1",
+    "updated_at": 1798895189.30949
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] P15 shipped in 99ad623: Hedge down-step cap on feed-forward scalar graphs + Stage-1 readout reopen; README P15 section and codebase map updated; 72/72 tests, 5/5 gates pass.",
-      "files_affected": [
-        "README.md",
-        "src/learner.rs",
-        "src/lib.rs",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p15-hedge-cap-reopen-v1",
-      "timestamp": 1798847286.5109,
-      "timestamp_str": "2027-01-02 02:48:06"
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p15-hedge-cap-reopen-v1' completed successfully.",
-      "head": "99ad623c6062d0ea6950ad6bda564ca35e02b9b8",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p15-hedge-cap-reopen-v1",
-      "timestamp": 1798847316.21839,
-      "timestamp_str": "2027-01-02 02:48:36"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] P16: record rejected Hedge/RLS-readout probes (readout ablation, input-only features, relaxed outlier gate, uncapped+revival, cap+revival, and ETA/MAX_DOWN/WARMUP/W_INIT sweeps) in ADR-001; README pointer; fix the inaccurate ~40-tick fast-path note (f32 underflow is ~515 ticks); no behavior change.",
-      "files_affected": [],
-      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
-      "impact_assessment": {
-        "benefits": "Documented diagnosis: the internal gated 13-dim RLS readout scores 0.6537 on sealed periodic vs 0.6117 for 9-dim input-only no-gate (online-rls 0.6118) and 0.005063 vs 0.005005 on lags; global fixes trade shift vs spike families (input-only sealed 0.867, gradual 0.0802, world 0.0091; gate 4x 87 wins/0.857, label-noise 0.652, sunspots 395; uncapped+revival 88/0.865); sweeps near-miss (WARMUP 28 91/0.859; W_INIT 0.75 92/0.856 but nile +2.7%, recovery 19.9->26.4). P15 stays at a local optimum.",
-        "mitigation": "Working tree is P15 final code plus docs/comments; 72/72 tests pass; README 52,462/52,500; update-kb --check clean.",
-        "risks": "contract: none (comment-only lib.rs edit, Graph 21,288 B, MCRP0010); dependency: none; concurrency: none; state: none.",
-        "why": "P15 left two 0%-win sealed families (8-lags, 11-periodic-switch); P16 probed whether readout feature/gate changes, Hedge revival, or Hedge constants could close them without regressing other suites."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "9d04250355b675cb56506d7ca8f9196d66903977433e9aaac639518fc3e40a4a",
-      "status": "in_progress",
-      "task_id": "morphcore-p16-hedge-probes-v1",
-      "timestamp": 1798869910.42935,
-      "timestamp_str": "2027-01-02 09:05:10"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -394,6 +340,66 @@
       "task_id": "morphcore-m1-revisit-recall-v1",
       "timestamp": 1798887767.41164,
       "timestamp_str": "2027-01-02 14:02:47"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] M2/P19: long-horizon delayed-cue benchmark (5-delayed-cue-recall-8: cue step 0, 6 distractors, query step 7) + opt-in associative memory. New src/assoc.rs: AssocMemory (608 B: episode fast-weight S=sum x x^T, learned value vector v via normalized LMS, Hedge blend graph<->assoc w, episode reset) + AssocGraph wrapper (Predictor). Task 5 baseline recurrent 1.2433 / stateless 1.7949 / linear 1.0506; Assoc 0.1077 (<=0.20, 9.8x below linear). New tests + suite test extended to 5 tasks (timing gate 25->40ms, ADR-004).",
+      "files_affected": [
+        "src/assoc.rs",
+        "src/lib.rs",
+        "src/pomdp.rs",
+        "src/main.rs",
+        "tests/unit_tests.rs",
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "bab576c185b2227adf406da7cb1fee6e64aedc08",
+      "impact_assessment": {
+        "benefits": "QueryMSE 0.1077 (9.8x below linear, 16.7x below stateless; 7 seeds 0.103-0.112); existing memory tasks 1-4 and every other suite bit-identical (default graph untouched); +73 ns/sample enabled cost (1.09x), 0 ns disabled; 79 tests; ADR-004.",
+        "mitigation": "Prototyping verified fixed unlearned similarity cannot bind cue to query; the learned-value fast-weight form works across 7 seeds. Comprehensive all-suite diff vs M1 shows only memory.txt changed. Test timing gate moved 25->40 ms for the larger 5-task workload and recorded in ADR-004 per PRINCIPLE-014 R2.",
+        "risks": "contract: new public module src/assoc.rs + PomdpTaskReport.assoc_mse field + 5-task memory suite; default Graph 21,288 B / MCRP0010 unchanged (six exact-size tests untouched); dependency: none; concurrency: none (new task deterministic, worker parity preserved); state: AssocMemory is episode-scoped and not snapshotted.",
+        "why": "M1 left the longest hidden-state task at 3 steps; the 8-step cue benchmark shows the default recurrent graph cannot retain a cue for 7 ticks (0 mutations, 1.2433 vs linear 1.0506). Roadmap M2 calls for a long-horizon benchmark first and an opt-in bounded associative memory; default Graph must keep its 21,288 B / MCRP0010 contract."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "2aafdf9a17a4a322764f00f330edea85492415c8ebf089f15ac9bc9b879d7b49",
+      "status": "in_progress",
+      "task_id": "morphcore-m2-assoc-memory-v1",
+      "timestamp": 1798895043.77563,
+      "timestamp_str": "2027-01-02 16:04:03"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] M2/P19 shipped in 7debfe6: src/assoc.rs (AssocMemory 608 B + AssocGraph wrapper), 5-delayed-cue-recall-8 task, memory suite 5 tasks with Assoc column, PomdpTaskReport.assoc_mse, ADR-004, MEASUREMENTS/ROADMAP/README, regenerated codebase map. Gate: Assoc QueryMSE 0.1077 <= 0.20 (9.8x below linear 1.0506, 16.7x below stateless); 7 seeds 0.103-0.112; existing memory tasks 1-4 and all other suites bit-identical; 79 tests; 5/5 gates; Graph 21,288 B / MCRP0010.",
+      "files_affected": [],
+      "head": "a36eae25c67cb6b9d9c6a0b785871595f6e6f4f0",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-m2-assoc-memory-v1",
+      "timestamp": 1798895189.30949,
+      "timestamp_str": "2027-01-02 16:06:29"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-m2-assoc-memory-v1' completed successfully.",
+      "head": "7debfe6508dccf81bc272360985345972111961d",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-m2-assoc-memory-v1",
+      "timestamp": 1798895192.82865,
+      "timestamp_str": "2027-01-02 16:06:32"
     }
   ],
   "version": 1
