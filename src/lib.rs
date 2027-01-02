@@ -6,6 +6,7 @@ pub mod backend;
 pub mod baselines;
 pub mod benchmark;
 pub mod chat;
+pub mod continual;
 pub mod detector;
 pub mod evolver;
 pub mod fsm;

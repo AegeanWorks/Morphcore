@@ -231,3 +231,65 @@
   gains `PomdpTaskReport.assoc_mse` and `run_delayed_cue_recall_8` and runs 5 tasks;
   `src/main.rs` prints the 8-column memory table (`Assoc` column); the AST codebase map was
   regenerated.
+
+### M3 — P20: Continual-learning retention suite + bounded replay consolidation (2027-01-02) — SHIPPED
+
+- **Task**: `morphcore-m3-continual-replay-v1`
+- **Motivation probe (before any code)**: one default `Graph` streamed sequentially over
+  three zero-mean linear tasks on disjoint input pairs (`A: 0.9x0-0.7x1`, `B: 0.8x2-0.4x3`,
+  `C: -0.7x4+0.5x5`; other inputs zero) fully forgets `A` and `B` (predict-only `A`
+  `0.000056 -> 0.10956` = `1944x`, `B` `0.000015 -> 0.00641` = `432x`). Interleaved training
+  on the same mixture stays at single-task level (`A 0.2x`, `B 0.4x`, `C 0.1x`), so a single
+  additive backbone *can* hold all three tasks; the forgetting comes from the shared
+  online scaler (e.g. `std_x(0)` drops from `0.581` single-task to `~0.33` on the mixture)
+  and shared weight updates. The nonlinear disjoint-product counterpart was also probed:
+  even interleaved joint training stalls (Product weights `0.4-0.5` vs `1.0`; Autostep
+  `alpha` pinned at `ALPHA_MIN 0.08`, `resistance` `4.0`, drifting per-node biases), so
+  nonlinear multi-task retention is an open learner limitation; M3 uses the linear
+  disjoint-pair sequence.
+- **Mechanism (`src/continual.rs`, opt-in companion outside `Graph`)**: `ReplayBuffer`
+  keeps `32` evenly spaced samples of each task's 300-tick stream and yields them cyclically
+  (`O(1)`, no per-sample allocation). During tasks B and C one buffered sample from a
+  previous task (round-robin) is replayed every `REPLAY_EVERY = 10` training ticks (`30`
+  each), then a `CONSOLIDATION_TICKS = 24`-tick final consolidation window cycles all three
+  buffers (`8` each). Every replay goes through the fused `Predictor::step` (reaches
+  `learn_normalized`; `step` and `update` give identical learning). Budget:
+  `replays / (training ticks + replay ticks) = 84 / 984 = 8.54%` (`<= 10%` cap). A
+  temporary opt-in `Graph::continual` (no Stage-1 wipe on CUSUM) was prototyped and
+  reverted: the linear sequence triggers no wipe (default and no-wipe runs identical), and
+  the nonlinear sequence does not converge regardless, so no `Graph` field was added.
+- **Schedule sweep** (replay ratios `A / B / C`, budget; `step` and `update` identical):
+
+| every / window | A | B | C | budget |
+| :--- | ---: | ---: | ---: | ---: |
+| `10 / 30` | 0.02x | 0.06x | 0.02x | 9.09% |
+| `10 / 24` (adopted) | 0.13x | 0.04x | 0.25x | 8.54% |
+| `11 / 30` | 0.42x | 0.18x | 0.40x | 8.54% |
+| `11 / 27` | 0.61x | 0.11x | 1.14x | 8.26% |
+| `12 / 30` | 0.53x | 0.04x | 0.47x | 8.16% |
+| `12 / 27` | 1.15x | 0.01x | 1.55x | 7.88% |
+| `13 / 30` | 0.37x | 0.07x | 0.74x | 7.79% |
+| final window only (90 ticks, no interleave) | 0.29x | 1.01x | 0.78x | 9.1% |
+
+  `10/24` is chosen so both the tick budget (8.54%) and the per-pass tick overhead
+  (`84/900 = 9.3%`) are under 10% with wide retention margin (`<= 1.25x` gate). The final
+  consolidation window is the load-bearing part: it re-fits the weights to the final
+  scaler statistics after the last task.
+- **Functional (`morphcore continual`, deterministic, identical across graph seeds)**:
+  single-task MSE `A 0.00005635`, `B 0.00001485`, `C 0.00001354`; no-replay
+  `A 0.10956374` (`1944.25x`), `B 0.00641397` (`431.85x`), `C 0.00002602` (`1.92x`);
+  replay `A 0.00000737` (`0.1307x`), `B 0.00000052` (`0.0353x`), `C 0.00000344`
+  (`0.2539x`); `retained_tasks = 3/3`; replay budget `84/984 = 8.54%`. All existing
+  suites (`mc-m2-a` vs `mc-m3-final`) are bit-identical to M2.
+- **Tests**: `81` pass (`79` + `m3_continual_replay_consolidation_retains_a_and_b` +
+  `m3_replay_buffer_is_bounded_evenly_spaced_and_cyclic`).
+- **Speed**: `continual` suite median `5.98 ms` (21 reps; CLI ~4.5 ms when quiet);
+  no-replay pass `1.109 ms` vs replay pass `1.235 ms` (median of 21 alternating reps,
+  `+84` ticks = `+9.3%` ticks, `~3%` of the three-pass suite wall time); disabled =
+  `0 ns` on the default path. `Graph` `21,288 B` / `MCRP0010`.
+- **Gate verdict**: PASS — replay A/B/C `<= 1.25x` single-task (`0.13x/0.04x/0.25x`);
+  no-replay forgetting baseline recorded first (`1944x`/`432x`); replay budget
+  `8.54% <= 10%`; existing suites bit-identical; `81` tests pass.
+- **Module changes**: new `src/continual.rs` (`pub mod continual;` in `src/lib.rs`);
+  `src/main.rs` gains the `continual` command and help line; the AST codebase map was
+  regenerated.

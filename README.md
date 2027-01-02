@@ -36,6 +36,10 @@ cargo run --release -- fsm
 ```bash
 cargo run --release -- memory
 ```
+- **Run Continual-Learning Replay Suite (A→B→C retention, ~4.5 ms)**:
+```bash
+cargo run --release -- continual
+```
 - **Interactive Chat (Offline Zero-GPU `<1 ms`, or Optional Local-LLM Voice Box)**:
 ```bash
 # Offline zero-GPU English REPL (bind names, teach, predict, why, explain, train)
@@ -192,7 +196,7 @@ Default scalar Hedge readout (P13) fixes:
 - **Capped down-step** (`HEDGE_MAX_DOWN = 0.2`, feed-forward scalar only): the multiplicative update has an absorbing 0, so a stale post-shift readout collapsed `hedge_w` to 0 and froze it (`11-periodic-switch`: `hw=0` from tick 42). Clamping the down-step to `-0.2` (~0.82/tick) keeps the blend able to recover; a worse readout still decays geometrically. Recurrent graphs (`z_enabled`) keep the uncapped step (stateless readout cannot see latent registers; cue seeds fail otherwise).
 - **Stage-1 readout reopen** (`HEDGE_REOPEN_W_SCALE = 0.5`): a strong-surprise Stage-1 reset re-opens the mixed readout as the pure-RLS path does (`RLS_REOPEN_RATIO`, `RLS_REOPEN_P_ADD`), with gentler weight decay, so the blend expert is not stale after the backbone wipe.
 
-**Measured (release):** sealed `wins 87 -> 90/132`, `mean_ratio 0.879 -> 0.861 [0.827..0.896]`, `median 0.964 -> 0.948`, `worst_decile 1.123 -> 1.108`, `recovery 22.8 -> 19.9`; stress `mean 0.762 -> 0.738`, `wd 1.121 -> 1.099`, `recovery 35.6 -> 26.7`, `9-abrupt 0.1168 -> 0.0838`, `10-drift 0.0690 -> 0.0643`, `11-periodic 0.7605 -> 0.7307`; bench `1-comp 0.2663 -> 0.2634`, `2-mm 0.5075 -> 0.5029`, `4-nested 0.7195 -> 0.7156`, `7-spikes 1.3732 -> 1.3525`; heldout airfoil `16.67 -> 16.28`, nile `22781 -> 22737`; realdata `1-diabetes 3414 -> 3387`, `3-sunspots 353.7 -> 351.6`; telemetry `1-drift 0.7014 -> 0.6775`, `3-lag 3.5257 -> 3.4840`; world post `0.0284 -> 0.0064`; `--rls`, `train`, `plan`, recurrent memory identical. Trade-offs: fsm `2-stack 0.1314 -> 0.1325`, `3-flip 0.0353 -> 0.0364`; bench `3-overlap 0.1412 -> 0.1417`, `5-revisit 0.2020 -> 0.2035`; sealed `2-nonlinear 0.0818 -> 0.0828`, `7-collinear 0.0303 -> 0.0311`; stateless cue `1.29 -> 1.75`. `Graph` `21,288 B` (`MCRP0010`).
+**Measured (release):** sealed `wins 87 -> 90/132`, `mean_ratio 0.879 -> 0.861 [0.827..0.896]`, `median 0.964 -> 0.948`, `worst_decile 1.123 -> 1.108`, `recovery 22.8 -> 19.9`; stress `mean 0.762 -> 0.738`, `wd 1.121 -> 1.099`, `recovery 35.6 -> 26.7`; bench/realdata/heldout/telemetry rows above; `--rls`, `train`, `plan`, recurrent memory identical. Trade-offs: fsm `2-stack 0.1314 -> 0.1325`, `3-flip 0.0353 -> 0.0364`; sealed `2-nonlinear 0.0818 -> 0.0828`, `7-collinear 0.0303 -> 0.0311`; stateless cue `1.29 -> 1.75`. `Graph` `21,288 B` (`MCRP0010`).
 
 **P15 probes (reverted):** flat floor `0.05` (periodic `0.685 -> 0.666` but train symbolic `0.0001 -> 0.39`); down-cap on all graphs / symmetric `±0.2` / up-`0.6` (cue seeds `0.38-0.92`); dropping `rls_phi` activation columns (`--rls` `0.864 -> 0.999`); reopen `(P+=0.25,w*=0.5)` wins 91 `0.864` but `3-overlap 0.1423`.
 
@@ -209,6 +213,10 @@ After a Stage-1 hard reset, 32 ticks later the post-shift 16-sample train slice 
 ### 🧠 Associative Memory (`M2/P19`, opt-in, `21,288 B`)
 
 `5-delayed-cue-recall-8` (cue at step 0, 6 distractors, query at step 7): plain recurrent/stateless/linear `1.2433 / 1.7949 / 1.0506`. Opt-in `AssocGraph` = recurrent `Graph` + `AssocMemory` (608 B: episode fast-weight `S = Σ xₛxₛᵀ`, value vector `v` learned by normalized LMS, Hedge blend graph↔assoc): QueryMSE `0.1077` (`9.8×` below linear; 7 seeds `0.103–0.112`); `memory` adds an `Assoc` column; existing rows and all other suites bit-identical; ADR-004.
+
+### 🔁 Continual Replay Consolidation (`M3/P20`, opt-in, `21,288 B`)
+
+`continual` streams linear tasks A→B→C on disjoint input pairs (300 ticks each). No replay: A/B degrade `1944×`/`432×`. Bounded replay (32-sample buffers, 1 replay per 10 ticks during B/C + 24-tick final consolidation window; 84/984 ticks = `8.5%`): A/B/C `0.13×`/`0.04×`/`0.25×` of single-task MSE (`<=1.25×` gate); `Graph` untouched; ADR-005.
 
 ### 🧪 Generated Unseen-Task Stress Protocol (`P11 M0`, `morphcore stress`, ~24 ms)
 

@@ -1,7 +1,7 @@
 # MorphCore Brain-Like Roadmap
 
 - **Date**: 2027-01-02
-- **Status**: M0 (P17) shipped (ADR-002); M1 (P18) shipped (ADR-003); M2 (P19) shipped (ADR-004); M3–M6 (P20–P23) planned — see `docs/MEASUREMENTS.md` for all results
+- **Status**: M0 (P17) shipped (ADR-002); M1 (P18) shipped (ADR-003); M2 (P19) shipped (ADR-004); M3 (P20) shipped (ADR-005); M4–M6 (P21–P23) planned — see `docs/MEASUREMENTS.md` for all results
 - **Goal**: move MorphCore from a compact online adaptive predictor to a brain-like learner —
   one that *represents* raw streams, *remembers* over long horizons and revisits, *retains*
   across tasks, and *acts* from reward — while staying **lightning fast**: L1-resident,
@@ -298,6 +298,18 @@ external.
   negative result is recorded in `docs/MEASUREMENTS.md` + ADR/README.
 
 ### M3 — P20: Continual learning — replay consolidation and retention
+- **Status**: SHIPPED 2027-01-02 (ADR-005). `morphcore continual` streams three linear
+  disjoint-input-pair tasks `A -> B -> C` (300 ticks each) through one graph; no-replay
+  forgetting baseline `A 1944x` / `B 432x` (predict-only vs single-task). Bounded replay
+  (`src/continual.rs`): 32-sample evenly spaced buffers per task, one previous-task sample
+  replayed every 10 training ticks during B/C + 24-tick final consolidation window
+  (84/984 ticks = 8.54% <= 10% cap); A/B/C `0.13x / 0.04x / 0.25x` of single-task MSE
+  (<= 1.25x gate); all existing suites bit-identical; `81` tests. Opt-in companion outside
+  `Graph` (`21,288 B` / `MCRP0010` unchanged); disabled = 0 ns. Findings: the final
+  consolidation window is the load-bearing part (re-fits weights to the final scaler stats);
+  nonlinear disjoint-product tasks do not jointly fit in this additive learner even when
+  interleaved (Autostep alpha collapse + resistance freeze + drifting per-node biases) —
+  nonlinear multi-task retention remains open. No `serve` op was added.
 - **Gap**: no replay and no retention benchmark; a Stage-1 reset archives some specialists and
   wipes the rest (`learner.rs:1624`), and the Skill Bank is not re-consolidated into the
   backbone. Plasticity resistance is per-node only (`memory.rs:10-23`).

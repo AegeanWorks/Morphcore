@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use morphcore::backend::{CpuL1Backend, ReasoningBackend};
 use morphcore::benchmark::{run_full_suite_median_with_workers, ScenarioId};
 use morphcore::chat::{run_chat_loop, ChatSession};
+use morphcore::continual::run_continual_suite;
 use morphcore::fsm::run_fsm_suite_with_workers;
 use morphcore::graph::Graph;
 use morphcore::heldout::run_heldout_suite;
@@ -33,6 +34,7 @@ fn print_help() {
     println!("  morphcore world [--workers <N|auto>]");
     println!("  morphcore fsm [--workers <N|auto>]");
     println!("  morphcore memory [--workers <N|auto>]");
+    println!("  morphcore continual");
     println!("  morphcore plan [--workers <N|auto>]");
     println!("  morphcore telemetry [--workers <N|auto>]");
     println!("  morphcore realdata");
@@ -1035,6 +1037,42 @@ fn main() {
                 (total_us as f64) / 1_000.0,
                 core::mem::size_of::<Graph>(),
                 workers_suffix(workers)
+            );
+        }
+        "continual" => {
+            if let Some(extra) = args.get(2) {
+                eprintln!("Unknown continual option: {extra}\nWhy: `continual` takes no options.\nFix: run `morphcore continual`.");
+                std::process::exit(2);
+            }
+            let report = run_continual_suite(0x5EED_C0DE);
+            println!(
+                "{:<20} {:>11} {:>13} {:>10} {:>11} {:>10}",
+                "Continual Task", "SingleMSE", "NoReplayMSE", "Ratio", "ReplayMSE", "Ratio"
+            );
+            println!("{}", "-".repeat(80));
+            for r in &report.tasks {
+                println!(
+                    "{:<20} {:>11.5} {:>13.5} {:>9.2}x {:>11.5} {:>9.2}x",
+                    r.name,
+                    r.single_task_mse,
+                    r.no_replay_mse,
+                    r.no_replay_ratio(),
+                    r.replay_mse,
+                    r.replay_ratio()
+                );
+            }
+            println!("{}", "-".repeat(80));
+            println!(
+                "Continual suite total: {:.2} ms | retained(tasks)={}/{} (<= {:.2}x gate) | replay budget: {}/{} ticks ({:.1}%, cap {:.0}%) | state={} B",
+                (report.elapsed_us as f64) / 1_000.0,
+                report.retained_tasks,
+                report.tasks.len(),
+                morphcore::continual::CONTINUAL_RETENTION_MAX,
+                report.replays,
+                report.ticks,
+                report.replay_budget_pct,
+                morphcore::continual::REPLAY_BUDGET_MAX_PCT,
+                core::mem::size_of::<Graph>()
             );
         }
         "plan" => {

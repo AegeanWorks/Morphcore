@@ -4393,3 +4393,74 @@ fn m2_long_gap_delayed_cue_assoc_wins_across_seeds() {
     }
     assert!(wins > 0, "long-gap wins must be > 0");
 }
+
+#[test]
+fn m3_continual_replay_consolidation_retains_a_and_b() {
+    use morphcore::continual::{run_continual_suite, CONTINUAL_RETENTION_MAX, REPLAY_BUDGET_MAX_PCT};
+    let r = run_continual_suite(0x5EED_C0DE);
+    assert_eq!(r.tasks.len(), 3);
+    // Forgetting baseline: without replay the early tasks are catastrophically forgotten.
+    assert!(
+        r.tasks[0].no_replay_ratio() > 10.0,
+        "A no-replay ratio {:.2}x should show forgetting",
+        r.tasks[0].no_replay_ratio()
+    );
+    assert!(
+        r.tasks[1].no_replay_ratio() > 10.0,
+        "B no-replay ratio {:.2}x should show forgetting",
+        r.tasks[1].no_replay_ratio()
+    );
+    // Gate: with replay consolidation, A, B (and C) stay within 1.25x of single-task MSE.
+    for t in &r.tasks {
+        assert!(
+            t.replay_ratio() <= CONTINUAL_RETENTION_MAX,
+            "{} replay ratio {:.3}x exceeds {:.2}x gate (single {:.5}, replay {:.5})",
+            t.name,
+            t.replay_ratio(),
+            CONTINUAL_RETENTION_MAX,
+            t.single_task_mse,
+            t.replay_mse
+        );
+        assert!(t.single_task_mse.is_finite() && t.no_replay_mse.is_finite() && t.replay_mse.is_finite());
+    }
+    assert_eq!(r.retained_tasks, 3);
+    assert!(r.replays > 0 && r.ticks > 0);
+    assert!(
+        r.replay_budget_pct <= REPLAY_BUDGET_MAX_PCT,
+        "replay budget {:.2}% exceeds {:.0}% cap",
+        r.replay_budget_pct,
+        REPLAY_BUDGET_MAX_PCT
+    );
+    assert!(r.replay_budget_pct > 0.0);
+}
+
+#[test]
+fn m3_replay_buffer_is_bounded_evenly_spaced_and_cyclic() {
+    use morphcore::continual::{generate_continual_stream, ReplayBuffer, REPLAY_BUFFER_CAP};
+    let stream = generate_continual_stream(0, 300, 100);
+    let mut buf = ReplayBuffer::from_stream(&stream, REPLAY_BUFFER_CAP);
+    assert_eq!(buf.len(), REPLAY_BUFFER_CAP);
+    assert!(!buf.is_empty());
+    let stride = 300 / REPLAY_BUFFER_CAP;
+    let first = buf.next_sample().expect("non-empty buffer");
+    assert_eq!(first.0, stream[0].0);
+    assert_eq!(first.1.to_bits(), stream[0].1.to_bits());
+    let mut last = first;
+    for _ in 1..REPLAY_BUFFER_CAP {
+        last = buf.next_sample().expect("non-empty buffer");
+    }
+    let expected_last = stream[(REPLAY_BUFFER_CAP - 1) * stride];
+    assert_eq!(last.0, expected_last.0);
+    assert_eq!(last.1.to_bits(), expected_last.1.to_bits());
+    // Cyclic wrap: the next call returns the first sample again.
+    let wrapped = buf.next_sample().expect("non-empty buffer");
+    assert_eq!(wrapped.0, first.0);
+    assert_eq!(wrapped.1.to_bits(), first.1.to_bits());
+    assert_eq!(buf.cursor(), REPLAY_BUFFER_CAP + 1);
+    // A small stream is capped by its length; an empty stream yields an empty buffer.
+    let small = ReplayBuffer::from_stream(&stream[..4], REPLAY_BUFFER_CAP);
+    assert_eq!(small.len(), 4);
+    let mut empty = ReplayBuffer::from_stream(&[], REPLAY_BUFFER_CAP);
+    assert!(empty.is_empty());
+    assert!(empty.next_sample().is_none());
+}

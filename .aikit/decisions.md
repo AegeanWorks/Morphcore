@@ -4,12 +4,13 @@
 
 ## ADR Index (generated)
 
-4 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+5 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **other** (3): 1, 2, 3
 - **projects** (1): 4
+- **ui** (1): 5
 
 <!-- adr-index:end -->
 
@@ -217,3 +218,57 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
   median 14.82 ms). Tasks 1-4 accuracy assertions are unchanged; task 5 adds new accuracy
   gates (`<= 0.20`, `>=4x` below linear and stateless). This threshold move is recorded here
   as required by PRINCIPLE-014 R2.
+
+### ADR-005: Add the continual-learning retention suite with bounded replay consolidation (M3/P20)
+- **Date**: 2027-01-02
+- **Status**: Accepted
+- **Context**: No retention benchmark existed. A probe showed that one default `Graph`
+  streamed sequentially over three tasks that a single additive backbone can represent
+  jointly (zero-mean linear maps on disjoint input pairs) loses the early tasks without
+  replay: `A` `0.00005635 -> 0.10956374` (`1944x`), `B` `0.00001485 -> 0.00641397`
+  (`432x`) after `A -> B -> C`. Diagnosis: the shared running input/target scaler is
+  re-estimated on each new task (e.g. `std_x(0)` falls from `0.581` single-task to `~0.33`
+  on the mixture), invalidating the weights learned under the old normalization, and
+  Autostep updates move shared intercepts. The nonlinear disjoint-product counterpart was
+  also probed (interleaved joint training included): the additive learner does not converge
+  to the joint optimum there (Product weight stalls around `0.4-0.5` instead of `1.0`:
+  Autostep `alpha` collapses to `ALPHA_MIN = 0.08`, Tier-2 `resistance` rises to `4.0`
+  (`resist_scale = 0.25`) and per-node redundant biases drift), so multi-task retention of
+  nonlinear specialists remains an open learner limitation and the M3 benchmark uses the
+  linear disjoint-pair sequence. A temporary opt-in `Graph::continual` no-wipe flag was
+  prototyped and reverted (the linear sequence triggers no Stage-1 wipe; the default and
+  continual-mode results were identical), so no `Graph` field was added.
+- **Decision**: add `src/continual.rs` and the `morphcore continual` CLI command (no
+  flags/workers; the suite is three sequential passes and ~5 ms). Tasks:
+  `A: y=0.9x0-0.7x1`, `B: y=0.8x2-0.4x3`, `C: y=-0.7x4+0.5x5`, each with only its pair
+  active (`U[-1,1]`), other inputs `0`; `300` training ticks, `300`-sample predict-only
+  test stream per task. Passes: (1) single-task reference = fresh `Graph` per task;
+  (2) no-replay sequence = one graph trained `A -> B -> C`; (3) replay sequence = same
+  with bounded replay consolidation: a `ReplayBuffer` of `32` evenly spaced samples per
+  task, one buffered sample from a previous task replayed round-robin every
+  `REPLAY_EVERY = 10` training ticks during tasks B and C (`30` each), plus a
+  `CONSOLIDATION_TICKS = 24`-tick final consolidation window cycling all three buffers.
+  Every replay is fed through the fused `Predictor::step` (reaches `learn_normalized`;
+  bit-identical to `update` for learning), `O(1)` per tick, no per-sample allocation. The
+  budget is `replays / (training ticks + replay ticks)`; the module publishes
+  `REPLAY_BUDGET_MAX_PCT = 10.0` and `CONTINUAL_RETENTION_MAX = 1.25` and reports
+  `retained_tasks`. The default `Graph` (`21,288 B`, `MCRP0010`), snapshot and all
+  existing suites are untouched (companion lives outside `Graph`). No `serve` op was added
+  (the roadmap's `{"op":"consolidate"}` was conditional).
+- **Consequences**: Gate PASS. `single`: A `0.00005635`, B `0.00001485`, C `0.00001354`;
+  `no_replay`: A `0.10956374` (`1944.25x`), B `0.00641397` (`431.85x`), C `0.00002602`
+  (`1.92x`); `replay`: A `0.00000737` (`0.1307x`), B `0.00000052` (`0.0353x`), C
+  `0.00000344` (`0.2539x`); `retained_tasks = 3/3` (`<= 1.25x`); replay budget `84/984`
+  ticks = `8.54%` (`<= 10%` cap). Deterministic and identical across graph seeds (the
+  linear path never consumes the evolution PRNG). All existing suites are bit-identical
+  to M2 (`bench`, `sealed`, `sealed --rls`, `stress`, `stress --rls`, `realdata`,
+  `heldout`, `telemetry`, `memory`, `fsm`, `plan`, `world`, `train`); `81` tests pass
+  (`79` + `m3_continual_replay_consolidation_retains_a_and_b` +
+  `m3_replay_buffer_is_bounded_evenly_spaced_and_cyclic`). Replay schedule notes:
+  `every 10 + 24` chosen (A `0.13x`, B `0.04x`, C `0.25x`, 8.54%) over `every 10 + 30`
+  (`0.02x/0.06x/0.02x`, 9.09%) and `every 11 + 30` (`0.42x/0.18x/0.40x`, 8.54%) so the
+  per-pass tick overhead (`84/900 = 9.3%`) and the budget both stay under `10%`; the
+  final consolidation window is the load-bearing part (with no interleaved replay and a
+  `90`-tick final window only, A/B/C are `0.29x/1.01x/0.78x` at a `9.1%` budget). Perf:
+  suite median `~4.5-6 ms`; replay pass `+84` ticks over the no-replay pass (`+9.3%`
+  ticks, `~3%` of the three-pass suite wall time); disabled = `0 ns` on the default path.

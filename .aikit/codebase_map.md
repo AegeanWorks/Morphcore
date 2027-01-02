@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `34`
+- **Total Rust Modules**: `35`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `73`
-- **Total Rust Public Functions**: `217`
-- **Total Rust Source Lines**: `16001`
+- **Total Rust Types**: `76`
+- **Total Rust Public Functions**: `231`
+- **Total Rust Source Lines**: `16369`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`34` module(s))
+- **Indexed**: python (`3` module(s)), rust (`35` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -98,6 +98,11 @@
 - **Types**: `ChatSession`
 - **Functions**: `new`, `handle_message`, `parse_feature_vector`, `run_chat_loop`
 
+### `src/continual.rs` (329 lines)
+> Continual-learning retention protocol with bounded replay consolidation (M3/P20).
+- **Types**: `ReplayBuffer`, `ContinualTaskReport`, `ContinualReport`
+- **Functions**: `train_stream_seed`, `eval_stream_seed`, `task_name`, `sample_continual_task`, `generate_continual_stream`, `predict_only_mse`, `from_stream`, `len`, `is_empty`, `cursor`, `next_sample`, `no_replay_ratio`, `replay_ratio`, `run_continual_suite`
+
 ### `src/detector.rs` (66 lines)
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
@@ -130,7 +135,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `scalar_readout_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (200 lines)
+### `src/lib.rs` (201 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -144,7 +149,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1402 lines)
+### `src/main.rs` (1440 lines)
 
 ### `src/memory.rs` (553 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
