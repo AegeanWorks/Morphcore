@@ -35,18 +35,18 @@ pub fn run_zero_echo_temporal_xor(seed: u64) -> PomdpTaskReport {
         let bit = if rng.next_f32_signed() >= 0.0 { 1.0 } else { -1.0 };
         let x = [bit, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let y = bit * prev_bit;
+        let pr = rec.step(&x, y);
+        let ps = stat.step(&x, y);
+        let pl = lin.step(&x, y);
         if t >= 350 {
-            let er = (y - rec.predict(&x)) as f64;
-            let es = (y - stat.predict(&x)) as f64;
-            let el = (y - lin.predict(&x)) as f64;
+            let er = (y - pr) as f64;
+            let es = (y - ps) as f64;
+            let el = (y - pl) as f64;
             r_se += er * er;
             s_se += es * es;
             l_se += el * el;
             n += 1;
         }
-        rec.update(&x, y);
-        stat.update(&x, y);
-        lin.update(&x, y);
         prev_bit = bit;
     }
     PomdpTaskReport {
@@ -78,18 +78,18 @@ pub fn run_velocity_hidden_physics(seed: u64) -> PomdpTaskReport {
         let vel_next = 0.85 * vel + 0.30 * a;
         let pos_next = (pos + vel_next).clamp(-3.0, 3.0);
         let y = vel_next;
+        let pr = rec.step(&x, y);
+        let ps = stat.step(&x, y);
+        let pl = lin.step(&x, y);
         if t >= 350 {
-            let er = (y - rec.predict(&x)) as f64;
-            let es = (y - stat.predict(&x)) as f64;
-            let el = (y - lin.predict(&x)) as f64;
+            let er = (y - pr) as f64;
+            let es = (y - ps) as f64;
+            let el = (y - pl) as f64;
             r_se += er * er;
             s_se += es * es;
             l_se += el * el;
             n += 1;
         }
-        rec.update(&x, y);
-        stat.update(&x, y);
-        lin.update(&x, y);
         vel = vel_next;
         pos = pos_next;
     }
@@ -131,20 +131,20 @@ pub fn run_delayed_cue_recall(seed: u64) -> PomdpTaskReport {
                     ([qv, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], cue * qv, true)
                 }
             };
+            // Feed the full unbroken chronological episode through `step` so `ring`
+            // preserves cue -> distractors -> query continuity for recurrent evolution.
+            let pr = rec.step(&x, y);
+            let ps = stat.step(&x, y);
+            let pl = lin.step(&x, y);
             if is_query && ep >= 120 {
-                let er = (y - rec.predict(&x)) as f64;
-                let es = (y - stat.predict(&x)) as f64;
-                let el = (y - lin.predict(&x)) as f64;
+                let er = (y - pr) as f64;
+                let es = (y - ps) as f64;
+                let el = (y - pl) as f64;
                 r_se += er * er;
                 s_se += es * es;
                 l_se += el * el;
                 n += 1;
             }
-            // Feed the full unbroken chronological episode into `update` so `ring`
-            // preserves cue -> distractors -> query continuity for recurrent evolution.
-            rec.update(&x, y);
-            stat.update(&x, y);
-            lin.update(&x, y);
         }
     }
     let _ = cue;
@@ -175,18 +175,18 @@ pub fn run_hidden_rule_flip(seed: u64) -> PomdpTaskReport {
         let x = [bit, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let sign = if t < 350 { 1.0 } else { -1.0 };
         let y = sign * bit * prev_bit;
+        let pr = rec.step(&x, y);
+        let ps = stat.step(&x, y);
+        let pl = lin.step(&x, y);
         if t >= 450 {
-            let er = (y - rec.predict(&x)) as f64;
-            let es = (y - stat.predict(&x)) as f64;
-            let el = (y - lin.predict(&x)) as f64;
+            let er = (y - pr) as f64;
+            let es = (y - ps) as f64;
+            let el = (y - pl) as f64;
             r_se += er * er;
             s_se += es * es;
             l_se += el * el;
             n += 1;
         }
-        rec.update(&x, y);
-        stat.update(&x, y);
-        lin.update(&x, y);
         prev_bit = bit;
     }
     PomdpTaskReport {

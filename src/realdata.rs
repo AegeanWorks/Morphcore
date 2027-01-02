@@ -164,13 +164,12 @@ fn eval_model<P: Predictor>(
     let mut se = 0.0f64;
     let mut n = 0usize;
     for (t, (x, &y)) in xs.iter().zip(ys.iter()).enumerate() {
-        let y_hat = model.predict(x);
+        let y_hat = model.step(x, y);
         if t >= eval_start {
             let e = (y - y_hat) as f64;
             se += e * e;
             n += 1;
         }
-        model.update(x, y);
     }
     se / (n.max(1) as f64)
 }
@@ -324,7 +323,7 @@ fn eval_wide_task(
         let yr = rls.predict_wide(xi);
         let mut xd = [0.0f32; D];
         xd.copy_from_slice(&x[..D]);
-        let yf = floor.predict(&xd);
+        let yf = floor.step(&xd, y);
         if t >= eval_start {
             se_n += ((y - yn) as f64).powi(2);
             se_r += ((y - yr) as f64).powi(2);
@@ -333,7 +332,6 @@ fn eval_wide_task(
         }
         nlms.update_wide(xi, y);
         rls.update_wide(xi, y);
-        floor.update(&xd, y);
     }
 
     RealDataTaskReport {

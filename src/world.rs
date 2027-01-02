@@ -335,15 +335,13 @@ pub fn run_causal_invariance_benchmark(seed: u64) -> CausalInvarianceReport {
             -y_causal + rng.next_normal(0.05)
         };
 
-        let y_mc = mc.predict(&x);
-        let y_lin = nlms.predict(&x);
+        let y_mc = mc.step(&x, y);
+        let y_lin = nlms.step(&x, y);
         if t >= 240 {
             mc_post += ((y - y_mc) as f64).powi(2);
             nlms_post += ((y - y_lin) as f64).powi(2);
             post_count += 1;
         }
-        mc.update(&x, y);
-        nlms.update(&x, y);
     }
 
     CausalInvarianceReport {

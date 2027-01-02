@@ -134,10 +134,9 @@ fn eval_morphcore_scalar(seed: u64, xs: &[[f32; D]], ys: &[f32]) -> (f64, u32) {
     let mut g = Graph::new(seed);
     let mut se = 0.0f64;
     for (x, &y) in xs.iter().zip(ys.iter()) {
-        let y_hat = g.predict(x);
+        let y_hat = g.step(x, y);
         let e = (y - y_hat) as f64;
         se += e * e;
-        g.update(x, y);
     }
     (se / (xs.len().max(1) as f64), g.committed_mutations)
 }
@@ -146,10 +145,9 @@ fn eval_std_nlms(xs: &[[f32; D]], ys: &[f32]) -> f64 {
     let mut m = StdNlmsBaseline::default();
     let mut se = 0.0f64;
     for (x, &y) in xs.iter().zip(ys.iter()) {
-        let y_hat = m.predict(x);
+        let y_hat = m.step(x, y);
         let e = (y - y_hat) as f64;
         se += e * e;
-        m.update(x, y);
     }
     se / (xs.len().max(1) as f64)
 }
@@ -158,10 +156,9 @@ fn eval_std_reset_nlms(xs: &[[f32; D]], ys: &[f32]) -> f64 {
     let mut m = StdResetNlmsBaseline::default();
     let mut se = 0.0f64;
     for (x, &y) in xs.iter().zip(ys.iter()) {
-        let y_hat = m.predict(x);
+        let y_hat = m.step(x, y);
         let e = (y - y_hat) as f64;
         se += e * e;
-        m.update(x, y);
     }
     se / (xs.len().max(1) as f64)
 }
@@ -172,10 +169,9 @@ fn eval_flat_moe_std(xs: &[[f32; D]], ys: &[f32]) -> f64 {
     let mut se = 0.0f64;
     for (x, &y) in xs.iter().zip(ys.iter()) {
         let xn = scaler.normalize_x(x);
-        let y_hat = m.predict(&xn);
+        let y_hat = m.step(&xn, y);
         let e = (y - y_hat) as f64;
         se += e * e;
-        m.update(&xn, y);
         scaler.observe(x, y);
     }
     se / (xs.len().max(1) as f64)
@@ -248,13 +244,11 @@ fn eval_two_scalar_graphs(xs: &[[f32; D]], ys: &[[f32; 2]], seed: u64) -> f64 {
     let mut g1 = Graph::new(seed ^ 0x2222);
     let mut se = 0.0f64;
     for (x, y) in xs.iter().zip(ys.iter()) {
-        let p0 = g0.predict(x);
-        let p1 = g1.predict(x);
+        let p0 = g0.step(x, y[0]);
+        let p1 = g1.step(x, y[1]);
         let e0 = (y[0] - p0) as f64;
         let e1 = (y[1] - p1) as f64;
         se += 0.5 * (e0 * e0 + e1 * e1);
-        g0.update(x, y[0]);
-        g1.update(x, y[1]);
     }
     se / (xs.len().max(1) as f64)
 }
@@ -265,21 +259,21 @@ fn eval_two_linear_multi(xs: &[[f32; D]], ys: &[[f32; 2]], reset: bool) -> f64 {
         let mut h0 = StdResetNlmsBaseline::default();
         let mut h1 = StdResetNlmsBaseline::default();
         for (x, y) in xs.iter().zip(ys.iter()) {
-            let e0 = (y[0] - h0.predict(x)) as f64;
-            let e1 = (y[1] - h1.predict(x)) as f64;
+            let p0 = h0.step(x, y[0]);
+            let p1 = h1.step(x, y[1]);
+            let e0 = (y[0] - p0) as f64;
+            let e1 = (y[1] - p1) as f64;
             se += 0.5 * (e0 * e0 + e1 * e1);
-            h0.update(x, y[0]);
-            h1.update(x, y[1]);
         }
     } else {
         let mut h0 = StdNlmsBaseline::default();
         let mut h1 = StdNlmsBaseline::default();
         for (x, y) in xs.iter().zip(ys.iter()) {
-            let e0 = (y[0] - h0.predict(x)) as f64;
-            let e1 = (y[1] - h1.predict(x)) as f64;
+            let p0 = h0.step(x, y[0]);
+            let p1 = h1.step(x, y[1]);
+            let e0 = (y[0] - p0) as f64;
+            let e1 = (y[1] - p1) as f64;
             se += 0.5 * (e0 * e0 + e1 * e1);
-            h0.update(x, y[0]);
-            h1.update(x, y[1]);
         }
     }
     se / (xs.len().max(1) as f64)
@@ -369,13 +363,12 @@ fn eval_lag_morphcore(series: &[f32], seed: u64, lags: usize, post_start: usize)
     for t in lags..series.len() {
         let x = lag_features(series, t, lags);
         let y = series[t];
-        let y_hat = g.predict(&x);
+        let y_hat = g.step(&x, y);
         if t >= post_start {
             let e = (y - y_hat) as f64;
             se += e * e;
             count += 1;
         }
-        g.update(&x, y);
     }
     (se / (count.max(1) as f64), g.committed_mutations)
 }
@@ -388,26 +381,24 @@ fn eval_lag_std_nlms(series: &[f32], lags: usize, post_start: usize, reset: bool
         for t in lags..series.len() {
             let x = lag_features(series, t, lags);
             let y = series[t];
-            let y_hat = m.predict(&x);
+            let y_hat = m.step(&x, y);
             if t >= post_start {
                 let e = (y - y_hat) as f64;
                 se += e * e;
                 count += 1;
             }
-            m.update(&x, y);
         }
     } else {
         let mut m = StdNlmsBaseline::default();
         for t in lags..series.len() {
             let x = lag_features(series, t, lags);
             let y = series[t];
-            let y_hat = m.predict(&x);
+            let y_hat = m.step(&x, y);
             if t >= post_start {
                 let e = (y - y_hat) as f64;
                 se += e * e;
                 count += 1;
             }
-            m.update(&x, y);
         }
     }
     se / (count.max(1) as f64)

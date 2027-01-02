@@ -4,11 +4,11 @@
 
 ## ADR Index (generated)
 
-1 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+2 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
-- **other** (1): 1
+- **other** (2): 1, 2
 
 <!-- adr-index:end -->
 
@@ -84,4 +84,41 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
     suite (shift vs spike families, recovery ticks, held-out nile, telemetry) for a marginal
     sealed gain, so none clears the sealed + zero-regression gate. P15 remains at a local
     optimum.
+
+### ADR-002: Adopt the bit-identical fused predict+update step (M0/P17) with a default-path speed contract
+- **Date**: 2027-01-02
+- **Status**: Accepted
+- **Context**: The speed audit measured the default scalar tick at `1266–2507 ns/sample` on
+  `bench` (`reset-nlms` 37–39 ns) and found redundant work per tick while the Hedge readout
+  is active: 3 `forward` passes, 3 `rls_phi` builds, 3 RLS dots, 2 `normalize_x` calls, 26
+  f64 square roots (`std_x`/`std_y` recomputed per call) and 169 f64 divisions in
+  `rls_update`; even after `hedge_w` collapses to 0, 2 forwards remain. Host timing jitter is
+  large (same workload varied ~1.0–2.2 µs/sample between runs), and `bench` timing had 1 µs
+  quantisation (`as_micros`).
+- **Decision**: Add `Predictor::step(x, y) -> f32` (default body = `predict` then `update`)
+  with a fused `Graph` scalar override sharing one `normalize_x`, `y_norm`, `forward`,
+  `rls_phi` and f64 RLS dot between prediction, Hedge/RLS readout update and
+  `learn_normalized` (via `learn_normalized_with_fwd`); route every suite/scoring loop
+  through `step`; collect `rls_phi` activation candidates once (selected active nodes);
+  allocate recovery error vectors only for MorphCore in `stress::eval_model`; compute
+  `ns_per_sample` from nanoseconds; add `bench --reps N` (default 5, median of N runs) and
+  `bench --json`. The default path MUST stay bit-identical: no numeric micro-opt
+  (e.g. rls reciprocal-lambda, fma, approximation) is part of M0.
+- **Consequences**: All suite outputs are bit-identical to the P15 baseline (`sealed`,
+  `sealed --rls`, `stress`, `stress --rls`, `bench`, `realdata`, `heldout`, `telemetry`,
+  `memory`, `fsm`, `plan`, `world`, `train`), verified by full-suite text comparison and
+  new 4000-sample `to_bits` tests (`m0_fused_step_matches_predict_update_bit_for_bit`,
+  `m0_bench_median_reps_match_single_run_mse`); 74 tests pass. Median-of-25/15 alternating
+  reps vs the P15 binary: `bench` aggregate `1.86 → 1.55 µs/sample` (`1.19x`; every
+  scenario `1.14–1.27x`), `sealed` `1.16x`, `stress` `1.27x`, `memory` `1.14x`, `train`
+  `1.24x` (min ratios `1.13x/1.13x/1.13x/1.10x`). `Graph` stays `21,288 B` / `MCRP0010`,
+  zero per-tick heap allocation, zero external crates. Dropped from M0: reciprocal-λ hoist
+  (measured no speedup `0.96x` on `sealed` and not provably bit-identical; its full-suite
+  outputs and full-precision `bench` MSEs were identical, kept as a future candidate only if
+  a numeric-change A/B is ever warranted) and shared `std` hoisting (left for a later pass).
+  The `1.0 µs/sample` target was not reached (`1.55 µs/sample`, `1.19x`); remaining cost is
+  the Autostep backward's per-weight `exp`, 32-slot forward/closure scans on specialist
+  graphs, and `uncertainty_from_forward`'s 8 `std` square roots. Future milestones inherit
+  the default-path perf guard: no `bench` scenario and no suite wall median may regress
+  `> 5%`, and opt-in features must cost `0 ns` when disabled.
 

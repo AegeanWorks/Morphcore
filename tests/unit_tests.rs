@@ -4126,3 +4126,85 @@ fn p19_default_scalar_hedge_readout() {
     let _ = std::fs::remove_file(&snap);
     let _ = std::fs::remove_dir(&dir);
 }
+
+#[test]
+fn m0_fused_step_matches_predict_update_bit_for_bit() {
+    use morphcore::graph::Graph;
+    let ctors: [(&str, fn(u64) -> Graph); 3] = [
+        ("default", Graph::new),
+        ("rls", Graph::new_rls),
+        ("recurrent", Graph::new_recurrent),
+    ];
+    let mut rng = SplitMix64::new(0x0F05ED);
+    let mut stream: Vec<([f32; D], f32)> = Vec::with_capacity(4000);
+    for t in 0..4000usize {
+        let mut x = [0.0f32; D];
+        for v in x.iter_mut() {
+            *v = rng.next_f32_signed();
+        }
+        let y = if t % 2 == 0 {
+            0.6 * x[0] + 0.4 * x[1] * x[2] - 0.3 * x[3].tanh()
+        } else {
+            0.6 * x[0] + 0.4 * x[1] - 0.2 * x[2]
+        };
+        stream.push((x, y));
+    }
+    for (name, ctor) in ctors {
+        let mut pair = ctor(7);
+        let mut fused = ctor(7);
+        let mut se_pair = 0.0f64;
+        let mut se_fused = 0.0f64;
+        for (t, (x, y)) in stream.iter().enumerate() {
+            let pa = pair.predict(x);
+            let pb = fused.step(x, *y);
+            assert_eq!(
+                pa.to_bits(),
+                pb.to_bits(),
+                "{name}: fused step prediction differs at t={t}"
+            );
+            se_pair += ((*y - pa) as f64).powi(2);
+            se_fused += ((*y - pb) as f64).powi(2);
+            pair.update(x, *y);
+        }
+        assert_eq!(se_pair.to_bits(), se_fused.to_bits(), "{name}: MSE bits differ");
+        assert_eq!(pair.committed_mutations(), fused.committed_mutations());
+        assert_eq!(pair.topology_hash(), fused.topology_hash());
+        assert_eq!(pair.hedge_w.to_bits(), fused.hedge_w.to_bits());
+        assert_eq!(pair.tick, fused.tick);
+    }
+    // Non-finite samples must leave state untouched on both paths.
+    let mut dirty = stream[..200].to_vec();
+    dirty[10].0[3] = f32::NAN;
+    dirty[50].1 = f32::NAN;
+    dirty[120].0[0] = f32::INFINITY;
+    for (name, ctor) in ctors {
+        let mut pair = ctor(7);
+        let mut fused = ctor(7);
+        for (t, (x, y)) in dirty.iter().enumerate() {
+            let pa = pair.predict(x);
+            let pb = fused.step(x, *y);
+            assert_eq!(pa.to_bits(), pb.to_bits(), "{name}: NaN-stream pred t={t}");
+            pair.update(x, *y);
+        }
+        assert_eq!(pair.committed_mutations(), fused.committed_mutations());
+        assert_eq!(pair.tick, fused.tick);
+        assert_eq!(pair.hedge_w.to_bits(), fused.hedge_w.to_bits());
+    }
+}
+
+#[test]
+fn m0_bench_median_reps_match_single_run_mse() {
+    use morphcore::benchmark::{run_full_suite, run_full_suite_median_with_workers};
+    let (single, _) = run_full_suite();
+    let (med, _) = run_full_suite_median_with_workers(1, 2);
+    assert_eq!(single.len(), med.len());
+    assert!(!med.is_empty());
+    for (a, b) in single.iter().zip(med.iter()) {
+        assert_eq!(a.model_name, b.model_name);
+        assert_eq!(a.scenario, b.scenario);
+        assert_eq!(a.mean_mse.to_bits(), b.mean_mse.to_bits());
+        assert_eq!(a.worst_mse.to_bits(), b.worst_mse.to_bits());
+        assert_eq!(a.mean_mutations.to_bits(), b.mean_mutations.to_bits());
+        assert!(b.ns_per_sample.is_finite() && b.ns_per_sample > 0.0);
+    }
+}

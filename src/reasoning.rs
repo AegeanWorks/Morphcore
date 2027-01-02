@@ -299,8 +299,8 @@ pub fn train_reasoning_curriculum(
             let mut nlms = FixedNlmsBaseline::default();
             for _ in 0..samples_per_task {
                 let (x, y) = sample_reasoning_problem(task, &mut rng);
-                graph.update(&x, y);
-                nlms.update(&x, y);
+                graph.step(&x, y);
+                nlms.step(&x, y);
             }
             total_samples += samples_per_task;
 

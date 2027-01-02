@@ -3,7 +3,7 @@ use std::io::{self, BufReader};
 use std::path::PathBuf;
 
 use morphcore::backend::{CpuL1Backend, ReasoningBackend};
-use morphcore::benchmark::{run_full_suite_with_workers, ScenarioId};
+use morphcore::benchmark::{run_full_suite_median_with_workers, ScenarioId};
 use morphcore::chat::{run_chat_loop, ChatSession};
 use morphcore::fsm::run_fsm_suite_with_workers;
 use morphcore::graph::Graph;
@@ -28,7 +28,7 @@ use morphcore::{D, MAX_HEADS, MAX_RAW_IN};
 fn print_help() {
     println!("morphcore - L1-cache-resident self-reshaping continual predictor");
     println!("Usage:");
-    println!("  morphcore bench [--workers <N|auto>]");
+    println!("  morphcore bench [--workers <N|auto>] [--reps <N>] [--json]");
     println!("  morphcore train [--suite all|logic|math|code] [--rounds <N>] [--samples <N>] [--recurrent] [--load <snap>] [--save <snap>]");
     println!("  morphcore world [--workers <N|auto>]");
     println!("  morphcore fsm [--workers <N|auto>]");
@@ -87,6 +87,97 @@ fn parse_suite_args(args: &[String], cmd: &str) -> Result<usize, i32> {
         }
     }
     Ok(workers)
+}
+
+/// Parse `bench [--workers <N|auto>] [--reps <N>] [--json]` (default workers 1, reps 5).
+fn parse_bench_args(args: &[String]) -> Result<(usize, usize, bool), i32> {
+    let mut workers = 1usize;
+    let mut reps = 5usize;
+    let mut json = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--workers" if i + 1 < args.len() => {
+                workers = parse_workers_value(&args[i + 1], "bench")?;
+                i += 2;
+            }
+            "--workers" => {
+                eprintln!(
+                    "Missing value for --workers.\nWhy: flag requires a count or 'auto'.\nFix: pass e.g. `bench --workers 4`."
+                );
+                return Err(2);
+            }
+            "--reps" if i + 1 < args.len() => {
+                match args[i + 1].parse::<usize>() {
+                    Ok(v) if (1..=99).contains(&v) => reps = v,
+                    _ => {
+                        eprintln!(
+                            "Invalid --reps value '{}'.\nWhy: must be an integer in 1..=99.\nFix: pass e.g. `bench --reps 5`.",
+                            args[i + 1]
+                        );
+                        return Err(2);
+                    }
+                }
+                i += 2;
+            }
+            "--reps" => {
+                eprintln!(
+                    "Missing value for --reps.\nWhy: flag requires a repetition count.\nFix: pass e.g. `bench --reps 5`."
+                );
+                return Err(2);
+            }
+            "--json" => {
+                json = true;
+                i += 1;
+            }
+            other => {
+                eprintln!("Unknown bench option: {other}\nWhy: unsupported flag.\nFix: run `morphcore --help`.");
+                return Err(2);
+            }
+        }
+    }
+    Ok((workers, reps, json))
+}
+
+fn json_f64(v: f64) -> String {
+    if v.is_finite() {
+        format!("{v}")
+    } else {
+        "null".to_string()
+    }
+}
+
+fn print_bench_json(
+    results: &[morphcore::benchmark::ModelScenarioResult],
+    total_us: u64,
+    workers: usize,
+    reps: usize,
+) {
+    println!("{{");
+    println!("  \"workers\": {workers},");
+    println!("  \"reps\": {reps},");
+    println!("  \"total_ms\": {},", json_f64((total_us as f64) / 1_000.0));
+    println!("  \"results\": [");
+    for (i, r) in results.iter().enumerate() {
+        let comma = if i + 1 == results.len() { "" } else { "," };
+        println!(
+            "    {{\"scenario\": \"{}\", \"model\": \"{}\", \"mean_mse\": {}, \"worst_mse\": {}, \"first_phase_mse\": {}, \"last_phase_mse\": {}, \"elapsed_us\": {}, \"ns_per_sample\": {}, \"state_bytes\": {}, \"topology_changed\": {}, \"mean_mutations\": {}}}{}",
+            r.scenario.name(),
+            r.model_name,
+            json_f64(r.mean_mse),
+            json_f64(r.worst_mse),
+            json_f64(r.first_phase_mse),
+            json_f64(r.last_phase_mse),
+            r.elapsed_us,
+            json_f64(r.ns_per_sample),
+            r.state_bytes,
+            if r.topology_changed { "true" } else { "false" },
+            json_f64(r.mean_mutations),
+            comma
+        );
+    }
+    println!("  ]");
+    println!("}}");
 }
 
 fn workers_suffix(workers: usize) -> String {
@@ -791,37 +882,47 @@ fn main() {
     match cmd {
         "--help" | "-h" | "help" => print_help(),
         "bench" => {
-            let workers = match parse_suite_args(&args[2..], "bench") {
-                Ok(w) => w,
+            let (workers, reps, json) = match parse_bench_args(&args[2..]) {
+                Ok(v) => v,
                 Err(code) => std::process::exit(code),
             };
-            let (results, total_us) = run_full_suite_with_workers(workers);
-            println!(
-                "{:<24} {:<12} {:>9} {:>9} {:>8} {:>6} {:>5} {:>7}",
-                "Scenario", "Model", "MeanMSE", "WorstMSE", "ns/smp", "Muts", "Topo", "Bytes"
-            );
-            println!("{}", "-".repeat(88));
-            for &scenario in &ScenarioId::ALL {
-                for r in results.iter().filter(|r| r.scenario == scenario) {
-                    println!(
-                        "{:<24} {:<12} {:>9.4} {:>9.4} {:>8.1} {:>6.1} {:>5} {:>7}",
-                        r.scenario.name(),
-                        r.model_name,
-                        r.mean_mse,
-                        r.worst_mse,
-                        r.ns_per_sample,
-                        r.mean_mutations,
-                        if r.topology_changed { "yes" } else { "no" },
-                        r.state_bytes
-                    );
+            let (results, total_us) = run_full_suite_median_with_workers(workers, reps);
+            if json {
+                print_bench_json(&results, total_us, workers, reps);
+            } else {
+                println!(
+                    "{:<24} {:<12} {:>9} {:>9} {:>8} {:>6} {:>5} {:>7}",
+                    "Scenario", "Model", "MeanMSE", "WorstMSE", "ns/smp", "Muts", "Topo", "Bytes"
+                );
+                println!("{}", "-".repeat(88));
+                for &scenario in &ScenarioId::ALL {
+                    for r in results.iter().filter(|r| r.scenario == scenario) {
+                        println!(
+                            "{:<24} {:<12} {:>9.4} {:>9.4} {:>8.1} {:>6.1} {:>5} {:>7}",
+                            r.scenario.name(),
+                            r.model_name,
+                            r.mean_mse,
+                            r.worst_mse,
+                            r.ns_per_sample,
+                            r.mean_mutations,
+                            if r.topology_changed { "yes" } else { "no" },
+                            r.state_bytes
+                        );
+                    }
                 }
+                println!("{}", "-".repeat(88));
+                let reps_suffix = if reps > 1 {
+                    format!(" | median of {reps} reps")
+                } else {
+                    String::new()
+                };
+                println!(
+                    "Full suite total: {:.2} ms (7 scenarios x 5 models x 3 seeds){}{}",
+                    (total_us as f64) / 1_000.0,
+                    workers_suffix(workers),
+                    reps_suffix
+                );
             }
-            println!("{}", "-".repeat(88));
-            println!(
-                "Full suite total: {:.2} ms (7 scenarios x 5 models x 3 seeds){}",
-                (total_us as f64) / 1_000.0,
-                workers_suffix(workers)
-            );
         }
         "train" => {
             let code = run_train_cli(&args[2..]);

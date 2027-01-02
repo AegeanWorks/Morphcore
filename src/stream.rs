@@ -280,7 +280,7 @@ pub fn run_stream_with_options<R: BufRead>(
                 } else {
                     let mut x8 = [0.0f32; D];
                     x8.copy_from_slice(&lag_buf[..D]);
-                    graph.predict(&x8)
+                    graph.step(&x8, s_t)
                 };
                 let v_hat = match base_level {
                     Some(pv) => pv + z_hat,
@@ -290,10 +290,6 @@ pub fn run_stream_with_options<R: BufRead>(
                 se_sum += sq_err(y, y_hat);
                 if wide {
                     graph.update_raw(&lag_buf[..wide_rd], wide_rd, s_t);
-                } else {
-                    let mut x8 = [0.0f32; D];
-                    x8.copy_from_slice(&lag_buf[..D]);
-                    graph.update(&x8, s_t);
                 }
                 rows += 1;
             }
@@ -428,10 +424,9 @@ pub fn run_stream_with_options<R: BufRead>(
             let mut x = [0.0f32; D];
             x.copy_from_slice(&xf[..D]);
             let y = y_vec[0];
-            let z_hat = graph.predict(&x);
+            let z_hat = graph.step(&x, yt_vec[0]);
             let y_hat = if opts.log_target { sexp1m(z_hat) } else { z_hat };
             se_sum += sq_err(y, y_hat);
-            graph.update(&x, yt_vec[0]);
         }
         rows += 1;
     }

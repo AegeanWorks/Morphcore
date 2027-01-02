@@ -1,7 +1,7 @@
 # MorphCore Brain-Like Roadmap
 
 - **Date**: 2027-01-02
-- **Status**: Planned (programme M0–M6 / P17–P23, one AIKit task per milestone)
+- **Status**: M0 (P17) shipped 2027-01-02 (see `docs/MEASUREMENTS.md` + ADR-002); M1–M6 (P18–P23) planned
 - **Goal**: move MorphCore from a compact online adaptive predictor to a brain-like learner —
   one that *represents* raw streams, *remembers* over long horizons and revisits, *retains*
   across tasks, and *acts* from reward — while staying **lightning fast**: L1-resident,

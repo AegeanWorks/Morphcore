@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use crate::parallel::map_ordered;
 use crate::prng::SplitMix64;
 use crate::{Predictor, D};
 
@@ -191,7 +192,7 @@ where
         let phase_len = 64usize.min(n);
 
         for (t, sample) in stream.iter().enumerate() {
-            let y_hat = model.predict(&sample.x);
+            let y_hat = model.step(&sample.x, sample.y);
             let err = (sample.y - y_hat) as f64;
             let err2 = err * err;
             se_all += err2;
@@ -201,7 +202,6 @@ where
             if t >= n - phase_len {
                 se_last += err2;
             }
-            model.update(&sample.x, sample.y);
         }
 
         let mse = se_all / (n as f64);
@@ -216,7 +216,8 @@ where
             any_topo_change = true;
         }
     }
-    let elapsed_us = t0.elapsed().as_micros() as u64;
+    let elapsed_ns = t0.elapsed().as_nanos() as u64;
+    let elapsed_us = elapsed_ns / 1_000;
     let total_samples = (n * SEED_COUNT) as f64;
 
     ModelScenarioResult {
@@ -227,7 +228,7 @@ where
         first_phase_mse: first_phase_sum / (SEED_COUNT as f64),
         last_phase_mse: last_phase_sum / (SEED_COUNT as f64),
         elapsed_us,
-        ns_per_sample: (elapsed_us as f64 * 1_000.0) / total_samples,
+        ns_per_sample: (elapsed_ns as f64) / total_samples,
         state_bytes,
         topology_changed: any_topo_change,
         mean_mutations: (total_mutations as f64) / (SEED_COUNT as f64),
@@ -237,23 +238,55 @@ where
 /// Run all 4 baselines + MorphCore across all 7 scenarios on `workers` threads
 /// (`0` = auto), preserving deterministic scenario-major model order.
 pub fn run_full_suite_with_workers(workers: usize) -> (Vec<ModelScenarioResult>, u64) {
+    let t0 = Instant::now();
+    let results = map_ordered(SCENARIO_COUNT * 5, workers, |idx| {
+        evaluate_bench_entry(idx)
+    });
+    (results, t0.elapsed().as_micros() as u64)
+}
+
+fn evaluate_bench_entry(idx: usize) -> ModelScenarioResult {
     use crate::baselines::{
         FixedNlmsBaseline, FlatMoeBaseline, NoOpMeanBaseline, ResetNlmsBaseline,
     };
     use crate::graph::Graph;
-    use crate::parallel::map_ordered;
+    let scenario = ScenarioId::ALL[idx / 5];
+    match idx % 5 {
+        0 => evaluate_model(scenario, NoOpMeanBaseline::default),
+        1 => evaluate_model(scenario, FixedNlmsBaseline::default),
+        2 => evaluate_model(scenario, ResetNlmsBaseline::default),
+        3 => evaluate_model(scenario, FlatMoeBaseline::default),
+        _ => evaluate_model(scenario, || Graph::new(0x5EED_0001)),
+    }
+}
+
+/// Median-of-`reps` benchmark run: repeats the full suite and reports the per-entry
+/// median `ns_per_sample` / `elapsed_us` (MSE fields are deterministic and identical
+/// across reps). `benchmark.rs` timing is quantised to whole microseconds per rep, so
+/// `reps >= 5` is recommended on noisy hosts.
+pub fn run_full_suite_median_with_workers(
+    workers: usize,
+    reps: usize,
+) -> (Vec<ModelScenarioResult>, u64) {
+    let reps = reps.max(1);
+    if reps == 1 {
+        return run_full_suite_with_workers(workers);
+    }
     let t0 = Instant::now();
-    let results = map_ordered(SCENARIO_COUNT * 5, workers, |idx| {
-        let scenario = ScenarioId::ALL[idx / 5];
-        match idx % 5 {
-            0 => evaluate_model(scenario, NoOpMeanBaseline::default),
-            1 => evaluate_model(scenario, FixedNlmsBaseline::default),
-            2 => evaluate_model(scenario, ResetNlmsBaseline::default),
-            3 => evaluate_model(scenario, FlatMoeBaseline::default),
-            _ => evaluate_model(scenario, || Graph::new(0x5EED_0001)),
-        }
-    });
-    (results, t0.elapsed().as_micros() as u64)
+    let mut runs: Vec<Vec<ModelScenarioResult>> = Vec::with_capacity(reps);
+    for _ in 0..reps {
+        runs.push(map_ordered(SCENARIO_COUNT * 5, workers, evaluate_bench_entry));
+    }
+    let mut out = runs[0].clone();
+    for (idx, entry) in out.iter_mut().enumerate() {
+        let mut ns: Vec<f64> = runs.iter().map(|r| r[idx].ns_per_sample).collect();
+        ns.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        entry.ns_per_sample = ns[ns.len() / 2];
+        let mut us: Vec<u64> = runs.iter().map(|r| r[idx].elapsed_us).collect();
+        us.sort_unstable();
+        entry.elapsed_us = us[us.len() / 2];
+    }
+    (out, t0.elapsed().as_micros() as u64)
 }
 
 /// Run all 4 baselines + MorphCore across all 7 scenarios and return results + total elapsed microseconds.

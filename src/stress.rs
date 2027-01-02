@@ -387,26 +387,37 @@ fn recover_ticks(mc_errs: &[f64], pre_end: usize, measure_from: usize) -> f64 {
     (mc_errs.len() - 1 - measure_from) as f64
 }
 
-fn eval_model(model: &mut dyn Predictor, xs: &[[f32; D]], ys: &[f32], eval_start: usize) -> (f64, Vec<f64>) {
+fn eval_model(
+    model: &mut dyn Predictor,
+    xs: &[[f32; D]],
+    ys: &[f32],
+    eval_start: usize,
+    collect_errs: bool,
+) -> (f64, Vec<f64>) {
     let mut imputer = MeanImputer::new();
     let mut se = 0.0f64;
     let mut n = 0usize;
-    let mut errs = Vec::with_capacity(xs.len());
+    let mut errs = if collect_errs {
+        Vec::with_capacity(xs.len())
+    } else {
+        Vec::new()
+    };
     for (t, (x, &y)) in xs.iter().zip(ys.iter()).enumerate() {
         let filled = imputer.fill(x);
-        let y_hat = model.predict(&filled);
+        let y_hat = model.step(&filled, y);
         let e = if y.is_finite() && y_hat.is_finite() {
             (y - y_hat) as f64
         } else {
             0.0
         };
-        errs.push(e * e);
+        if collect_errs {
+            errs.push(e * e);
+        }
         if t >= eval_start {
             se += e * e;
             n += 1;
         }
         imputer.observe(x);
-        model.update(&filled, y);
     }
     (se / (n.max(1) as f64), errs)
 }
@@ -427,15 +438,15 @@ pub(crate) fn score_task(task: &StressTask, seed: u64, opts: StressOptions) -> T
     } else {
         Graph::new(seed)
     };
-    let (mc_mse, mc_errs) = eval_model(&mut mc, &task.xs, &task.ys, eval_start);
+    let (mc_mse, mc_errs) = eval_model(&mut mc, &task.xs, &task.ys, eval_start, true);
     let mut nlms = StdNlmsBaseline::default();
-    let (nlms_mse, _) = eval_model(&mut nlms, &task.xs, &task.ys, eval_start);
+    let (nlms_mse, _) = eval_model(&mut nlms, &task.xs, &task.ys, eval_start, false);
     let mut rls = OnlineRlsBaseline::default();
-    let (rls_mse, _) = eval_model(&mut rls, &task.xs, &task.ys, eval_start);
+    let (rls_mse, _) = eval_model(&mut rls, &task.xs, &task.ys, eval_start, false);
     let mut mlp = OnlineMlpBaseline::default();
-    let (mlp_mse, _) = eval_model(&mut mlp, &task.xs, &task.ys, eval_start);
+    let (mlp_mse, _) = eval_model(&mut mlp, &task.xs, &task.ys, eval_start, false);
     let mut floor = NoOpMeanBaseline::default();
-    let (floor_mse, _) = eval_model(&mut floor, &task.xs, &task.ys, eval_start);
+    let (floor_mse, _) = eval_model(&mut floor, &task.xs, &task.ys, eval_start, false);
     let recovery = match (task.shift_at, task.recovery_from) {
         (Some(pre_end), Some(from)) => recover_ticks(&mc_errs, pre_end, from),
         _ => f64::NAN,

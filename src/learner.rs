@@ -1253,45 +1253,82 @@ impl Graph {
         // each column bound to the same node across ticks; ranking by the current output
         // magnitude swaps column identities whenever activations reorder (label switching
         // that scrambles the learned RLS weights once specialist nodes are active).
+        // Eligible candidates are exactly the selected active nodes (at most
+        // BACKBONE_NODES + K_SELECT); collecting them once avoids re-scanning all
+        // MAX_NODES slots for each of the RLS_K columns. The (err_ema, index) selection
+        // order is identical to scanning the full array.
+        let mut cand = [0usize; MAX_NODES];
+        let mut n_cand = 0usize;
+        for i in 0..MAX_NODES {
+            if fwd.selected[i] && self.nodes[i].active {
+                cand[n_cand] = i;
+                n_cand += 1;
+            }
+        }
         let mut used = [false; MAX_NODES];
         let mut slot = 0usize;
-        while slot < RLS_K {
-            let mut best = usize::MAX;
+        while slot < RLS_K && slot < n_cand {
+            let mut best_slot = usize::MAX;
             let mut best_err = f64::INFINITY;
-            for i in 0..MAX_NODES {
-                if used[i] || !fwd.selected[i] || !self.nodes[i].active {
+            let mut best_node = usize::MAX;
+            for j in 0..n_cand {
+                if used[j] {
                     continue;
                 }
-                let e = self.nodes[i].err_ema;
-                if e < best_err || (e == best_err && i < best) {
+                let ni = cand[j];
+                let e = self.nodes[ni].err_ema;
+                if e < best_err || (e == best_err && ni < best_node) {
                     best_err = e;
-                    best = i;
+                    best_node = ni;
+                    best_slot = j;
                 }
             }
-            if best == usize::MAX {
+            if best_slot == usize::MAX {
                 break;
             }
-            used[best] = true;
-            phi[D + slot] = fwd.out[best] as f64;
+            used[best_slot] = true;
+            phi[D + slot] = fwd.out[best_node] as f64;
             slot += 1;
         }
         phi[RLS_DIM - 1] = 1.0;
         phi
     }
 
-    /// Normalized RLS readout on a precomputed forward pass.
+    /// Unclamped RLS dot product `w · phi` in f64 (shared by predict and update).
     #[inline]
-    pub fn rls_predict_norm(&self, x_norm: &[f32; D], fwd: &ForwardPass) -> f32 {
-        let phi = self.rls_phi(x_norm, fwd);
+    fn rls_dot_f64(&self, phi: &[f64; RLS_DIM]) -> f64 {
         let mut acc = 0.0f64;
         for i in 0..RLS_DIM {
             acc += self.rls_w[i] * phi[i];
         }
+        acc
+    }
+
+    /// Clamped f32 normalized RLS prediction from a raw f64 dot product.
+    #[inline]
+    fn rls_norm_from_dot(acc: f64) -> f32 {
         if acc.is_finite() {
             (acc as f32).clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0)
         } else {
             0.0
         }
+    }
+
+    #[inline]
+    fn hedge_blend(w: f32, yb: f32, yr: f32) -> f32 {
+        let y = (1.0 - w) * yb + w * yr;
+        if y.is_finite() {
+            y.clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0)
+        } else {
+            yb
+        }
+    }
+
+    /// Normalized RLS readout on a precomputed forward pass.
+    #[inline]
+    pub fn rls_predict_norm(&self, x_norm: &[f32; D], fwd: &ForwardPass) -> f32 {
+        let phi = self.rls_phi(x_norm, fwd);
+        Self::rls_norm_from_dot(self.rls_dot_f64(&phi))
     }
 
     /// Scalar normalized readout: pure RLS when `rls_enabled`; otherwise the online
@@ -1309,12 +1346,7 @@ impl Graph {
             return fwd.y_norm;
         }
         let yr = self.rls_predict_norm(x_norm, fwd);
-        let y = (1.0 - self.hedge_w) * fwd.y_norm + self.hedge_w * yr;
-        if y.is_finite() {
-            y.clamp(-B_CLAMP * 4.0, B_CLAMP * 4.0)
-        } else {
-            fwd.y_norm
-        }
+        Self::hedge_blend(self.hedge_w, fwd.y_norm, yr)
     }
 
     /// Online Hedge weight update for the default scalar readout blend plus one RLS
@@ -1344,10 +1376,12 @@ impl Graph {
 
     /// One damped recursive-least-squares step on the mixed feature vector.
     pub fn rls_update(&mut self, phi: &[f64; RLS_DIM], y_norm: f32) {
-        let mut y_hat = 0.0f64;
-        for i in 0..RLS_DIM {
-            y_hat += self.rls_w[i] * phi[i];
-        }
+        let y_hat = self.rls_dot_f64(phi);
+        self.rls_update_with_dot(phi, y_norm, y_hat);
+    }
+
+    /// RLS update reusing a precomputed f64 dot product `y_hat = w · phi`.
+    fn rls_update_with_dot(&mut self, phi: &[f64; RLS_DIM], y_norm: f32, y_hat: f64) {
         let raw_e = (y_norm as f64) - y_hat;
         if !raw_e.is_finite() {
             return;
@@ -1561,14 +1595,42 @@ impl Graph {
         self.tick = self.tick.saturating_add(1);
         self.seed_centroids_if_needed(x_norm);
         let fwd = self.forward(x_norm);
+        self.learn_with_fwd(x_norm, x_obs, y_raw, y_norm, &fwd);
+    }
+
+    /// Fused variant: reuse a forward pass computed before the tick/centroid bookkeeping.
+    /// Centroid seeding only touches backbone centroids during the first `BACKBONE_NODES`
+    /// ticks, when the backbone-only forward fast path never reads centroids, so the
+    /// reused forward pass is identical to the one `learn_normalized` would compute.
+    fn learn_normalized_with_fwd(
+        &mut self,
+        x_norm: &[f32; D],
+        x_obs: &[f32; D],
+        y_raw: f32,
+        y_norm: f32,
+        fwd: &ForwardPass,
+    ) {
+        self.tick = self.tick.saturating_add(1);
+        self.seed_centroids_if_needed(x_norm);
+        self.learn_with_fwd(x_norm, x_obs, y_raw, y_norm, fwd);
+    }
+
+    fn learn_with_fwd(
+        &mut self,
+        x_norm: &[f32; D],
+        x_obs: &[f32; D],
+        y_raw: f32,
+        y_norm: f32,
+        fwd: &ForwardPass,
+    ) {
         let err = (y_norm - fwd.y_norm) as f64;
         let mut unc_now = 0.0f32;
         if !self.rls_enabled {
-            let unc = self.uncertainty_from_forward(&fwd, x_obs, x_norm);
+            let unc = self.uncertainty_from_forward(fwd, x_obs, x_norm);
             self.observe_calibration(unc, (err as f32).abs());
             unc_now = unc;
         }
-        self.backward_and_update(&fwd, y_norm);
+        self.backward_and_update(fwd, y_norm);
         self.push_ring(*x_norm, y_norm);
         self.scaler.observe(x_obs, y_raw);
         if self.z_enabled {
@@ -1698,6 +1760,65 @@ impl Predictor for Graph {
             self.hedge_step(&x_norm, y_norm);
         }
         self.learn_normalized(&x_norm, x, y, y_norm);
+    }
+
+    /// Fused predict+update: one normalization, one forward pass, one `rls_phi` and one
+    /// RLS dot shared by the prediction, the Hedge/RLS readout update and the backbone
+    /// update. The operation order matches `predict(x)` followed by `update(x, y)`
+    /// bit-for-bit, including early return on non-finite samples.
+    fn step(&mut self, x: &[f32; D], y: f32) -> f32 {
+        if self.head_dim > 1 {
+            let y_hat = self.predict(x);
+            self.update(x, y);
+            return y_hat;
+        }
+        let x_norm = self.scaler.normalize_x(x);
+        let fwd = self.forward(&x_norm);
+        if self.rls_enabled {
+            let phi = self.rls_phi(&x_norm, &fwd);
+            let acc = self.rls_dot_f64(&phi);
+            let yr = Self::rls_norm_from_dot(acc);
+            let y_hat = self.scaler.unscale_y(yr);
+            if !is_finite_sample(x, y) {
+                return y_hat;
+            }
+            let y_norm = self.scaler.normalize_y(y);
+            let unc = self.uncertainty_from_forward(&fwd, x, &x_norm);
+            self.observe_calibration(unc, (y_norm - yr).abs());
+            self.rls_update_with_dot(&phi, y_norm, acc);
+            self.learn_normalized_with_fwd(&x_norm, x, y, y_norm, &fwd);
+            return y_hat;
+        }
+        if self.hedge_w <= 0.0 {
+            let y_hat = self.scaler.unscale_y(fwd.y_norm);
+            if !is_finite_sample(x, y) {
+                return y_hat;
+            }
+            let y_norm = self.scaler.normalize_y(y);
+            self.learn_normalized_with_fwd(&x_norm, x, y, y_norm, &fwd);
+            return y_hat;
+        }
+        let phi = self.rls_phi(&x_norm, &fwd);
+        let acc = self.rls_dot_f64(&phi);
+        let yr = Self::rls_norm_from_dot(acc);
+        let y_blend = Self::hedge_blend(self.hedge_w, fwd.y_norm, yr);
+        let y_hat = self.scaler.unscale_y(y_blend);
+        if !is_finite_sample(x, y) {
+            return y_hat;
+        }
+        let y_norm = self.scaler.normalize_y(y);
+        let yb = fwd.y_norm;
+        let eb = (y_norm - yb) as f64;
+        let er = (y_norm - yr) as f64;
+        if self.tick >= HEDGE_WARMUP_TICKS {
+            let diff = (er * er - eb * eb).clamp(-1e4, 1e4);
+            let down = if self.z_enabled { 2.0 } else { HEDGE_MAX_DOWN };
+            let next = (self.hedge_w as f64) * ((-HEDGE_ETA * diff).clamp(-down, 2.0)).exp();
+            self.hedge_w = next.clamp(0.0, HEDGE_W_MAX as f64) as f32;
+        }
+        self.rls_update_with_dot(&phi, y_norm, acc);
+        self.learn_normalized_with_fwd(&x_norm, x, y, y_norm, &fwd);
+        y_hat
     }
 
     fn state_bytes(&self) -> usize {

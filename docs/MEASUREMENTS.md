@@ -62,5 +62,54 @@
 
 ## Milestone log
 
-_(append one entry per M0–M6: date, commit, functional table, latency medians, wall-time
-medians, verdict; negative results too)_
+### M0 — P17: Bit-identical fused predict+update step (2027-01-02) — SHIPPED
+
+- **Task**: `morphcore-m0-fused-hotpath-v1`
+- **Change**: `Predictor::step(x, y) -> f32` default = `predict` + `update`; `Graph::step`
+  fused scalar override sharing one `x_norm`, `y_norm`, `forward`, `rls_phi` and f64 RLS
+  dot across the prediction, Hedge/RLS update and `learn_normalized_with_fwd`;
+  `learn_normalized` split into wrapper + `learn_with_fwd`; `rls_update_with_dot`;
+  `rls_phi` collects eligible candidates once (≤ `BACKBONE_NODES + K_SELECT = 7`, same
+  `(err_ema, index)` order); suites routed through `step` (`stress.rs` shared by
+  sealed/stress, `benchmark.rs`, `realdata.rs` scalar, `heldout.rs`, `telemetry.rs` scalar,
+  `pomdp.rs`, `fsm.rs`, `world.rs` causal, `stream.rs` scalar, `reasoning.rs` train);
+  `stress::eval_model` allocates the recovery error vector only for MorphCore;
+  `ns_per_sample` from `as_nanos`; `bench --reps N` (default 5, median of N runs) and
+  `bench --json` (`benchmark::run_full_suite_median_with_workers`); `fsm` gains
+  `train_step_pred`. Multi-head, wide-raw and `serve` before/after reporting paths are
+  unchanged (their predict/update calls are not paired or are variable-length).
+- **Functional**: all suite outputs are **bit-identical** to the P15 baseline
+  (`mc-m0-base` vs `mc-m0-final` text compare: only the bench footer `| median of 5 reps`
+  suffix differs). New `to_bits` tests over 4000-sample linear/nonlinear streams (default,
+  `--rls`, recurrent) and NaN/Inf streams pass; `tests`: `74` pass (`72` + 2 new M0 tests).
+  `Graph` `21,288 B`, `MCRP0010`, six exact-size tests untouched.
+- **Speed** (median of 25 alternating `bench` reps, 15 alternating suite reps, same host,
+  P15 binary vs fused binary):
+
+| Bench scenario | P15 ns/smp | fused ns/smp | speedup |
+| :--- | ---: | ---: | ---: |
+| `1-compositional-shift` | 2134.1 | 1810.4 | 1.18x |
+| `2-multi-modal` | 2502.6 | 2113.3 | 1.18x |
+| `3-overlapping-switch` | 1287.8 | 1015.5 | 1.27x |
+| `4-nested-drift` | 2622.4 | 2292.8 | 1.14x |
+| `5-revisit-transfer` | 1799.5 | 1437.5 | 1.25x |
+| `6-long-horizon-20` | 1316.4 | 1129.0 | 1.17x |
+| `7-stationary-spikes` | 1325.5 | 1079.7 | 1.23x |
+| **mean of 7** | **1855.5** | **1554.0** | **1.19x** (min-ratio 1.19x) |
+
+| Suite wall (ms) | P15 median | fused median | ratio | min ratio |
+| :--- | ---: | ---: | ---: | ---: |
+| `sealed` | 104.13 | 89.93 | 1.16x | 1.13x |
+| `stress` | 25.85 | 20.34 | 1.27x | 1.13x |
+| `memory` | 13.01 | 11.42 | 1.14x | 1.13x |
+| `train` | 44.03 | 35.65 | 1.24x | 1.10x |
+
+- **Gate verdict**: PASS — bit-identical suites; `bench` aggregate `1.19x ≥ 1.10x`; `sealed`
+  wall `1.16x ≥ 1.10x`; no scenario regressed (all `≥ 1.14x`); `74` tests pass; state
+  unchanged. Perf **target** `≤ 1.0 µs/sample` NOT reached (`1.55 µs/sample`, from `1.86`);
+  remaining cost is the Autostep backward's per-weight `exp`, 32-slot forward/closure scans
+  on specialist graphs, and 8 `std` square roots in `uncertainty_from_forward`.
+- **Dropped**: reciprocal-λ hoist (`* (1.0 / RLS_LAMBDA)` in `rls_update`): full-suite
+  outputs and full-precision `--json` bench MSEs identical, but measured `0.96x` on
+  `sealed` (no speedup) and not provably bit-identical, so not included; shared `std`
+  hoisting deferred.

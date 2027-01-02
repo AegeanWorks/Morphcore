@@ -155,6 +155,17 @@ pub trait Predictor {
     fn name(&self) -> &'static str;
     fn predict(&self, x: &[f32; D]) -> f32;
     fn update(&mut self, x: &[f32; D], y: f32);
+
+    /// Fused predict-then-update step used by streaming loops: returns exactly
+    /// `predict(x)` and leaves state exactly as `update(x, y)` would. Implementations may
+    /// fuse work shared by both halves; the default body calls them separately.
+    #[inline]
+    fn step(&mut self, x: &[f32; D], y: f32) -> f32 {
+        let y_hat = self.predict(x);
+        self.update(x, y);
+        y_hat
+    }
+
     fn state_bytes(&self) -> usize;
 
     fn topology_hash(&self) -> u64 {

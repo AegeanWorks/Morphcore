@@ -121,13 +121,12 @@ fn eval_model<P: Predictor>(model: &mut P, xs: &[[f32; D]], ys: &[f32], eval_sta
     let mut se = 0.0f64;
     let mut n = 0usize;
     for (t, (x, &y)) in xs.iter().zip(ys.iter()).enumerate() {
-        let y_hat = model.predict(x);
+        let y_hat = model.step(x, y);
         if t >= eval_start {
             let e = (y - y_hat) as f64;
             se += e * e;
             n += 1;
         }
-        model.update(x, y);
     }
     se / (n.max(1) as f64)
 }

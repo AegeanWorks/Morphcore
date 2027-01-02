@@ -32,8 +32,15 @@ impl StateMachineLearner {
 
     /// Teacher-forced training step on `(prev_state, inputs) -> next_state`.
     pub fn train_step(&mut self, x: &[f32; D], next_state: f32) {
-        self.graph.update(x, next_state);
+        self.graph.step(x, next_state);
         self.state = next_state;
+    }
+
+    /// Teacher-forced training step returning the pre-update prediction of `next_state`.
+    pub fn train_step_pred(&mut self, x: &[f32; D], next_state: f32) -> f32 {
+        let pred = self.graph.step(x, next_state);
+        self.state = next_state;
+        pred
     }
 
     /// Autonomous closed-loop execution step: predicts `next_state` using internal `self.state`
@@ -84,7 +91,7 @@ pub fn run_autonomous_parity_benchmark(seed: u64) -> FsmTaskReport {
         let x = [s, bit, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         let next_s = -(s * bit);
         mc.train_step(&x, next_s);
-        nlms.update(&x, next_s);
+        nlms.step(&x, next_s);
         s = next_s;
     }
 
@@ -159,7 +166,7 @@ pub fn run_stack_depth_benchmark(seed: u64) -> FsmTaskReport {
         };
         let x = encode(depth, tok, reset);
         mc.train_step(&x, next_d);
-        nlms.update(&x, next_d);
+        nlms.step(&x, next_d);
         depth = next_d;
     }
 
@@ -226,13 +233,13 @@ pub fn run_running_minmax_benchmark(seed: u64) -> FsmTaskReport {
             (-s * val).clamp(-2.0, 2.0)
         };
 
+        let mc_pred = mc.train_step_pred(&x, next_s);
+        let lin_pred = nlms.step(&x, next_s);
         if t >= 310 {
-            mc_se += ((next_s - mc.graph.predict(&x)) as f64).powi(2);
-            lin_se += ((next_s - nlms.predict(&x)) as f64).powi(2);
+            mc_se += ((next_s - mc_pred) as f64).powi(2);
+            lin_se += ((next_s - lin_pred) as f64).powi(2);
             eval_count += 1;
         }
-        mc.train_step(&x, next_s);
-        nlms.update(&x, next_s);
         s = if next_s.abs() < 0.25 {
             if next_s >= 0.0 { 0.8 } else { -0.8 }
         } else {

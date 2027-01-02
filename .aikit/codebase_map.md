@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
 - **Total Rust Types**: `70`
-- **Total Rust Public Functions**: `201`
-- **Total Rust Source Lines**: `15226`
+- **Total Rust Public Functions**: `203`
+- **Total Rust Source Lines**: `15491`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`3` module(s)), rust (`33` module(s))
@@ -83,10 +83,10 @@
 - **Types**: `NoOpMeanBaseline`, `FixedNlmsBaseline`, `ResetNlmsBaseline`, `FlatMoeBaseline`, `StdNlmsBaseline`, `StdResetNlmsBaseline`, `PersistenceBaseline`, `OnlineRlsBaseline`, `OnlineMlpBaseline`, `WideStdNlmsBaseline`, `WideOnlineRlsBaseline`
 - **Functions**: `new`, `new`, `new`, `predict_wide`, `update_wide`, `state_bytes`, `new`, `predict_wide`, `update_wide`, `state_bytes`
 
-### `src/benchmark.rs` (278 lines)
+### `src/benchmark.rs` (311 lines)
 > Seven deterministic, anti-gaming continual-learning benchmark scenarios
 - **Types**: `ScenarioId`, `Sample`, `ModelScenarioResult`
-- **Functions**: `generate_stream`, `evaluate_model`, `run_full_suite_with_workers`, `run_full_suite`, `run_baselines_suite`
+- **Functions**: `generate_stream`, `evaluate_model`, `run_full_suite_with_workers`, `run_full_suite_median_with_workers`, `run_full_suite`, `run_baselines_suite`
 
 ### `src/chat.rs` (494 lines)
 > Offline zero-GPU conversational REPL (`morphcore chat`).
@@ -101,17 +101,17 @@
 > Transactional self-improvement meta-loop (`try_mutate`):
 - **Functions**: `try_mutate`
 
-### `src/fsm.rs` (268 lines)
+### `src/fsm.rs` (275 lines)
 > Stateful algorithmic reasoning engine (`StateMachineLearner`) & closed-loop
 - **Types**: `StateMachineLearner`, `FsmTaskReport`
-- **Functions**: `new`, `reset_state`, `train_step`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite_with_workers`, `run_fsm_suite`
+- **Functions**: `new`, `reset_state`, `train_step`, `train_step_pred`, `step_autonomous`, `run_autonomous_parity_benchmark`, `run_stack_depth_benchmark`, `run_running_minmax_benchmark`, `run_fsm_suite_with_workers`, `run_fsm_suite`
 
 ### `src/graph.rs` (634 lines)
 > L1-cache-resident flat-arena compositional DAG (`Copy`, `#[repr(C)]`, zero hot-loop allocs).
 - **Types**: `BasisId`, `PortRef`, `MotifPort`, `Node`, `Edge`, `MotifNode`, `SkillMotif`, `RingSample`, `Graph`
 - **Functions**: `dist2`, `new`, `new_recurrent`, `new_rls`, `new_raw`, `new_multi`, `new_recurrent_multi`, `head_mu_y_at`, `head_std_y_at`, `normalize_y_head`, `unscale_y_head`, `reset_episode_state`, `reset_episode_state_transient`, `alloc_node`, `free_node`, `add_edge_checked`, `push_ring`, `push_ring_multi`, `compute_topology_hash`
 
-### `src/heldout.rs` (222 lines)
+### `src/heldout.rs` (221 lines)
 > Held-out real-world validation suite (`morphcore heldout`, P11 follow-up M1).
 - **Functions**: `fnv1a64`, `run_heldout_suite`
 
@@ -120,12 +120,12 @@
 - **Types**: `FeatureSchema`, `NodeContribution`, `PredictionTrace`, `NodeSummary`, `SkillSummary`, `BrainReport`
 - **Functions**: `default_indexed`, `bind`, `resolve_feature`, `feature_name`, `is_default`, `sidecar_path`, `save_sidecar`, `load_sidecar`, `json_escape`, `confidence_label`, `format_node_formula`, `format_motif_formula`, `explain_prediction`, `narrate_graph`, `render_text`, `render_json`
 
-### `src/learner.rs` (1714 lines)
+### `src/learner.rs` (1835 lines)
 > Sparse DAG forward pass, hybrid routing, Jacobi reverse-topological backward pass,
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `scalar_readout_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (173 lines)
+### `src/lib.rs` (184 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -139,7 +139,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1295 lines)
+### `src/main.rs` (1396 lines)
 
 ### `src/memory.rs` (407 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -168,7 +168,7 @@
 - **Types**: `SplitMix64`
 - **Functions**: `next_u64`, `next_f32_unit`, `next_f32_signed`, `next_normal`
 
-### `src/realdata.rs` (396 lines)
+### `src/realdata.rs` (394 lines)
 > Real-world prequential validation suite (`morphcore realdata`).
 - **Types**: `RealDataModelResult`, `RealDataTaskReport`
 - **Functions**: `run_realdata_suite`
@@ -197,12 +197,12 @@
 > CLI-only atomic snapshot save/load (`temp + fsync + rename`, checksummed).
 - **Functions**: `save_snapshot_atomic`, `load_snapshot`
 
-### `src/stream.rs` (455 lines)
+### `src/stream.rs` (450 lines)
 > Zero-copy streaming tabular numeric reader (`BufRead`) supporting
 - **Types**: `MissingPolicy`, `StreamSummary`, `StreamOptions`
 - **Functions**: `run_stream`, `run_stream_with_policy`, `run_stream_with_options`
 
-### `src/stress.rs` (585 lines)
+### `src/stress.rs` (596 lines)
 > Generated unseen-task stress protocol (`morphcore stress`, P11 M0).
 - **Types**: `StressFamily`, `StressTask`, `StressOptions`, `StressFamilyReport`, `StressSummary`
 - **Functions**: `generate_task`, `run_stress_suite_with_options`, `run_stress_suite_with_workers`, `run_stress_suite`
@@ -212,7 +212,7 @@
 - **Types**: `SwarmMetric`, `SwarmReport`
 - **Functions**: `world_seed`, `run_swarm`
 
-### `src/telemetry.rs` (474 lines)
+### `src/telemetry.rs` (465 lines)
 > Real-world telemetry validation suite (`morphcore telemetry`):
 - **Types**: `TelemetryTaskReport`
 - **Functions**: `run_drift_sensor_missing`, `run_coupled_multi_sensor`, `run_lag_series_drift`, `run_telemetry_suite_with_workers`, `run_telemetry_suite`
@@ -222,7 +222,7 @@
 - **Types**: `FieldKind`, `TypedField`, `TypedInput`
 - **Functions**: `parse`, `period`, `width`, `end_slot`, `reservation_end`, `is_empty`, `len`, `next_free_slot`, `find`, `names`, `declare`, `hash_token`, `cyclic_pair`, `encode`, `serialize_lines`, `parse_line`
 
-### `src/world.rs` (389 lines)
+### `src/world.rs` (387 lines)
 > Shared-trunk `WorldModel<S>` physics dynamics engine, microsecond action-sequence
 - **Types**: `WorldModel`, `PhysicsControlReport`, `CausalInvarianceReport`
 - **Functions**: `new`, `encode`, `predict_next`, `observe_transition`, `state_bytes`, `total_mutations`, `plan_action`, `run_physics_flip_benchmark`, `run_causal_invariance_benchmark`, `run_world_suite_with_workers`

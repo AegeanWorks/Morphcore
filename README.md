@@ -15,7 +15,7 @@ L1-cache-resident, zero-dependency Rust self-reshaping compositional feature gra
 ```bash
 cargo test --quiet -- --test-threads=1
 ```
-- **Run Full Benchmark Suite (~10.6 ms single-core, ~4.7 ms with `--workers auto`; 7 scenarios × 5 models × 3 seeds)**:
+- **Run Full Benchmark Suite (~15 ms single-core; 7 scenarios × 5 models × 3 seeds; `--reps N`, `--json`)**:
 ```bash
 cargo run --release -- bench
 cargo run --release -- bench --workers auto
@@ -176,7 +176,7 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 | `2-co2-lag4` / `6-co2-lag4-rls` | **0.2064** | 0.2071 | 0.2440 |
 | `3-sunspots-lag8` / `7-sunspots-lag8-rls` | 351.6 | **324.8** | 401.8 |
 
-*The default scalar graph now runs the 13×13 RLS update every tick (Hedge blend), adding ~25–35% per-sample time (`bench` ns/smp ~1.64 → ~2.18 µs on scenario 1; `sealed` ~76 → ~99 ms).*
+*Default scalar graph runs the 13×13 RLS update every tick (Hedge blend; fused P15/M0 latency in `docs/MEASUREMENTS.md`).*
 
 **Regime-shift reopen + nonlinear mutations (`P11`, `stress --rls`):** without the reopen, the opt-in RLS readout wins 19/33 generated stress tasks (`mean_ratio 0.891`, `worst_decile_ratio 1.288`, recovery `53.1 ticks`) and trails the plain graph on `9-abrupt-flip` (`0.3094` vs `0.0997`). With the strong-surprise reopen (`RLS_REOPEN_RATIO = 3.0`, `P += 0.5 I`, `w *= 0.2`), it wins `22/33` (`mean_ratio 0.791`, `worst_decile_ratio 1.083`, recovery `41.0 ticks`); `9-abrupt-flip` drops `0.3094 → 0.0773` (100% wins) and `10-gradual-drift` `0.0827 → 0.0736`. Adding mutations-under-RLS (stable `err_ema`-ranked activation columns + `RLS_MUTATION_MARGIN = 0.50`) lifts it to **25/33** (`mean_ratio 0.736`, `worst_decile_ratio 1.083`, recovery `41.0 ticks`): `2-nonlinear-mixture` `0.1158 → 0.0357` (0% → 100% wins), `5-label-noise` `0.9548 → 0.9525`, every other family MSE identical to the reopen-only run; real-data RLS tasks are `5` `3383.1`, `6` `0.2071` (covariance cap below), `7` `324.8` and all default-path suites are bit-identical. Margins `0.60–0.70` let one spurious sunspots mutation through (`324.8 → 327.7`); `0.50` keeps it out. RLS still loses `8-lags` (`0.0026` vs `0.0025`) and `11-periodic-switch` (`0.7333` vs `0.6797`).
 
@@ -184,7 +184,7 @@ The real-data gap was traced to the online learner rather than input width; `Gra
 
 The scalar graph blends its backbone output with the RLS readout via an online Hedge weight `hedge_w` (init `0.5`): `y = (1 - w) * y_backbone + w * y_rls`, `w *= exp(-HEDGE_ETA * (e_rls² - e_backbone²))` after `HEDGE_WARMUP_TICKS = 32` (`HEDGE_ETA = 0.2`, clamp `[0, 0.98]`; at 0 the RLS branch is skipped). The mixed RLS readout (`RLS_DIM = 13`, cap `RLS_P_DIAG_MAX = 1000`, outlier skip) updates every tick on scalar graphs; `predict`, `predict_with_uncertainty`, `predict_raw`/`update_raw` and `explain_prediction` use the blended readout; multi-head graphs and `--rls`/`Graph::new_rls` (pure-RLS) are unchanged.
 
-**Measured (release):** sealed `wins 46 -> 87/132`, `mean_ratio 1.086 -> 0.879 [0.846..0.911]`, `worst_decile 1.747 -> 1.123`, median `1.084 -> 0.964`; stress `wins 14 -> 24/33`, `mean 0.940 -> 0.762`, `wd 1.378 -> 1.121`; realdata `1-diabetes 3986.6 -> 3414.2`, `2-co2 0.2895 -> 0.2065`, `3-sunspots 752.6 -> 353.7`, `4-wide 3728.9 -> 3263.8`; heldout airfoil `17.60 -> 16.67`, nile `22024 -> 22781`; bench all 7 improve (`1-comp 0.2804 -> 0.2663`, `2-multi 0.5354 -> 0.5075`, `3-overlap 0.1566 -> 0.1412`, `4-nested 0.7321 -> 0.7195`, `5-revisit 0.2115 -> 0.2020`, `6-long 0.4623 -> 0.4590`, `7-spikes 1.4631 -> 1.3732`); telemetry `1-drift 0.7328 -> 0.7014`, `3-lag 4.1061 -> 3.5257`; world post-intervention `0.0301 -> 0.0284`; memory stateless improves, recurrent identical; fsm/train/plan identical; `--rls` suites unchanged (86/132, 0.864; 25/33, 0.736). Trade-offs: nile +3.4%, stress `9-abrupt 0.0997 -> 0.1168`, recovery ticks worse, ~25–35% slower; `Graph` `21,288 B` (`MCRP0010`).
+**Measured (release):** sealed `wins 46 -> 87/132`, `mean_ratio 1.086 -> 0.879 [0.846..0.911]`, `worst_decile 1.747 -> 1.123`, median `1.084 -> 0.964`; stress `wins 14 -> 24/33`, `mean 0.940 -> 0.762`, `wd 1.378 -> 1.121`; realdata `1-diabetes 3986.6 -> 3414.2`, `2-co2 0.2895 -> 0.2065`, `3-sunspots 752.6 -> 353.7`, `4-wide 3728.9 -> 3263.8`; heldout airfoil `17.60 -> 16.67`, nile `22024 -> 22781`; bench all 7 improve; telemetry/world/memory improve, fsm/train/plan identical; `--rls` unchanged (86/132; 25/33). Trade-offs: nile +3.4%, stress `9-abrupt 0.0997 -> 0.1168`, recovery worse, ~25–35% slower; `Graph` `21,288 B` (`MCRP0010`).
 
 ### 🪢 Hedge Step Cap & Stage-1 Readout Reopen (`P15`, `21,288 B`)
 
@@ -196,7 +196,11 @@ Default scalar Hedge readout (P13) fixes:
 
 **P15 probes (reverted):** flat floor `0.05` (periodic `0.685 -> 0.666` but train symbolic `0.0001 -> 0.39`); down-cap on all graphs / symmetric `±0.2` / up-`0.6` (cue seeds `0.38-0.92`); dropping `rls_phi` activation columns (`--rls` `0.864 -> 0.999`); reopen `(P+=0.25,w*=0.5)` wins 91 `0.864` but `3-overlap 0.1423`.
 
-**P16 probes (reverted):** readout ablation, RLS feature/gate fixes, evidence revival and Hedge-constant sweeps are recorded in ADR-001 (`.aikit/decisions.md`); none cleared the sealed + zero-regression gate.
+**P16 probes (reverted):** see ADR-001 (`.aikit/decisions.md`); none cleared the sealed + zero-regression gate.
+
+### ⚡ Fused Step (`M0/P17`, bit-identical, `21,288 B`)
+
+`Predictor::step` fuses `Graph` predict+update (one normalize/forward/`rls_phi`/dot); `bench [--reps N] [--json]` gives median-of-N timing. All suite outputs are bit-identical to P15; 74 tests. `bench` aggregate `1.86 → 1.55 µs/sample` (`1.19x`), `sealed` `1.16x`, `stress` `1.27x`, `memory` `1.14x`, `train` `1.24x` (details: `docs/MEASUREMENTS.md`).
 
 ### 🧪 Generated Unseen-Task Stress Protocol (`P11 M0`, `morphcore stress`, ~24 ms)
 
