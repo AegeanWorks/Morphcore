@@ -1,17 +1,17 @@
 # MorphCore Brain-Like Roadmap
 
 - **Date**: 2027-01-02
-- **Status**: Planned (programme M1–M6, one AIKit task per milestone)
+- **Status**: Planned (programme M0–M6 / P17–P23, one AIKit task per milestone)
 - **Goal**: move MorphCore from a compact online adaptive predictor to a brain-like learner —
   one that *represents* raw streams, *remembers* over long horizons and revisits, *retains*
-  across tasks, and *acts* from reward — without giving up the L1-resident deterministic
-  contract that defines the project.
+  across tasks, and *acts* from reward — while staying **lightning fast**: L1-resident,
+  deterministic, zero-dep, sub-microsecond per-sample default path.
 
 This document is a working plan, not part of the measured contract. Every milestone is
-pre-registered here with its hypothesis, acceptance gate and rollback before any code is
-written (the P14–P16 round established the negative-space discipline).
+pre-registered here with its hypothesis, acceptance gate, performance budget and rollback
+before any code is written (the P14–P16 round established the negative-space discipline).
 
-## 0. Verified starting point (P15 final code `99ad623`; P16 docs `e00f837`; audit 2027-01-02)
+## 0. Verified starting point (P15 final code `99ad623`; P16 docs `e00f837`; audits 2027-01-02)
 
 **What already exists — do not rebuild (audited against `src/`, Cargo files and captured P15
 outputs on 2027-01-02):**
@@ -61,6 +61,15 @@ outputs on 2027-01-02):**
 | `fsm` / `plan` / `world` | parity 100%, stack `0.1325`, flip `0.0364`; physics `0.0627`, routing 99%, avoidance `0.0007`; MPC `0.0011`, causal `0.0064` |
 | tests | 72 pass; 5/5 gates |
 
+**Speed baseline (P15 final, captured 2027-01-02 on this host):**
+
+| Metric | P15 final |
+| :--- | :--- |
+| `bench` ns/sample (MorphCore, 7 scenarios) | `1-comp 2018`, `2-multi 2507`, `3-overlap 1266`, `4-nested 2447`, `5-revisit 1570`, `6-long 1826`, `7-spikes 1449` (vs `reset-nlms` `37–39`, `flat-moe` `129–186`; full bench suite `19.34 ms`) |
+| suite wall times (single core) | `sealed 104.49 ms`, `stress 26.94 ms`, `memory 14.38 ms`, `realdata 15.73 ms`, `heldout 7.32 ms`, `telemetry 12.83 ms`, `fsm 2.15 ms`, `plan 7.19 ms`, `world 6.82 ms`, `train 40.70 ms` (22,000 problems) |
+| measured split (4-node default graph, noisy host, median of alternating reps; probe-reverted) | `predict ≈ 0.20–0.25 µs`, `update ≈ 1.26–1.65 µs` per sample; backbone-only (`hedge_w = 0`) `≈ 0.51–0.58 µs/sample`; Hedge-on `≈ 1.0–1.4 µs/sample`; `new_rls` `≈ 0.9–1.3 µs`; `new_recurrent` `≈ 1.1–1.9 µs` |
+| host noise | same workload varied `≈ 1.0–2.2 µs/sample` between runs; one 11-rep alternating median showed `0.81–1.54x` spread on a 1.04–1.25x fused/no-fused ratio — **gates must use median-of-N and ratios, not single runs** |
+
 **Known gaps with evidence (corrected by the 2027-01-02 audit):**
 - `bench 5-revisit-transfer 0.2035`: **no recall counter exists in the current build**, so
   whether the Skill Bank fires on revisits is unmeasured. A reverted P11 M4 probe reported `0`
@@ -105,6 +114,49 @@ Phase 4 gates and `aikit check morphcore` clean.
 - `bench` has only 3 seeds per scenario (`SEED_COUNT = 3`), and `sealed`/`stress` have no
   "regime-revisit" family; revisit work must target `bench 5-revisit-transfer`.
 
+**Speed audit (2027-01-02, verified against `learner.rs`, `scaler.rs`, `benchmark.rs`, `stress.rs`):**
+- Hot path: `benchmark.rs:194,204` and `stress.rs:397,409` (shared by `sealed` + `stress`)
+  call `model.predict(&x)` then `model.update(&x, y)` per sample; the `Predictor` trait
+  (`lib.rs:154-167`) has no fused `step`.
+- Per default scalar tick **while the Hedge readout is active (`hedge_w > 0`)** this
+  executes **3 forward passes** (`predict` → `forward`; `hedge_step` → `forward` at
+  `learner.rs:1330`; `learn_normalized` → `forward` at `learner.rs:1563`), **3 RLS feature
+  builds** (`rls_phi`: `predict` path via `scalar_readout_norm`; `hedge_step` via
+  `rls_predict_norm` at `:1332`; direct `rls_phi` at `:1333`), **3 RLS dot products**
+  (`rls_predict_norm` twice + `rls_update` recomputing `y_hat` at `:1346-1350`), **2
+  `normalize_x`** calls plus `normalize_y`/`unscale_y`, and **8 `std_x`/`std_y` square roots
+  per normalize/uncertainty call** (`scaler.rs:34-42` has no cached std;
+  `uncertainty_from_forward` at `learner.rs:565-573` adds 8 more `sqrt`). After the weight
+  collapses to 0 (`hedge_w == 0`) the RLS work drops to zero but **2 forwards remain**
+  (`predict` + `learn_normalized`), so fusion still saves one forward on every tick.
+- `rls_update` runs **169 f64 divisions** by `RLS_LAMBDA` in its inner double loop
+  (`learner.rs:1432`). Prototype hoist to `inv_lambda = 1.0 / RLS_LAMBDA` gave identical
+  displayed `sealed`/`stress` headline metrics (`90/0.861/1.108/19.9`, `24/0.738/1.099/26.7`);
+  must be re-verified against all 72 tests and every suite in M0.
+- Prototype fused `step` (one `normalize_x`/`forward`/`rls_phi`/dot shared between prediction
+  and update, reusing `fwd` in `hedge_step` and `learn_normalized`) verified **bit-identical**
+  (`to_bits` equality, MSE diff `0.0`) on 4000-sample linear/nonlinear streams for
+  `Graph::new`, `new_rls` and `new_recurrent`; median-of-11 alternating microbench showed
+  `1.04–1.25x` on 4-node hedge-active graphs. The 4-node graph is cheap, so the largest
+  fusion gains should appear on specialist-bearing tasks (`telemetry`, `sealed` shifts) where
+  `select_active`/forward/backward scan up to 32 nodes per pass — measure there in M0.
+- `benchmark.rs:219-230` computes `ns_per_sample` from `as_micros()` (1 µs quantisation per
+  model×scenario run); `evaluate_model` allocates `errs: Vec<f64>` for every baseline too
+  though only MorphCore uses it (`stress.rs:390-414`). Both fixed in M0.
+- `select_active` (`learner.rs:100-164`) runs a top-4 centroid prefilter over active
+  specialists (up to 28 slots × 8-dim `dist2`) on every `forward` — 3× per tick today, 1×
+  after fusion. `rls_phi` (`learner.rs:1246-1280`) scans all 32 nodes per slot (128
+  iterations) on every call.
+- **Optimization levers for M0 (measured, bit-identical preferred):** fused `step`; hoist
+  `inv_lambda`; hoist `1.0 / std_x(i)` and `1.0 / std_y()` within one normalize/uncertainty
+  call (local f64 vars, no state change); early-exit `rls_phi` once no selected candidate
+  remains; allocate `errs` only for MorphCore; nanosecond timing plus median-of-N mode
+  (`bench --reps`); `compute_topology_hash` is already per-run only. Release flags are
+  already fast (`opt-level = 3`, `lto = "thin"`, `codegen-units = 1` in `Cargo.toml`);
+  a host-specific `target-cpu=native` `.cargo/config.toml` is not portable and is not
+  planned. Anything that changes a single bit is a separate candidate that must pass the
+  full suite comparison before promotion (e.g. symmetric-half `rls_p` update, f32 readout).
+
 ## 1. What "brain-like" means here (acceptance pillars)
 
 1. **Memory that generalizes over time** — recall of cues across long gaps, reuse of
@@ -113,6 +165,11 @@ Phase 4 gates and `aikit check morphcore` clean.
    patches) into the graph's inputs instead of relying on hand-lagged columns.
 3. **Agency from reward** — an action policy improved by experienced reward, not only a
    supervised predictor scored on a target stream.
+4. **Lightning-speed substrate (hard constraint on 1–3)** — every mechanism must earn its
+   latency: the default path stays sub-microsecond per sample target (`≤ ~1 µs/sample` on
+   `bench`, suites `sealed ≤ 80 ms`, `stress ≤ 20 ms`), no default-path regression > 5%
+   (median of alternating reps), opt-in features state their per-sample cost and live behind
+   flags until they clear their perf budget. Zero allocation per tick on the hot path.
 
 Modalities beyond numeric/time-series (vision, audio) and language generation are follow-up
 work after pillar 2's encoder exists; `chat` stays an intent REPL and the LLM voice box stays
@@ -120,7 +177,54 @@ external.
 
 ## 2. Milestones (dependency order)
 
-### M1 — P17: Make the Skill Bank recall actually fire (revisit transfer)
+### M0 — P17: Bit-identical fused hot path (lightning-fast foundation)
+- **Gap**: every default scalar tick computes the prediction, the Hedge update and the
+  backbone update from scratch — while the Hedge readout is active, 3 forwards, 3 `rls_phi`,
+  3 RLS dots, 2 normalizations and 169 f64 divisions per RLS update (2 forwards even after
+  the Hedge weight collapses to 0) — on the measured path of every suite (`benchmark.rs`,
+  `stress.rs` shared by `sealed`/`stress`, `realdata`, `heldout`, `telemetry`, `pomdp`,
+  `fsm`, `planner`, `world`, `stream`).
+- **Plan**:
+  1. Add `Predictor::step(&mut self, x: &[f32; D], y: f32) -> f32` with a default body
+     `let p = self.predict(x); self.update(x, y); p` so baselines need no change; override in
+     `Graph` with a fused scalar path sharing one `x_norm`, `y_norm`, `fwd`, `phi` and
+     `y_hat` across prediction, Hedge update and `learn_normalized` (the prototype in the
+     speed audit was bit-identical). Multi-head graphs fall back to `predict` + `update`.
+  2. Route every suite/scoring loop (`eval_model` in `stress.rs`, `benchmark.rs`,
+     `realdata.rs`, `heldout.rs`, `telemetry.rs`, `pomdp.rs`, `fsm.rs`, `planner.rs`,
+     `world.rs`, `stream.rs`, `serve.rs`) through `step`; keep `predict`/`update` as
+     public standalone methods for interactive use.
+  3. Micro-opts with bit-identity proof: hoist `inv_lambda` out of the RLS double loop; hoist
+     per-call `inv_std` locals in `normalize_x`/`normalize_y`/`unscale_y`/`uncertainty`
+     (verify bit-equality; if not, drop); early-exit `rls_phi` when candidates are
+     exhausted; allocate `errs` only for MorphCore; measure `ns_per_sample` from nanoseconds.
+  4. Add `bench --reps N` (median of N alternating reps, default 5) and `--json` timing
+     output so later gates compare medians, not single noisy runs.
+- **Files**: `src/learner.rs`, `src/lib.rs`, `src/stress.rs`, `src/benchmark.rs`,
+  `src/realdata.rs`, `src/heldout.rs`, `src/telemetry.rs`, `src/pomdp.rs`, `src/fsm.rs`,
+  `src/planner.rs`, `src/world.rs`, `src/stream.rs`, `src/serve.rs`, `src/main.rs`,
+  `tests/unit_tests.rs` (plus `docs/MEASUREMENTS.md`).
+- **Gate**:
+  - **Correctness**: a 4000-sample harness over `Graph::new`, `new_rls`, `new_recurrent`
+    asserts `to_bits`-identical predictions and MSE for `step` vs `predict`+`update`; all
+    suite outputs (`sealed`, `sealed --rls`, `stress`, `stress --rls`, `bench` MSEs,
+    `realdata`, `heldout`, `telemetry`, `memory`, `fsm`, `plan`, `world`, `train`) **identical**
+    to the P15 baseline table above; 72+ tests pass.
+  - **Speed** (median of ≥11 alternating reps on the same host, P15 baseline captured
+    immediately before in the same session): the default `step` path is `≥ 1.10x` faster
+    than the P15 `predict`+`update` pair on `bench` aggregate ns/sample and on `sealed` wall
+    time (the 4-node prototype measured `1.04–1.25x` on this noisy host; `≥ 1.25x` is the
+    stretch target, savings grow with active node count); no `bench` scenario
+    regresses `> 5%`; suite walls move toward `sealed ≤ 80 ms`, `stress ≤ 20 ms`,
+    `memory ≤ 10 ms`, `train ≤ 30 ms` (target, not a hard cut if host is loaded — record
+    both raw medians and ratios).
+  - **State**: `Graph` `21,288 B`, `MCRP0010`, six exact-size tests untouched.
+- **Perf budget**: `≤ 1.0 µs/sample` target on `bench` aggregate (P15: `~1.87 µs` mean of
+  the 7 scenario values); `bench` total `≤ 15 ms`; zero heap allocation per tick.
+- **Rollback**: pure internal refactor; if any metric changes or the speed gate fails,
+  revert and record the negative result in ADR-002 + README.
+
+### M1 — P18: Make the Skill Bank recall actually fire (revisit transfer)
 - **Gap**: `bench 5-revisit-transfer` is the only revisit scenario (sealed/stress have no revisit
   family), and the current build has no recall counter. Archive happens at surprise reset
   (`learner.rs:1209`), Stage-1 reset (`learner.rs:1624`), room eviction (`evolver.rs:713`) and
@@ -141,10 +245,13 @@ external.
 - **Gate**: `5-revisit-transfer` MeanMSE `<= 0.2035` (or improves) with recall count `> 0` on
   `>= 2` of its `3` seeds; `bench`, `sealed`, `stress`, `realdata`, `telemetry` no regression
   (exact baseline numbers above); 72+ tests pass.
+- **Perf budget**: default-path `bench` ns/sample within 5% of the M0 median; recall attempt
+  only on Stage-1 landing (amortised `< 1%` of ticks); counters must fit the existing
+  `Graph` tail padding or live in the session wrapper (no size change).
 - **Rollback**: threshold/window tuning is a probe; if it regresses shift families, revert and
   record the negative result in ADR-002 + README.
 
-### M2 — P18: Long-horizon memory benchmark + associative (attention-scale) recall
+### M2 — P19: Long-horizon memory benchmark + associative (attention-scale) recall
 - **Gap**: the delayed-cue task queries after 3 steps (`pomdp.rs:121`), the recurrent state is
   4 latent dims, the 64-sample ring is only a mutation/held-out buffer, and there is no
   key-value retrieval over stored state. The existing P15 recurrent QueryMSE at 3 steps is
@@ -166,10 +273,14 @@ external.
   QueryMSE `<= 0.20`, at least `4x` below the linear baseline on the same task, and long-gap
   wins `> 0`; existing `memory`, `sealed`, `stress` unchanged or better; default `Graph` still
   `21,288 B` / `MCRP0010`; 72+ tests pass.
+- **Perf budget**: default graphs pay **0 ns** (opt-in only); enabled `AssocMemory` retrieval
+  must be `O(K·D)` with `K ≤ 16` and cost `≤ 0.5 µs/sample` on the memory suite; no heap
+  allocation per tick when disabled; state budget for the companion struct documented
+  (`≤ 2 KB` target).
 - **Rollback**: if associative recall regresses default suites, it stays opt-in and the
   negative result is recorded in `docs/MEASUREMENTS.md` + ADR/README.
 
-### M3 — P19: Continual learning — replay consolidation and retention
+### M3 — P20: Continual learning — replay consolidation and retention
 - **Gap**: no replay and no retention benchmark; a Stage-1 reset archives some specialists and
   wipes the rest (`learner.rs:1624`), and the Skill Bank is not re-consolidated into the
   backbone. Plasticity resistance is per-node only (`memory.rs:10-23`).
@@ -187,9 +298,12 @@ external.
 - **Gate**: with replay enabled, post-sequence MSE on A and B `<= 1.25x` their single-task MSE
   (<=25% degradation) against the recorded no-replay baseline, replay budget `<= 10%` of ticks,
   existing suites no regression, 72+ tests pass.
+- **Perf budget**: replay disabled → 0 ns on the default path; enabled → amortised overhead
+  `≤ 10%` of `continual` wall time; replay pass must reuse `learn_normalized` (no new
+  per-sample allocations).
 - **Rollback**: replay stays opt-in; any regression blocks promotion.
 
-### M4 — P20: Learned perception encoder for raw streams
+### M4 — P21: Learned perception encoder for raw streams
 - **Gap**: representation is hand-fed (`D = 8`, or wide 32 via `--raw-dim`, or lags built
   externally by `stream --lags`); no encoder learns from raw windows.
 - **Plan**: add an opt-in encoder (`--encoder window|patch`) for `stream`/`serve` and a raw
@@ -202,9 +316,11 @@ external.
   cases), `src/main.rs`, `tests/unit_tests.rs` (plus `docs/MEASUREMENTS.md`).
 - **Gate**: on at least two raw-window tasks (synthetic nonlinear lag series and one real
   dataset) the encoder beats the hand-lag baseline; all existing suites unchanged; 72+ tests pass.
+- **Perf budget**: disabled → 0 ns; enabled projection `O(W·D)` per sample and
+  `≤ 1.2x` the default `bench` ns/sample with `W ≤ 64`; measured and recorded.
 - **Rollback**: opt-in flag only; negative result recorded.
 
-### M5 — P21: Reward-driven policy — act and learn from reward
+### M5 — P22: Reward-driven policy — act and learn from reward
 - **Gap**: no reward, no policy; `world`/`plan` train a supervised dynamics model and run
   per-tick receding-horizon DFS MPC with a hand-written cost plus heuristic exploration noise
   (`world.rs:256`, `planner.rs:208`). Nothing improves from experienced reward.
@@ -218,9 +334,11 @@ external.
 - **Gate**: after N episodes (N fixed in the checkpoint) the learned policy beats random by a
   pre-registered margin and approaches MPC lookahead cost; supervised suites bit-identical
   (policy is opt-in); 72+ tests pass.
+- **Perf budget**: policy TD update `O(A)` per step (`A ≤ 4`) and `≤ 0.3x` the default
+  per-sample cost when enabled; disabled → 0 ns; `control` suite wall time measured.
 - **Rollback**: policy stays opt-in; negative result recorded.
 
-### M6 — P22: Opt-in larger cortex graph (scale & composition)
+### M6 — P23: Opt-in larger cortex graph (scale & composition)
 - **Gap**: default caps (21,288 B, 4 latent dims, depth 2, 6 fixed bases, 16 skills) bound
   expressivity; P16 showed the default readout is at a local optimum.
 - **Plan**: if M2/M4/M5 need more capacity, add an opt-in `Cortex` graph variant with its own
@@ -231,6 +349,9 @@ external.
   `tests/unit_tests.rs` (round-trip + size tests).
 - **Gate**: measured gains on M2/M3/M5 benchmarks justify the larger state and an ADR records
   the new contract; default suites unchanged; 72+ tests pass.
+- **Perf budget**: opt-in only; explicit per-tick cost budget recorded against the default
+  (`≤ 8x` default ns/sample and `≤ 10 µs/sample` target on the `Cortex` bench mode), plus
+  wall-time comparison for the M2/M3/M5 benchmarks; default path `0 ns`.
 - **Rollback**: opt-in only; default contract untouched.
 
 ## 3. Non-goals for this programme
@@ -239,30 +360,56 @@ external.
 - No vision/audio front-ends until M4 lands a generic window/patch encoder.
 - Never break the default `Graph` (`21,288 B`, `MCRP0010`) contract; new capacity is opt-in
   until it clears all gates.
+- **No numeric drift in the default path**: M0 optimizations must be bit-identical; any
+  numeric-changing micro-opt (e.g. reciprocal-lambda, f32 RLS) is a separate candidate that
+  must pass the full suite comparison and the 72 tests before promotion.
+- **No per-tick heap allocation** on the default hot path; no per-sample logging/timing in
+  release code (measurement lives in `bench --reps` and tests).
+- **No timing gate by single run**: host jitter is `~±30–50%`; gates use median-of-N and
+  ratios measured in the same session.
 
 ## 4. Execution protocol (every milestone)
 1. `aikit disruption-recovery --workspace projects/morphcore --checkpoint <task-id> --phase-num 2`
-   with hypothesis, acceptance gate, files, and the baseline numbers above.
+   with hypothesis, acceptance gate, perf budget, files, and the baseline numbers above.
 2. Capture all suites (`bench`, `sealed`, `sealed --rls`, `stress`, `stress --rls`, `realdata`,
-   `heldout`, `telemetry`, `memory`, `fsm`, `plan`, `world`, `train`) before/after.
-3. If the gate passes: write measurement detail to `docs/MEASUREMENTS.md` (README has only
+   `heldout`, `telemetry`, `memory`, `fsm`, `plan`, `world`, `train`) and the speed set
+   (`bench --reps 11`, wall times of every suite, median of 5) before/after; record in
+   `docs/MEASUREMENTS.md`.
+3. If the gate passes: update `docs/MEASUREMENTS.md` + measurements text (README has only
    ~60 chars headroom; add at most a one-line pointer, or trim README in the same change so
    `aikit update-kb --check` stays <= 52,500), `aikit update-kb`, checkpoint phase 4 with
    `--checklists passed`, commit, complete, ledger commit, `aikit push morphcore`.
 4. If it fails: revert source, record the negative space in `.aikit/decisions.md` + README (or
    `docs/MEASUREMENTS.md` when README is full) as P14–P16 did, and move to the next milestone.
+5. **Default-path perf guard (all milestones)**: `bench` ns/sample median must not regress
+   `> 5%` versus the M0 final baseline for any of the 7 scenarios, and the aggregate
+   `sealed`/`stress`/`memory` walls must not regress `> 5%` (median of 5); an opt-in feature
+   must be behind its flag with zero cost when off. Violations block promotion regardless of
+   MSE gains.
 
 **Audit note (2027-01-02):** this roadmap was verified line-by-line against `src/`, `Cargo.toml`,
 `Cargo.lock`, `serve.rs` op dispatch, `snapshot.rs`, `graph.rs`, `memory.rs`, `evolver.rs`,
-`learner.rs`, `pomdp.rs`, `benchmark.rs`, `world.rs`, `planner.rs`, and the captured P15 final
-suite outputs. Corrections applied: bench run count (7 scenarios × 3 seeds, not 35 scenarios);
-Skill Bank recall evidence (no counter in the current build; the `0` recall figure came from a
-reverted M4 regime-archive probe and was mis-attributed); `explain` is not a CLI command;
-MPC is per-tick receding-horizon, not open-loop; sealed/stress have no revisit family;
-associative memory cannot fit in `Graph` tail padding; the 8-step gate was made concrete;
-retention gate stated as an MSE ratio; M4 front-end relationship to `typed_input` clarified;
-README headroom and exact-size test pins recorded as execution constraints.
+`learner.rs`, `scaler.rs`, `pomdp.rs`, `benchmark.rs`, `stress.rs`, `world.rs`, `planner.rs`,
+and the captured P15 final suite outputs. Corrections applied: bench run count (7 scenarios ×
+3 seeds, not 35 scenarios); Skill Bank recall evidence (no counter in the current build; the
+`0` recall figure came from a reverted M4 regime-archive probe and was mis-attributed);
+`explain` is not a CLI command; MPC is per-tick receding-horizon, not open-loop;
+sealed/stress have no revisit family; associative memory cannot fit in `Graph` tail padding;
+the 8-step gate was made concrete; retention gate stated as an MSE ratio; M4 front-end
+relationship to `typed_input` clarified; README headroom and exact-size test pins recorded as
+execution constraints.
+**Speed update (2027-01-02, second audit):** the hot path was read and micro-benchmarked
+(`examples` probe, reverted): per default tick the code does 3 forwards, 3 `rls_phi` builds,
+3 RLS dots, 2 normalizations, 26 f64 square roots, and 169 f64 divisions in `rls_update`;
+the fused `step` prototype was **bit-identical** on 4000-sample streams (default/rls/recurrent)
+and measured `~1.04–1.25x` on 4-node graphs on a noisy host; benchmark timing uses
+`as_micros()` and allocates `errs` for every baseline. These findings created **M0 (P17)**
+and the speed pillar/perf budgets above, and renumbered the former M1–M6 to P18–P23. The
+default goal is now `≤ 1.0 µs/sample` on `bench` with no default-path regression `> 5%`.
 
-**Order**: start with **M1 (P17)** — it is the cheapest unresolved defect, it validates the
-archive/recall instrumentation that M2 and M3 depend on, and it directly tests whether the
-existing episodic memory can earn its place before building a larger one.
+**Order**: start with **M0 (P17)** — a bit-identical fused hot path is a prerequisite for
+every later milestone (all new mechanisms are measured against its baseline and must fit its
+budgets), it needs no new state or API break, and it makes every subsequent probe cheaper
+because the suites share one `step`. Then **M1 (P18)** — the cheapest unresolved functional
+defect, validates the Skill Bank archive/recall instrumentation that M2 and M3 depend on, and
+tests whether existing episodic memory earns its place before building a larger one.
