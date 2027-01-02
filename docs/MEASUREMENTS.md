@@ -363,3 +363,71 @@
 - **Module changes**: new `src/encoder.rs` (`pub mod encoder;` in `src/lib.rs`);
   `src/stream.rs` gains `run_stream_encoder`; `src/main.rs` gains the `encoder` command and
   the `--encoder window` stream flag; the AST codebase map was regenerated.
+
+### M5 — P22: Reward-driven Q policy + delayed-reward control suite (2027-01-02) — SHIPPED
+
+- **Task**: `morphcore-m5-control-policy-v1`
+- **Mechanism (`src/control.rs`, opt-in companion outside `Graph`)**: `QPolicy` (`304 B`):
+  linear action-value function `Q(x, a) = w_a · [1, x_0..x_7]` over the caller's `D = 8`
+  state features with actions `CONTROL_ACTIONS = [-1, 0, +1]`, `gamma = 0.95`,
+  `alpha = 0.2`, normalized-LMS TD(0) `w_a += alpha * (target - Q) * phi / (1 + ||phi||^2)`,
+  `target = reward + gamma * max_a' Q(next_x, a')` or `reward` for terminal steps
+  (`next_x = None`). `act_with_epsilon(x, eps)` → `(action_index, explored)` and records the
+  pending `(x, action_index)`; `observe(reward, next_x)` applies the pending reward (clears
+  pending); `reset(seed)`; `state_bytes()`.
+- **Prototype finding**: multi-head `Graph` (`head_dim = 3`) and per-action scalar `Graph`s
+  as Q heads were unstable with non-stationary TD targets + online y-scaling (single-seed
+  greedy cost blow-ups `5.9-6.5` multi-head, `2.3` scalar at 800+ episodes; SARSA and
+  expected-SARSA did not fix it); the linear head was stable (`mean 0.0675`, `max 0.0756`
+  across 8 seeds for `gamma 0.95, alpha 0.2, 300 episodes`).
+- **Suite (`morphcore control`, 2 tasks, `CONTROL_NUM_SEEDS = 3` seeds `0x5EED_C0DE + k`,
+  300 episodes/seed, eps `0.3` for the first 70% then `0.05`, greedy evaluation on fixed
+  starts shared by all policies; wall `~51 ms`)**:
+
+| Task | Metric | Policy | Random | MPC | Policy/Random | Policy/MPC |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `1-physics-terminal-delayed` | TerminalCost `mean(p_T²)` | **0.0693** | 1.7208 | 0.0461 | **24.8x** | **1.50x** |
+| `2-cue-chain-delayed` | SuccessRate | **1.0000** | 0.4970 | — | **2.0x** | — |
+
+  - `1-physics-terminal-delayed`: 8-step 1-D point-mass episode (`v' = 0.90v + 0.28a - 0.08`,
+    `p' = p + 0.22v'`, clamps), starts `p ~ U[-1.5,1.5]`, `v ~ U[-1,1]`, reward ONLY on the
+    final step `R = -p_T²` (delayed by the full episode); embedding `[p, v, p², pv, v², 0,0,0]`.
+    Random policy = uniform over the 3 actions on the same 200 fixed evaluation starts. MPC =
+    `WorldModel<2>` (multi-head graph) learned online from its own 300 training episodes
+    (eps `0.15` first 70%), receding-horizon DFS depth `3` (nested `min(3, T - t)`) minimising
+    predicted `p²` at the horizon (`encode` + `graph.predict_multi`, no uncertainty term).
+  - `2-cue-chain-delayed`: 5-state chain `0..4`, cue `±1`, start state `2`, both ends
+    terminal, reward `+1` only for the cue-matching end (else `0`), max 20 steps; embedding
+    one-hot state + cue; random = uniform over `[-1, 0, +1]` (action `0` stays); 2000
+    evaluation episodes. Expected random success ≈ 0.5 (measured `0.4970`).
+- **`serve` JSONL protocol**:
+  - `{"op":"act","x":[...]}` (or bound `features` map via `schema`/`bind`) → greedy/epsilon
+    action over `[-1, 0, +1]`, reply `{"ok":true,"action":-1.0,"action_index":0,"q":[...],
+    "exploring":false,"epsilon":0.0,"updates":n}` and records the pending action.
+  - `{"op":"act","x":[...],"reward":r}` / optional `"done":true` / `"epsilon":e`: applies the
+    reward to the pending action (TD(0) with `next_x = x`, terminal when `done`), then
+    chooses the new action; reply adds `"reward_applied"`, `"td_target"`, `"td_error"`.
+  - `{"op":"reward","reward":r}`: terminal reward for the pending action with no next state;
+    clears pending; reply `{"ok":true,"reward_applied","td_target","td_error","updates"}`.
+  - Errors (`ok:false` + `fix`): reward with no pending action, non-numeric reward, bad
+    epsilon. `reset` (with seed) and `load` reset the policy (snapshots do not carry it).
+  - Manual smoke (serve): act → action_index 0; act+reward -2 → `td_target -2`, `updates 1`,
+    next greedy choice moves to action_index 1 (Q(x,0) negative); act+reward -2 → action 2;
+    reward 1.0 → `updates 3`; second reward → `ok:false` "no pending action".
+- **Functional / regressions**: all existing suites (`bench`, `sealed`, `sealed --rls`,
+  `stress`, `stress --rls`, `realdata`, `heldout`, `telemetry`, `memory`, `fsm`, `plan`,
+  `world`, `train`) **bit-identical** to M4 (`mc-m4-final` vs `mc-m5-final` zero diffs);
+  `Graph` `21,288 B` / `MCRP0010`, six exact-size tests untouched.
+- **Tests**: `87` pass (`84` + `m5_control_suite_learns_delayed_reward_physics_and_chain`,
+  `m5_qpolicy_td_update_act_and_pending_lifecycle`, `m5_serve_act_and_reward_protocol`); the
+  control-suite test takes ~0.17 s in the opt-level-2 test profile.
+- **Speed / state**: `QPolicy` act + TD update `29.5 ns/step` (`q_values` `6.4 ns`), about
+  `0.02x` the M0 `bench` default `1554 ns/sample` (budget `<= 0.3x`); disabled = `0 ns` on
+  the default path; policy state `304 B`; `control` suite wall `~51 ms` (MPC `~50.5 ms`).
+- **Gate verdict**: PASS — physics policy cost `0.0693 <= random/10` (`0.1721`) and
+  `<= 2x MPC` (`0.0922`), chain success `1.000 >= 0.98` and `>= random + 0.4` (`0.897`);
+  existing suites bit-identical; `87` tests pass.
+- **Module changes**: new `src/control.rs` (`pub mod control;` in `src/lib.rs`);
+  `src/serve.rs` gains the `policy: QPolicy` field, `act` and `reward` ops and policy reset
+  on `reset`/`load`; `src/main.rs` gains the `control` command and help line; examples
+  directory removed; AST codebase map regenerated.

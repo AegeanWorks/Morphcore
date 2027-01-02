@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use crate::backend::ReasoningBackend;
+use crate::control::{QPolicy, CONTROL_ACTIONS, CONTROL_ACTION_COUNT};
 use crate::graph::Graph;
 use crate::inspect::{explain_prediction, json_escape, narrate_graph, FeatureSchema};
 use crate::reasoning::{train_reasoning_curriculum, TaskSuite};
@@ -390,6 +391,8 @@ fn parse_y_vec(y: Option<&JsonVal>, head_dim: usize) -> Result<[f32; MAX_HEADS],
 pub struct ServeSession<B: ReasoningBackend> {
     pub backend: B,
     pub schema: FeatureSchema,
+    /// Opt-in reward-driven control policy used by `op:"act"` / `op:"reward"` (M5/P22).
+    pub policy: QPolicy,
 }
 
 impl<B: ReasoningBackend> ServeSession<B> {
@@ -397,6 +400,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
         Self {
             backend,
             schema: FeatureSchema::default(),
+            policy: QPolicy::new(0x5EED_0001),
         }
     }
 
@@ -420,7 +424,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
                 return (
                     err_json(
                         "missing string field 'op'",
-                        "set op to predict, teach, teach_batch, bind, schema, inspect, train, save, load, reset, or quit",
+                        "set op to predict, teach, teach_batch, bind, schema, inspect, train, save, load, reset, act, reward, or quit",
                     ),
                     false,
                 );
@@ -892,6 +896,9 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     Ok(g) => {
                         *self.backend.graph_mut() = *g;
                         self.schema = FeatureSchema::load_sidecar(p);
+                        // Snapshots do not carry the opt-in control policy (M5/P22); a load
+                        // resets it to a cold policy so no stale pending action survives.
+                        self.policy.reset(0x5EED_0001);
                         (
                             format!(
                                 "{{\"ok\":true,\"loaded\":\"{}\",\"tick\":{},\"nodes\":{},\"skills\":{}}}",
@@ -904,6 +911,115 @@ impl<B: ReasoningBackend> ServeSession<B> {
                         )
                     }
                     Err(e) => (err_json(&e, "verify snapshot path exists and checksum is valid"), false),
+                }
+            }
+            "act" => {
+                let x = match extract_x(&val, &self.schema) {
+                    Ok(x) => x,
+                    Err(e) => {
+                        return (
+                            err_json(
+                                &e,
+                                "pass at most D=8 finite numeric values in 'x' or a 'features' map",
+                            ),
+                            false,
+                        )
+                    }
+                };
+                let mut reward_applied = String::new();
+                if let Some(rv) = val.get("reward") {
+                    let r = match rv.as_f64() {
+                        Some(v) if v.is_finite() => v,
+                        _ => {
+                            return (
+                                err_json(
+                                    "'reward' must be a finite number",
+                                    "pass e.g. \"reward\":-1.0 or omit the field",
+                                ),
+                                false,
+                            )
+                        }
+                    };
+                    let done = matches!(val.get("done"), Some(JsonVal::Bool(true)));
+                    let next_x = if done { None } else { Some(&x) };
+                    match self.policy.observe(r, next_x) {
+                        Some((target, err)) => {
+                            reward_applied = format!(
+                                "\"reward_applied\":{r:.6},\"td_target\":{target:.6},\"td_error\":{err:.6},"
+                            );
+                        }
+                        None => {
+                            return (
+                                err_json(
+                                    "no pending action to reward",
+                                    "call {\"op\":\"act\",\"x\":[...]} before sending a reward",
+                                ),
+                                false,
+                            )
+                        }
+                    }
+                }
+                let eps = match val.get("epsilon") {
+                    Some(v) => match v.as_f64() {
+                        Some(e) if e.is_finite() => e.clamp(0.0, 1.0),
+                        _ => {
+                            return (
+                                err_json(
+                                    "'epsilon' must be a number in [0, 1]",
+                                    "pass e.g. \"epsilon\":0.1 or omit the field",
+                                ),
+                                false,
+                            )
+                        }
+                    },
+                    None => self.policy.epsilon,
+                };
+                let (a_idx, explored) = self.policy.act_with_epsilon(&x, eps);
+                let q = self.policy.q_values(&x);
+                let mut q_str = String::new();
+                for (i, qi) in q.iter().enumerate() {
+                    if i > 0 {
+                        q_str.push(',');
+                    }
+                    q_str.push_str(&format!("{qi:.6}"));
+                }
+                (
+                    format!(
+                        "{{\"ok\":true,{reward_applied}\"action\":{:.6},\"action_index\":{a_idx},\"q\":[{q_str}],\"exploring\":{explored},\"epsilon\":{eps:.4},\"updates\":{}}}",
+                        CONTROL_ACTIONS[a_idx.min(CONTROL_ACTION_COUNT - 1)],
+                        self.policy.updates
+                    ),
+                    false,
+                )
+            }
+            "reward" => {
+                let r = match val.get("reward").and_then(JsonVal::as_f64) {
+                    Some(v) if v.is_finite() => v,
+                    _ => {
+                        return (
+                            err_json(
+                                "missing or non-finite numeric 'reward'",
+                                "pass {\"op\":\"reward\",\"reward\":-1.0}",
+                            ),
+                            false,
+                        )
+                    }
+                };
+                match self.policy.observe(r, None) {
+                    Some((target, err)) => (
+                        format!(
+                            "{{\"ok\":true,\"reward_applied\":{r:.6},\"td_target\":{target:.6},\"td_error\":{err:.6},\"updates\":{}}}",
+                            self.policy.updates
+                        ),
+                        false,
+                    ),
+                    None => (
+                        err_json(
+                            "no pending action to reward",
+                            "call {\"op\":\"act\",\"x\":[...]} before sending a reward",
+                        ),
+                        false,
+                    ),
                 }
             }
             "reset_episode" => {
@@ -929,6 +1045,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
                     self.backend.graph_mut().head_dim = (hd as usize).clamp(1, MAX_HEADS) as u8;
                 }
                 self.backend.reset(seed);
+                self.policy.reset(seed);
                 (
                     format!(
                         "{{\"ok\":true,\"reset\":true,\"seed\":{seed},\"z_enabled\":{},\"head_dim\":{}}}",
@@ -942,7 +1059,7 @@ impl<B: ReasoningBackend> ServeSession<B> {
             other => (
                 err_json(
                     &format!("unknown op '{other}'"),
-                    "use predict, teach, teach_batch, bind, schema, inspect, train, save, load, reset, reset_episode, or quit",
+                    "use predict, teach, teach_batch, bind, schema, inspect, train, save, load, reset, reset_episode, act, reward, or quit",
                 ),
                 false,
             ),

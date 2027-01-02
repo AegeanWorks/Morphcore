@@ -6,6 +6,7 @@ use morphcore::backend::{CpuL1Backend, ReasoningBackend};
 use morphcore::benchmark::{run_full_suite_median_with_workers, ScenarioId};
 use morphcore::chat::{run_chat_loop, ChatSession};
 use morphcore::continual::run_continual_suite;
+use morphcore::control::{run_control_suite, CONTROL_SUITE_SEED};
 use morphcore::encoder::{
     run_encoder_suite, EncoderGraph, ENC_SUITE_SEED, ENC_WINDOW_MAX, ENC_WINDOW_MIN,
 };
@@ -41,6 +42,7 @@ fn print_help() {
     println!("  morphcore memory [--workers <N|auto>]");
     println!("  morphcore continual");
     println!("  morphcore encoder");
+    println!("  morphcore control");
     println!("  morphcore plan [--workers <N|auto>]");
     println!("  morphcore telemetry [--workers <N|auto>]");
     println!("  morphcore realdata");
@@ -1206,6 +1208,49 @@ fn main() {
                 report.wins_wide,
                 core::mem::size_of::<Graph>(),
                 report.companion_bytes
+            );
+        }
+        "control" => {
+            if let Some(extra) = args.get(2) {
+                eprintln!("Unknown control option: {extra}\nWhy: `control` takes no options.\nFix: run `morphcore control`.");
+                std::process::exit(2);
+            }
+            let report = run_control_suite(CONTROL_SUITE_SEED);
+            println!(
+                "{:<28} {:<12} {:>9} {:>9} {:>9} {:>10} {:>8} {:>7} {:>7}",
+                "Control Task", "Metric", "Policy", "Random", "MPC", "vsRandom", "Pol/MPC", "Updates", "ms"
+            );
+            println!("{}", "-".repeat(106));
+            for r in &report.tasks {
+                let mpc = match r.mpc_metric {
+                    Some(v) => format!("{:>9.4}", v),
+                    None => format!("{:>9}", "-"),
+                };
+                let vs_mpc = match r.ratio_to_mpc() {
+                    Some(v) => format!("{:>7.2}x", v),
+                    None => format!("{:>8}", "-"),
+                };
+                println!(
+                    "{:<28} {:<12} {:>9.4} {:>9.4} {} {:>9.1}x {} {:>7} {:>7.2}",
+                    r.name,
+                    r.metric_label,
+                    r.policy_metric,
+                    r.random_metric,
+                    mpc,
+                    r.improvement_over_random(),
+                    vs_mpc,
+                    r.policy_updates,
+                    (r.elapsed_us as f64) / 1_000.0
+                );
+            }
+            println!("{}", "-".repeat(106));
+            println!(
+                "Control suite total: {:.2} ms | tasks={} | policy={} B | graph={} B | episodes/seed={}",
+                (report.elapsed_us as f64) / 1_000.0,
+                report.tasks.len(),
+                report.policy_bytes,
+                core::mem::size_of::<Graph>(),
+                report.tasks.first().map(|t| t.episodes).unwrap_or(0)
             );
         }
         "plan" => {

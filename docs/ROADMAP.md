@@ -1,7 +1,7 @@
 # MorphCore Brain-Like Roadmap
 
 - **Date**: 2027-01-02
-- **Status**: M0 (P17) shipped (ADR-002); M1 (P18) shipped (ADR-003); M2 (P19) shipped (ADR-004); M3 (P20) shipped (ADR-005); M4 (P21) shipped (ADR-006); M5–M6 (P22–P23) planned — see `docs/MEASUREMENTS.md` for all results
+- **Status**: M0 (P17) shipped (ADR-002); M1 (P18) shipped (ADR-003); M2 (P19) shipped (ADR-004); M3 (P20) shipped (ADR-005); M4 (P21) shipped (ADR-006); M5 (P22) shipped (ADR-007); M6 (P23) planned — see `docs/MEASUREMENTS.md` for all results
 - **Goal**: move MorphCore from a compact online adaptive predictor to a brain-like learner —
   one that *represents* raw streams, *remembers* over long horizons and revisits, *retains*
   across tasks, and *acts* from reward — while staying **lightning fast**: L1-resident,
@@ -361,6 +361,18 @@ external.
 - **Rollback**: opt-in flag only; negative result recorded.
 
 ### M5 — P22: Reward-driven policy — act and learn from reward
+- **Status**: SHIPPED 2027-01-02 (ADR-007). `src/control.rs`: `QPolicy` (304 B) linear TD(0) Q
+  head over caller state features (`-1/0/+1`, `γ=0.95`, `α=0.2`, normalized LMS) with pending
+  action + `observe(reward, next_x)`; `serve` gains `op:"act"` (optional `reward`/`done`/
+  `epsilon`) and `op:"reward"`; `reset`/`load` reset the policy; snapshots unchanged.
+  `morphcore control` (2 tasks × 300 eps/seed × 3 seeds): `1-physics-terminal-delayed`
+  (8-step physics, terminal-only `R=-p_T²`, quadratic state basis) cost `0.0693` vs random
+  `1.7208` (`24.8x`, gate 10x) vs model-based MPC `0.0461` (`1.50x`, gate 2x);
+  `2-cue-chain-delayed` success `1.000` vs random `0.497` (gate 0.98 / +0.4). Existing suites
+  bit-identical; `87` tests; policy act+TD `29.5 ns/step` (~0.02x default bench); suite
+  `~51 ms` (MPC-dominated). Prototype finding: multi-head Graph and scalar-per-action Graph
+  Q heads were unstable on moving TD targets (`5.9-6.5` / `2.3` cost blow-ups on single
+  seeds), so the opt-in scalar linear Q head is used.
 - **Gap**: no reward, no policy; `world`/`plan` train a supervised dynamics model and run
   per-tick receding-horizon DFS MPC with a hand-written cost plus heuristic exploration noise
   (`world.rs:256`, `planner.rs:208`). Nothing improves from experienced reward.

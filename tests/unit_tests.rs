@@ -4606,3 +4606,219 @@ fn enc_window_encoder_state_determinism_and_nan_guard() {
     assert_eq!(a.graph.node_count, nodes_before);
     let _ = a.predict_next();
 }
+
+#[test]
+fn m5_control_suite_learns_delayed_reward_physics_and_chain() {
+    use morphcore::control::{
+        run_control_suite, CONTROL_CHAIN_MIN_RATE, CONTROL_CHAIN_RANDOM_DELTA,
+        CONTROL_PHYSICS_MPC_FACTOR, CONTROL_PHYSICS_RANDOM_FACTOR, CONTROL_SUITE_SEED,
+    };
+    let r = run_control_suite(CONTROL_SUITE_SEED);
+    assert_eq!(r.tasks.len(), 2);
+
+    // Task 1: 8-step physics with terminal-only reward. The learned policy must beat the
+    // random policy by >= 10x in cost and stay within 2x of the MPC baseline.
+    let ph = &r.tasks[0];
+    assert_eq!(ph.name, "1-physics-terminal-delayed");
+    assert!(ph.lower_is_better);
+    assert!(
+        ph.policy_metric <= ph.random_metric / CONTROL_PHYSICS_RANDOM_FACTOR,
+        "physics policy cost {:.4} must be <= random {:.4} / {:.0}",
+        ph.policy_metric,
+        ph.random_metric,
+        CONTROL_PHYSICS_RANDOM_FACTOR
+    );
+    let mpc = ph.mpc_metric.expect("physics task must report MPC cost");
+    assert!(
+        ph.policy_metric <= mpc * CONTROL_PHYSICS_MPC_FACTOR,
+        "physics policy cost {:.4} must be within {:.1}x of MPC {:.4}",
+        ph.policy_metric,
+        CONTROL_PHYSICS_MPC_FACTOR,
+        mpc
+    );
+    assert!(ph.beats_random());
+    assert!(ph.improvement_over_random() > CONTROL_PHYSICS_RANDOM_FACTOR);
+    assert!(ph.policy_updates > 0);
+
+    // Task 2: cue-goal chain with terminal-only reward.
+    let ch = &r.tasks[1];
+    assert_eq!(ch.name, "2-cue-chain-delayed");
+    assert!(!ch.lower_is_better);
+    assert!(
+        ch.policy_metric >= CONTROL_CHAIN_MIN_RATE,
+        "chain success rate {:.4} < {:.2}",
+        ch.policy_metric,
+        CONTROL_CHAIN_MIN_RATE
+    );
+    assert!(
+        ch.policy_metric >= ch.random_metric + CONTROL_CHAIN_RANDOM_DELTA,
+        "chain policy {:.4} must beat random {:.4} by {:.2}",
+        ch.policy_metric,
+        ch.random_metric,
+        CONTROL_CHAIN_RANDOM_DELTA
+    );
+    assert!(ch.mpc_metric.is_none());
+    assert!(ch.policy_updates > 0);
+    assert!(ch.beats_random());
+
+    assert!(r.policy_bytes <= 1024, "policy state {} B", r.policy_bytes);
+
+    // Deterministic across runs.
+    let r2 = run_control_suite(CONTROL_SUITE_SEED);
+    assert_eq!(
+        r.tasks[0].policy_metric.to_bits(),
+        r2.tasks[0].policy_metric.to_bits()
+    );
+    assert_eq!(
+        r.tasks[1].policy_metric.to_bits(),
+        r2.tasks[1].policy_metric.to_bits()
+    );
+}
+
+#[test]
+fn m5_qpolicy_td_update_act_and_pending_lifecycle() {
+    use morphcore::control::{QPolicy, CONTROL_ACTION_COUNT, CONTROL_GAMMA};
+    let x = [1.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let z = [0.0f32; D];
+    let mut pol = QPolicy::new(7);
+    assert!(pol.state_bytes() <= 512, "QPolicy {} B", pol.state_bytes());
+    assert_eq!(pol.q_values(&x), [0.0; CONTROL_ACTION_COUNT]);
+    assert_eq!(pol.argmax(&x), 0);
+    assert!(pol.pending().is_none());
+
+    // Greedy act records the pending (state, action).
+    let (a_idx, explored) = pol.act_with_epsilon(&x, 0.0);
+    assert_eq!(a_idx, 0);
+    assert!(!explored);
+    assert_eq!(pol.pending(), Some((x, 0)));
+
+    // First reward: Q was 0 -> td_error == 1, target == 1 (terminal: no bootstrap).
+    let (target, err) = pol.observe(1.0, None).expect("pending action");
+    assert!((target - 1.0).abs() < 1e-12);
+    assert!((err - 1.0).abs() < 1e-12);
+    assert_eq!(pol.updates, 1);
+    assert!(pol.pending().is_none());
+    assert!(pol.observe(1.0, None).is_none(), "no pending after observe");
+    assert!(pol.q_values(&x)[0] > 0.0);
+    assert!(pol.q_values(&x)[1].abs() < 1e-12, "other actions untouched");
+
+    // TD target with a next state bootstraps from max_a Q(next_x, a).
+    let mut pol2 = QPolicy::new(11);
+    for _ in 0..40 {
+        pol2.td_update(&z, 2, 1.0, Some(&z));
+    }
+    let qz = pol2.q_values(&z);
+    assert!(qz[2] > 0.5, "action 2 should converge upward, got {}", qz[2]);
+    assert_eq!(pol2.argmax(&z), 2);
+    let (t, e) = pol2.td_update(&x, 0, 0.0, Some(&z));
+    assert!((t - CONTROL_GAMMA * qz[2]).abs() < 1e-9);
+    assert!((e - t).abs() < 1e-9, "Q(x,0) started at 0");
+
+    // Terminal transition (next_x None): target == reward exactly.
+    let (t_term, _) = pol2.td_update(&x, 1, -0.25, None);
+    assert!((t_term + 0.25).abs() < 1e-12);
+
+    // Non-finite rewards are ignored and do not bump the update counter.
+    let before = pol2.updates;
+    let (t_bad, e_bad) = pol2.td_update(&x, 0, f64::NAN, None);
+    assert_eq!((t_bad, e_bad), (0.0, 0.0));
+    assert_eq!(pol2.updates, before);
+
+    // Reward shaping: rewarding action 2 on x enough times makes it the greedy choice.
+    let mut pol3 = QPolicy::new(13);
+    for _ in 0..40 {
+        pol3.td_update(&x, 2, 1.0, None);
+    }
+    assert_eq!(pol3.argmax(&x), 2);
+
+    // epsilon = 1.0 always "explores": pending action still recorded.
+    let mut pol4 = QPolicy::new(17);
+    for _ in 0..8 {
+        let (_, _) = pol4.act_with_epsilon(&x, 1.0);
+        assert!(pol4.pending().is_some());
+    }
+    // reset clears weights, pending action and counters.
+    pol4.reset(17);
+    assert!(pol4.pending().is_none());
+    assert_eq!(pol4.updates, 0);
+    assert_eq!(pol4.q_values(&x), [0.0; CONTROL_ACTION_COUNT]);
+}
+
+#[test]
+fn m5_serve_act_and_reward_protocol() {
+    use morphcore::backend::CpuL1Backend;
+    use morphcore::serve::{parse_json, JsonVal, ServeSession};
+    let mut srv = ServeSession::new(CpuL1Backend::new(0x5EED_5555));
+    let is_ok = |j: &JsonVal| j.get("ok") == Some(&JsonVal::Bool(true));
+    let is_err = |j: &JsonVal| j.get("ok") == Some(&JsonVal::Bool(false));
+
+    // First act: cold policy -> all Q zero -> action_index 0 (action -1.0).
+    let (r0, _) = srv.handle_line(r#"{"op":"act","x":[0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}"#);
+    let j0 = parse_json(&r0).expect("valid JSON");
+    assert!(is_ok(&j0), "act: {r0}");
+    assert_eq!(j0.get("action_index").and_then(|v| v.as_f64()), Some(0.0));
+    assert!((j0.get("action").and_then(|v| v.as_f64()).unwrap() + 1.0).abs() < 1e-9);
+    assert_eq!(j0.get("updates").and_then(|v| v.as_f64()), Some(0.0));
+    assert!(j0.get("q").and_then(|v| v.as_arr()).is_some());
+
+    // Reward on the next act applies TD(0) to the pending action and chooses a new one:
+    // Q(x,0) drops below zero so the greedy choice moves to action_index 1.
+    let (r1, _) =
+        srv.handle_line(r#"{"op":"act","x":[0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"reward":-2.0}"#);
+    let j1 = parse_json(&r1).expect("valid JSON");
+    assert!(is_ok(&j1), "act+reward: {r1}");
+    assert_eq!(
+        j1.get("reward_applied").and_then(|v| v.as_f64()),
+        Some(-2.0)
+    );
+    assert_eq!(j1.get("updates").and_then(|v| v.as_f64()), Some(1.0));
+    assert!((j1.get("td_target").and_then(|v| v.as_f64()).unwrap() + 2.0).abs() < 1e-9);
+    assert_eq!(j1.get("action_index").and_then(|v| v.as_f64()), Some(1.0));
+    let q1 = j1.get("q").and_then(|v| v.as_arr()).unwrap();
+    assert!(q1[0].as_f64().unwrap() < 0.0);
+    assert!(q1[0].as_f64().unwrap() < q1[1].as_f64().unwrap());
+
+    // Standalone terminal reward updates the pending action (x, 1) toward reward 1.
+    let (r2, _) = srv.handle_line(r#"{"op":"reward","reward":1.0}"#);
+    let j2 = parse_json(&r2).expect("valid JSON");
+    assert!(is_ok(&j2), "reward: {r2}");
+    assert_eq!(j2.get("updates").and_then(|v| v.as_f64()), Some(2.0));
+    assert!((j2.get("td_target").and_then(|v| v.as_f64()).unwrap() - 1.0).abs() < 1e-9);
+
+    // Reward without a pending action is a clean error.
+    let (r3, _) = srv.handle_line(r#"{"op":"reward","reward":0.5}"#);
+    let j3 = parse_json(&r3).expect("valid JSON");
+    assert!(is_err(&j3), "reward without pending: {r3}");
+    assert!(j3.get("fix").and_then(|v| v.as_str()).is_some());
+
+    // Reward with a next state bootstraps: target = reward + gamma * max Q(next_x).
+    let (r4, _) = srv.handle_line(r#"{"op":"act","x":[0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}"#);
+    assert!(r4.contains("\"ok\":true"));
+    let (r5, _) = srv.handle_line(
+        r#"{"op":"act","x":[1.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"reward":0.0,"done":false}"#,
+    );
+    let j5 = parse_json(&r5).expect("valid JSON");
+    assert!(is_ok(&j5), "act+reward next: {r5}");
+    assert_eq!(j5.get("updates").and_then(|v| v.as_f64()), Some(3.0));
+
+    // Malformed requests fail closed.
+    let (r_bad, _) = srv.handle_line(r#"{"op":"act","x":[0.5],"reward":"oops"}"#);
+    let j_bad = parse_json(&r_bad).expect("valid JSON");
+    assert!(is_err(&j_bad), "bad reward: {r_bad}");
+    let (r_bad2, _) = srv.handle_line(r#"{"op":"reward"}"#);
+    let j_bad2 = parse_json(&r_bad2).expect("valid JSON");
+    assert!(is_err(&j_bad2), "missing reward: {r_bad2}");
+    let (r_eps, _) =
+        srv.handle_line(r#"{"op":"act","x":[0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0],"epsilon":0.5}"#);
+    let j_eps = parse_json(&r_eps).expect("valid JSON");
+    assert!(is_ok(&j_eps), "epsilon: {r_eps}");
+    assert_eq!(j_eps.get("epsilon").and_then(|v| v.as_f64()), Some(0.5));
+
+    // reset clears the policy (updates back to 0, cold Q).
+    let (r_reset, _) = srv.handle_line(r#"{"op":"reset","seed":5}"#);
+    assert!(r_reset.contains("\"ok\":true"));
+    let (r_after, _) = srv.handle_line(r#"{"op":"act","x":[0.5,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}"#);
+    let j_after = parse_json(&r_after).expect("valid JSON");
+    assert_eq!(j_after.get("updates").and_then(|v| v.as_f64()), Some(0.0));
+    assert_eq!(j_after.get("action_index").and_then(|v| v.as_f64()), Some(0.0));
+}

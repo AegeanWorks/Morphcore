@@ -4,13 +4,13 @@
 
 ## ADR Index (generated)
 
-6 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+7 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **other** (3): 1, 2, 3
 - **projects** (1): 4
-- **ui** (2): 5, 6
+- **ui** (3): 5, 6, 7
 
 <!-- adr-index:end -->
 
@@ -337,3 +337,75 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
   `0.00-0.10`), so the learned projection carries the win and graph nonlinear residual capture
   remains open; the wide-`W` baseline is closest on `1-synth-nonlinear-lag` (`0.910x`),
   and the dense-AR and real-dataset gains are 5-14%.
+
+### ADR-007: Add the opt-in reward-driven Q policy and delayed-reward control suite (M5/P22)
+- **Date**: 2027-01-02
+- **Status**: Accepted
+- **Context**: `world`/`plan` learn a supervised dynamics model and run MPC with a hand-written
+  cost; nothing learned from experienced reward and `serve` had no action output. The roadmap's
+  suggested policy head was the shared-trunk `Graph` (`head_dim = 3`: one Q value per action).
+  Prototyped first: a multi-head `Graph` Q head and also three per-action scalar `Graph`s,
+  trained online by TD(0)/SARSA on 8-step physics episodes with terminal-only reward. Both
+  were unstable across seeds: greedy evaluation cost varied from `0.05-0.44` up to single-seed
+  blow-ups of `5.9-6.5` (multi-head graph, 800+ episodes) and `0.07-2.3` (scalar graphs),
+  because the TD target is non-stationary and the graph's per-head online y-scaling keeps
+  changing the effective weights; a linear TD(0) Q head with normalized LMS over the
+  quadratic `(p, v)` basis was stable (`mean 0.0675`, `max 0.0756` over 8 seeds, 300
+  episodes, `gamma 0.95`, `alpha 0.2`). SARSA/expected-SARSA on the multi-head graph did not
+  fix the drift.
+- **Decision**: add `src/control.rs` (opt-in; default `Graph` `21,288 B` / `MCRP0010` and
+  all supervised suites untouched):
+  - `QPolicy` (304 B): linear action-value function `Q(x, a) = w_a · phi(x)` with
+    `phi(x) = [1, x_0..x_7]` over the caller's `D = 8` state features, actions
+    `CONTROL_ACTIONS = [-1, 0, +1]` (`A = 3`), `gamma = 0.95`, `alpha = 0.2`, normalized-LMS
+    TD(0) update `w_a += alpha * (target - Q(x,a)) * phi / (1 + ||phi||^2)`,
+    `target = reward` for terminal transitions (`next_x = None`) and
+    `reward + gamma * max_a' Q(next_x, a')` otherwise. `act_with_epsilon(x, eps)` returns
+    `(action_index, explored)` and records the pending `(x, action_index)`;
+    `observe(reward, next_x)` completes the pending update (terminal when `next_x = None`);
+    `reset(seed)` clears weights/RNG/pending/counters; `state_bytes()` reports the state.
+  - `morphcore control` suite (2 tasks, `CONTROL_NUM_SEEDS = 3` seeds `0x5EED_C0DE + k`,
+    `300` episodes/seed, eps `0.3` for the first 70% then `0.05`, fixed evaluation starts
+    shared by every policy):
+    - `1-physics-terminal-delayed`: 8-step 1-D point-mass physics (same phase-1 dynamics as
+      `world`: `v' = 0.90v + 0.28a - 0.08`, `p' = p + 0.22v'`, clamps), starts
+      `p ~ U[-1.5,1.5], v ~ U[-1,1]`, terminal-only reward `R = -p_T^2` (delayed by the full
+      episode), state embedding `[p, v, p^2, pv, v^2, 0, 0, 0]` (the quadratic value-function
+      basis). Greedy evaluation cost vs uniform-random policy vs model-based MPC: a
+      shared-trunk `WorldModel<2>` learned online from its own 300 training episodes (eps
+      `0.15` first 70%), receding-horizon DFS over the action set depth
+      `CONTROL_MPC_HORIZON = 3` (nested `min(3, T - t)`) minimising predicted `p^2` at the
+      horizon using `WorldModel<2>`'s `encode` + `graph.predict_multi` (no uncertainty term,
+      which the terminal cost does not use; `WorldModel::predict_next` would be identical
+      predictions at ~2x cost).
+    - `2-cue-chain-delayed`: 5-state chain `0..4`, cue `c in {-1,+1}`, start state `2`, both
+      ends terminal, reward `+1` only when the reached end matches the cue (`c=+1` -> `4`,
+      `c=-1` -> `0`), else `0`; max 20 steps; embedding one-hot state (slots `0..4`) + cue
+      (slot `5`). Greedy success rate vs uniform-random policy (2000 evaluation episodes).
+  - `serve` JSONL protocol: `{"op":"act","x":[...]}` (or bound `features` map) chooses a
+    greedy/epsilon-greedy action over `[-1, 0, +1]` and records the pending action; the
+    optional fields `"reward"`, `"done": bool` and `"epsilon": [0,1]` apply the reward to the
+    pending action (TD(0) with next state = current `x`, or terminal when `done`) before
+    choosing the new action. `{"op":"reward","reward":r}` applies a terminal reward to the
+    pending action with no next state. Replies include `action`, `action_index`, `q`,
+    `exploring`, `epsilon`, `updates` and (when applied) `reward_applied`, `td_target`,
+    `td_error`; reward without a pending action, non-numeric reward, or bad `epsilon` fail
+    closed with `ok:false` + `fix`. `reset` (with its seed) and `load` reset the policy
+    (snapshots do not carry the policy; `MCRP0010` unchanged). `CONTROL_EPSILON = 0.0`
+    default (deterministic greedy) for `act`.
+- **Consequences**: Gate PASS. `morphcore control` (300 eps/seed x 3 seeds):
+  `1-physics-terminal-delayed` Policy cost `0.0693` vs Random `1.7208` (`24.8x` better; gate
+  `>= 10x`) vs MPC `0.0461` (Policy/MPC `1.50x`; gate `<= 2x`); `2-cue-chain-delayed`
+  Policy success `1.000` vs Random `0.497` (`2.0x`; gate `>= 0.98` and `>= random + 0.4`).
+  Deterministic across runs. All existing suites (`bench`, `sealed`, `sealed --rls`,
+  `stress`, `stress --rls`, `realdata`, `heldout`, `telemetry`, `memory`, `fsm`, `plan`,
+  `world`, `train`) are bit-identical to M4 (`mc-m4-final` vs `mc-m5-final`); `Graph`
+  `21,288 B` / `MCRP0010`. Tests: `87` pass (`84` + 3 new:
+  `m5_control_suite_learns_delayed_reward_physics_and_chain`,
+  `m5_qpolicy_td_update_act_and_pending_lifecycle`,
+  `m5_serve_act_and_reward_protocol`; the control-suite test finishes in ~0.17 s in the
+  opt-level-2 test profile). Perf: `QPolicy` act + TD update `29.5 ns/step` (~`0.02x` the
+  M0 `bench` default `1554 ns/sample`, far below the `<= 0.3x` budget); disabled (no `act`
+  calls) = `0 ns` on the default path; policy state `304 B`; `control` suite wall `~51 ms`,
+  dominated by the MPC baseline (`~50.5 ms` for 3 seeds of H=3 lookahead). `serve` latency:
+  `act`/`reward` are pure linear algebra on `D+1 = 9` weights (`q_values` `6.4 ns`).

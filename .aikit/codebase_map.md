@@ -8,17 +8,17 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `3`
-- **Total Rust Modules**: `36`
+- **Total Rust Modules**: `37`
 - **Total Python Classes**: `2`
 - **Total Python Top-Level Functions**: `5`
 - **Total Python Class Methods**: `12`
 - **Total Python Source Lines**: `203`
-- **Total Rust Types**: `80`
-- **Total Rust Public Functions**: `253`
-- **Total Rust Source Lines**: `17261`
+- **Total Rust Types**: `83`
+- **Total Rust Public Functions**: `274`
+- **Total Rust Source Lines**: `18103`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s)), rust (`36` module(s))
+- **Indexed**: python (`3` module(s)), rust (`37` module(s))
 - **Not indexed by this map**: rust test sources (`1` file(s) under `tests/`, skipped by design)
 
 ---
@@ -103,6 +103,11 @@
 - **Types**: `ReplayBuffer`, `ContinualTaskReport`, `ContinualReport`
 - **Functions**: `train_stream_seed`, `eval_stream_seed`, `task_name`, `sample_continual_task`, `generate_continual_stream`, `predict_only_mse`, `from_stream`, `len`, `is_empty`, `cursor`, `next_sample`, `no_replay_ratio`, `replay_ratio`, `run_continual_suite`
 
+### `src/control.rs` (679 lines)
+> Reward-driven control policy and delayed-reward control suite (M5/P22).
+- **Types**: `QPolicy`, `ControlTaskReport`, `ControlSuiteReport`
+- **Functions**: `new`, `reset`, `state_bytes`, `pending`, `q_values`, `argmax`, `act_with_epsilon`, `act`, `td_update`, `observe`, `control_physics_step`, `physics_features`, `physics_reward`, `chain_features`, `chain_step`, `chain_is_terminal`, `chain_terminal_reward`, `beats_random`, `improvement_over_random`, `ratio_to_mpc`, `run_control_suite`
+
 ### `src/detector.rs` (66 lines)
 > Per-node and global `f64` EMA/Welford/CUSUM surprise momentum detector
 - **Functions**: `observe_surprise`
@@ -140,7 +145,7 @@
 - **Types**: `ForwardPass`
 - **Functions**: `forward`, `backward_and_update`, `uncertainty_from_forward`, `observe_calibration`, `interval_half_width`, `predict_with_interval`, `predict_with_uncertainty`, `step_latent`, `step_latent_eval`, `seed_centroids_if_needed`, `readout_multi`, `forward_multi`, `predict_multi`, `predict_multi_with_uncertainty`, `backward_and_update_multi`, `update_multi`, `rls_phi`, `rls_predict_norm`, `scalar_readout_norm`, `rls_update`, `raw_encoder_active`, `predict_raw`, `update_raw`
 
-### `src/lib.rs` (202 lines)
+### `src/lib.rs` (203 lines)
 > MorphCore: L1-cache-resident, zero-dependency self-reshaping compositional
 - **Types**: `Predictor`
 - **Functions**: `is_finite_sample`
@@ -154,7 +159,7 @@
 > Deterministic 257-entry Tanh lookup table over `[-4.0, 4.0]`
 - **Functions**: `tanh_lut`, `tanh_lut_deriv_from_val`
 
-### `src/main.rs` (1573 lines)
+### `src/main.rs` (1618 lines)
 
 ### `src/memory.rs` (553 lines)
 > Tier 2 deconsolidatable plasticity gating and Tier 3 self-contained
@@ -203,7 +208,7 @@
 - **Types**: `SealedFamily`, `SealedFamilyReport`, `SealedSummary`
 - **Functions**: `generate_task`, `run_sealed_suite_seeds_with_options`, `run_sealed_suite_with_options`, `run_sealed_suite`
 
-### `src/serve.rs` (980 lines)
+### `src/serve.rs` (1097 lines)
 > Zero-dependency line-delimited JSON (JSONL) live protocol (`morphcore serve`)
 - **Types**: `JsonVal`, `ServeSession`
 - **Functions**: `get`, `as_str`, `as_f64`, `as_arr`, `as_obj`, `parse_json`, `new`, `handle_line`, `run_serve`
