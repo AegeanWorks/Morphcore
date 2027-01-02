@@ -1,82 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798876264.04842,
-    "completed_head": "727e430170561087f4015f7bba8f399f7a75cdfb",
-    "completed_tree": "5d79324c4086b93b903df7a6b88abbd9b950beb2",
+    "completed_at": 1798880288.41309,
+    "completed_head": "47c01e08c3a304982418f1a2e01c58c52715dcc7",
+    "completed_tree": "12a236763e3a620f803b7ca93aeafe5096ce888d",
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1798883463.73155,
+    "lease_until": 1798887479.1923,
     "owner": "kilo",
     "started_by": "kilo",
     "status": "completed",
-    "task_id": "morphcore-roadmap-speed-v1",
-    "updated_at": 1798876263.73155
+    "task_id": "morphcore-m0-fused-hotpath-v1",
+    "updated_at": 1798880279.1923
   },
   "checkpoints": [
-    {
-      "agent": "kilo",
-      "checklists": "passed",
-      "description": "[milestone 1/1] Hedge readout committed f5bdce9; 72/72 tests, 5/5 gates.",
-      "files_affected": [
-        "src/lib.rs",
-        "src/graph.rs",
-        "src/learner.rs",
-        "src/inspect.rs",
-        "src/snapshot.rs",
-        "tests/unit_tests.rs",
-        "README.md"
-      ],
-      "head": "f5bdce91025ccbe1e38bd8a2d3044e88a23bd9a1",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "morphcore-p13-hedge-default-v1",
-      "timestamp": 1798773553.42743,
-      "timestamp_str": "2027-01-01 06:19:13",
-      "workspaces": [
-        {
-          "name": "morphcore",
-          "path": "projects/morphcore"
-        }
-      ]
-    },
-    {
-      "agent": "kilo",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'morphcore-p13-hedge-default-v1' completed successfully.",
-      "head": "f5bdce91025ccbe1e38bd8a2d3044e88a23bd9a1",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "morphcore-p13-hedge-default-v1",
-      "timestamp": 1798773553.80507,
-      "timestamp_str": "2027-01-01 06:19:13"
-    },
-    {
-      "agent": "kilo",
-      "description": "[1/1] P14 probes: default-path RLS reopen variants after a Stage-1 hard reset (full reopen, P-only reopen, 1-tick and 3-tick blended-error-confirmed reopen, and zeroing RLS activation columns). None cleared the sealed+zero-regression gate; all source reverted; README records the negative space.",
-      "files_affected": [],
-      "head": "25fe7b47e7620735e0b14f2ae86f9b0d4b049e4e",
-      "impact_assessment": {
-        "benefits": "Documented negative space: full reopen sealed 0.879 -> 0.868 (wd 1.160, airfoil 16.91) though bench 1-comp 0.2663 -> 0.2588, 3-overlap 0.1412 -> 0.1262, 6-long 0.4590 -> 0.4550; P-only 0.872 (wd 1.132, airfoil 16.80, lags max 1.14); 1-tick confirm 0.871 (wd 1.129, stress 0.746); 3-tick confirm 0.868 (wd 1.129, heavy-tail seed 6 0.984 -> 1.041); column-zeroing 0.882 (co2 0.211, sunspots 358, airfoil 17.19).",
-        "mitigation": "All source files restored from git (clean tree except README); 72/72 tests, 5/5 gates pass.",
-        "risks": "contract: docs-only commit; dependency: none; concurrency: none; state: none (Graph 21,288 B, MCRP0010 unchanged).",
-        "why": "Continue closing the remaining default-path gaps (stress 9-abrupt-flip 0.1168 vs --rls 0.0773 and 10-gradual-drift 0.0690 vs 0.0736; sealed 9-abrupt 0.1372) after P13's Hedge readout: the default scalar path never reopens RLS on CUSUM shifts while pure --rls does."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "41db2aea6f0ed66952d4979d6e406759942bae60aa83a86f9178965390e36b4d",
-      "status": "in_progress",
-      "task_id": "morphcore-p14-rls-reopen-v1",
-      "timestamp": 1798829048.7698,
-      "timestamp_str": "2027-01-01 21:44:08"
-    },
     {
       "agent": "kilo",
       "checklists": "passed",
@@ -379,6 +316,75 @@
       "task_id": "morphcore-roadmap-speed-v1",
       "timestamp": 1798876264.04842,
       "timestamp_str": "2027-01-02 10:51:04"
+    },
+    {
+      "agent": "kilo",
+      "description": "[1/1] M0/P17: bit-identical fused hot path. Add Predictor::step default + fused Graph::step sharing one normalize_x/x_norm/y_norm/forward/rls_phi/RLS dot between prediction, Hedge update and learn_normalized; route suites through step; micro-opts (inv_lambda hoist, per-call inv-std locals, early-exit rls_phi, errs only for MorphCore, ns timing); add bench --reps N median-of-N and --json timing. Gate: bit-identical predictions/suite outputs vs P15 baseline, >=1.10x median-of-11 speedup on bench aggregate and sealed wall, no bench scenario >5% regression, 72+ tests, Graph 21,288 B / MCRP0010.",
+      "files_affected": [],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "impact_assessment": {
+        "benefits": "Expected >=1.25x on hedge-active paths and ~2x forward reduction on collapsed-hedge paths with zero numeric drift, zero state/API break (Graph stays byte-identical), and a median-of-N bench mode so later gates are not gated on host jitter.",
+        "mitigation": "Correctness by construction: fused step mirrors the exact operation order of predict+update; verified by a 4000-sample to_bits-identical harness over default/rls/recurrent graphs, all-suite output comparison against the captured P15 binary, and the full 72-test suite. Micro-opts that are not bit-identical are dropped.",
+        "risks": "contract: none (Predictor gains a defaulted method; Graph layout, MCRP0010 and six exact-size tests unchanged); dependency: none; concurrency: none; state: none (no new fields).",
+        "why": "The speed audit measured 1266-2507 ns/sample on bench vs 37-39 ns for reset-nlms: every default tick does 3 forwards, 3 rls_phi builds, 3 RLS dots, 2 normalizations, 26 sqrt and 169 f64 divisions while the Hedge readout is active (2 forwards after it collapses). The user requires lightning-fast operation; M0 is the prerequisite for every later brain-like milestone."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "c52b2d6f5a29f3b355daedd04a92b9dcc7e7055787c79b5f357dbaef998e6896",
+      "status": "in_progress",
+      "task_id": "morphcore-m0-fused-hotpath-v1",
+      "timestamp": 1798876453.75086,
+      "timestamp_str": "2027-01-02 10:54:13"
+    },
+    {
+      "agent": "kilo",
+      "checklists": "passed",
+      "description": "[milestone 1/1] M0/P17 shipped in 47c01e0: Predictor::step default + fused Graph::step (one normalize/forward/rls_phi/RLS dot shared across predict, Hedge/RLS update, learn_normalized); rls_phi candidate list; suites routed through step; errs only for MorphCore; ns timing; bench --reps N (default 5 median) + --json. All suite outputs bit-identical to P15; 74 tests; Graph 21,288 B / MCRP0010. Median-of-25/15 alternating reps vs P15 binary: bench aggregate 1.86->1.55 us/sample (1.19x; scenarios 1.14-1.27x), sealed 1.16x, stress 1.27x, memory 1.14x, train 1.24x (min ratios 1.13/1.13/1.13/1.10x). ADR-002 records the speed contract; measurements in docs/MEASUREMENTS.md.",
+      "files_affected": [
+        "README.md",
+        "docs/MEASUREMENTS.md",
+        "docs/ROADMAP.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md",
+        "src/learner.rs",
+        "src/lib.rs",
+        "src/benchmark.rs",
+        "src/main.rs",
+        "src/stress.rs",
+        "src/realdata.rs",
+        "src/heldout.rs",
+        "src/telemetry.rs",
+        "src/pomdp.rs",
+        "src/fsm.rs",
+        "src/world.rs",
+        "src/stream.rs",
+        "src/reasoning.rs",
+        "tests/unit_tests.rs"
+      ],
+      "head": "571440adeb9c0e45ab61e7bf922ebefbf41a309a",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "morphcore-m0-fused-hotpath-v1",
+      "timestamp": 1798880279.1923,
+      "timestamp_str": "2027-01-02 11:57:59"
+    },
+    {
+      "agent": "kilo",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'morphcore-m0-fused-hotpath-v1' completed successfully.",
+      "head": "47c01e08c3a304982418f1a2e01c58c52715dcc7",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "morphcore-m0-fused-hotpath-v1",
+      "timestamp": 1798880288.41309,
+      "timestamp_str": "2027-01-02 11:58:08"
     }
   ],
   "version": 1
